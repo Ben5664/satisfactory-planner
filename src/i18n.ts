@@ -50,6 +50,7 @@ const de = {
   global: 'Gesamtplan', globalHint: 'Fabriken ziehen · Vom Ausgang (rechts) zu einem Eingang (links) ziehen: verbinden · Doppelklick: Fabrik öffnen · Entf: Verbindung löschen',
   noIO: 'keine Ein-/Ausgänge', delivers: 'liefert', needs: 'braucht', linkShort: 'Zu wenig geliefert', openFactory: 'Fabrik öffnen', unlinked: 'nicht verbunden',
   fromFactory: 'aus Fabrik', toFactory: 'an Fabrik', linkDelete: 'Verbindung löschen',
+  height: 'Höhe', heightHint: 'Höhe über dem Boden in Metern – für Stockwerke und übereinander gestapelte Splitter', level: 'Ebene', allLevels: 'Alle Ebenen', lift: 'Förderlift',
   globalEmpty: 'Lege in deinen Fabriken Zulieferungen (Eingänge) und Ausgänge an – sie erscheinen hier als Anschlüsse, die du zwischen Fabriken verbinden kannst.',
 };
 type Dict = typeof de;
@@ -103,6 +104,7 @@ const en: Dict = {
   global: 'Global plan', globalHint: 'Drag factories · Drag from an output (right) to an input (left): connect · Double-click: open factory · Del: delete link',
   noIO: 'no inputs/outputs', delivers: 'delivers', needs: 'needs', linkShort: 'Under-delivered', openFactory: 'Open factory', unlinked: 'not linked',
   fromFactory: 'from factory', toFactory: 'to factory', linkDelete: 'Delete link',
+  height: 'Height', heightHint: 'Height above ground in metres – for floors and stacked splitters', level: 'Level', allLevels: 'All levels', lift: 'Conveyor lift',
   globalEmpty: 'Add supplies (inputs) and outputs in your factories – they show up here as ports you can link between factories.',
 };
 

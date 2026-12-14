@@ -43,6 +43,8 @@ export interface NodeEntity extends Base {
   cols?: number;
   /** Drehung in 90°-Schritten im Uhrzeigersinn (0..3); alte Daten: 90 */
   rot?: number;
+  /** Höhe über dem Boden in Metern (Stockwerke, übereinander gestapelte Splitter) */
+  h?: number;
   lineId?: string | null;
   label?: string;
 }

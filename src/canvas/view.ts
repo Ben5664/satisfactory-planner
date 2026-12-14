@@ -24,6 +24,8 @@ const ZERO2: [number, number] = [0, 0];
 const IDLE_COL = '#9aa3b0';
 const PURITY_COL = { impure: '#e08a5f', normal: '#e3c75c', pure: '#7ad37a' } as const;
 const CELL = 64;
+/** Darstellungs-Versatz je Stapelebene (m): Übereinander-Gebautes liegt sichtbar versetzt wie ein Kartenstapel */
+const STACK = 1.2;
 type RouteEntry = { a: NodeEntity; b: NodeEntity; mid: number; fp: number; tp: number; r: Route; bb: [number, number, number, number] };
 type NodeRec = { n: NodeEntity; b: Box };
 type EdgeRec = { e: EdgeEntity; c: RouteEntry };
@@ -64,6 +66,10 @@ export class FactoryCanvas {
   private routeCache = new WeakMap<EdgeEntity, RouteEntry>();
   private portIdx: { fid: string; rev: number; m: Map<string, string> } | null = null;
   private offMap = new Map<string, [number, number]>();
+  /** Stapel: übereinander liegende Gebäude (andere Höhe oder gleiche Stelle) */
+  private stackOff = new Map<string, [number, number]>();
+  private stackLevel = new Map<string, number>();
+  private stackNodes = new Map<string, NodeEntity>();
   private sIdx: { fid: string; rev: number; nCells: Map<number, NodeRec[]>; eCells: Map<number, EdgeRec[]>; nodeRecs: NodeRec[]; edgeRecs: EdgeRec[]; byNode: Map<string, EdgeRec[]> } | null = null;
   private linesIdx: { rev: number; fid: string; m: Map<string, LineEntity> } | null = null;
   private animating = false;
@@ -155,8 +161,48 @@ export class FactoryCanvas {
   }
 
   private offsetFor(id: string): [number, number] {
-    if (!this.offMap.size) return ZERO2;
-    return this.offMap.get(id) || ZERO2;
+    if (this.factoryId) this.spatial();
+    const s = this.stackOff.get(id);
+    const d = this.offMap.size ? this.offMap.get(id) : undefined;
+    if (!s) return d || ZERO2;
+    return d ? [s[0] + d[0], s[1] + d[1]] : s;
+  }
+
+  /** Steht das Gebäude auf der gerade bearbeiteten Ebene? */
+  private onLevel(n: NodeEntity) {
+    const lv = useUI.getState().level;
+    return lv === null || Math.abs((n.h || 0) - lv) < 0.01;
+  }
+
+  /** Stapelebenen bestimmen: wer mit einem tiefer (oder früher) liegenden Gebäude überlappt, rückt eine Ebene auf. */
+  private computeStacks(nodes: Map<string, NodeEntity>) {
+    this.stackOff.clear(); this.stackLevel.clear(); this.stackNodes.clear();
+    const list: NodeEntity[] = [];
+    for (const n of nodes.values()) if (n.kind !== 'note') list.push(n);
+    list.sort((a, b) => (a.h || 0) - (b.h || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const grid = new Map<number, NodeEntity[]>();
+    for (const n of list) {
+      const b = this.boxOf(n);
+      const cx0 = Math.floor(b.x / CELL), cy0 = Math.floor(b.y / CELL), cx1 = Math.floor((b.x + b.w) / CELL), cy1 = Math.floor((b.y + b.h) / CELL);
+      let lvl = 0;
+      const seen = new Set<NodeEntity>();
+      for (let cx = cx0; cx <= cx1; cx++) for (let cy = cy0; cy <= cy1; cy++) {
+        for (const m of grid.get(cellKey(cx, cy)) || []) {
+          if (seen.has(m)) continue;
+          seen.add(m);
+          const o = this.boxOf(m);
+          const ix = Math.min(b.x + b.w, o.x + o.w) - Math.max(b.x, o.x), iy = Math.min(b.y + b.h, o.y + o.h) - Math.max(b.y, o.y);
+          if (ix > 0.05 && iy > 0.05 && ix * iy > 0.3 * Math.min(b.w * b.h, o.w * o.h)) lvl = Math.max(lvl, (this.stackLevel.get(m.id) || 0) + 1);
+        }
+      }
+      for (let cx = cx0; cx <= cx1; cx++) for (let cy = cy0; cy <= cy1; cy++) { const k = cellKey(cx, cy); const l = grid.get(k); if (l) l.push(n); else grid.set(k, [n]); }
+      if (lvl > 0) {
+        this.stackLevel.set(n.id, lvl);
+        const off: [number, number] = [lvl * STACK, -lvl * STACK];
+        this.stackOff.set(n.id, off);
+        this.stackNodes.set(n.id, { ...n, x: n.x + off[0], y: n.y + off[1] });
+      }
+    }
   }
 
   /** Verschiebungen (eigenes Ziehen, Ziehen anderer Nutzer) einmal je Bild sammeln. */
@@ -193,7 +239,12 @@ export class FactoryCanvas {
     const fid = this.factoryId!;
     const rev = doc.factoryRev.get(fid) || 0;
     if (this.sIdx && this.sIdx.fid === fid && this.sIdx.rev === rev) return this.sIdx;
-    const nodes = doc.nodes(fid);
+    const nodes0 = doc.nodes(fid);
+    this.sIdx = null;
+    this.computeStacks(nodes0);
+    // Darstellung: gestapelte Gebäude versetzt
+    const disp = (n: NodeEntity) => this.stackNodes.get(n.id) || n;
+    const nodes = { values: () => [...nodes0.values()].map(disp), get: (id: string) => { const n = nodes0.get(id); return n && disp(n); } };
     const nCells = new Map<number, NodeRec[]>(), eCells = new Map<number, EdgeRec[]>();
     const byNode = new Map<string, EdgeRec[]>();
     const nodeRecs: NodeRec[] = [], edgeRecs: EdgeRec[] = [];
@@ -241,10 +292,14 @@ export class FactoryCanvas {
   // ---------- Treffer ----------
   private hitNode(wx: number, wy: number): NodeEntity | null {
     if (!this.factoryId) return null;
-    let best: NodeEntity | null = null, area = Infinity;
+    let best: NodeEntity | null = null, area = Infinity, top = -1;
     for (const n of doc.nodes(this.factoryId).values()) {
+      if (!this.onLevel(n)) continue;
       const b = this.nodeBox(n);
-      if (wx >= b.x && wx <= b.x + b.w && wy >= b.y && wy <= b.y + b.h && b.w * b.h < area) { best = n; area = b.w * b.h; }
+      if (!(wx >= b.x && wx <= b.x + b.w && wy >= b.y && wy <= b.y + b.h)) continue;
+      // oberstes Gebäude eines Stapels zuerst, sonst das kleinste
+      const lv = this.stackLevel.get(n.id) || 0;
+      if (lv > top || (lv === top && b.w * b.h < area)) { best = n; area = b.w * b.h; top = lv; }
     }
     return best;
   }
@@ -254,6 +309,7 @@ export class FactoryCanvas {
     const r = Math.max(1.3, 7 / this.cam.z);
     let best: { node: string; port: number } | null = null, bd = r;
     for (const n0 of doc.nodes(this.factoryId).values()) {
+      if (!this.onLevel(n0)) continue;
       const b = this.nodeBox(n0);
       if (wx < b.x - r || wx > b.x + b.w + r || wy < b.y - r || wy > b.y + b.h + r) continue;
       const n = this.shifted(n0);
@@ -338,7 +394,7 @@ export class FactoryCanvas {
     if (e.button === 1 || this.spaceDown) { this.drag = { k: 'pan', sx, sy, cx: this.cam.x, cy: this.cam.y, click: false, ctx: false, node: null }; return; }
     if (ui.place && !doc.readOnly) {
       const g = this.ghost(ui.place, w.x, w.y);
-      const n: NodeEntity = { ...g, id: uid(), lineId: ui.focusLine };
+      const n: NodeEntity = { ...g, id: uid(), lineId: ui.focusLine, h: ui.level || undefined };
       doc.put(n);
       ui.select([n.id]);
       return;
@@ -474,6 +530,7 @@ export class FactoryCanvas {
       const x0 = Math.min(d.wx, d.ex), x1 = Math.max(d.wx, d.ex), y0 = Math.min(d.wy, d.ey), y1 = Math.max(d.wy, d.ey);
       const ids: string[] = [];
       for (const n of doc.nodes(this.factoryId).values()) {
+        if (!this.onLevel(n)) continue;
         const b = this.nodeBox(n);
         if (b.x < x1 && b.x + b.w > x0 && b.y < y1 && b.y + b.h > y0) ids.push(n.id);
       }
@@ -684,7 +741,7 @@ export class FactoryCanvas {
     const shifted = { get: (id: string): NodeEntity | undefined => {
       const n0 = nodes.get(id);
       if (!n0) return undefined;
-      if (!this.offMap.size || !this.offMap.has(id)) return n0;
+      if (!this.offMap.size || !this.offMap.has(id)) return this.stackNodes.get(id) || n0;
       let n = shiftedCache.get(id);
       if (!n) { n = this.shifted(n0); shiftedCache.set(id, n); }
       return n;
@@ -707,7 +764,9 @@ export class FactoryCanvas {
     const dots = new Map<string, number[]>();
     const labels: [number, number, string][] = [];
     const handles: [number, number][] = [];
-    const dim = (n?: NodeEntity) => focusLine && n?.lineId !== focusLine;
+    const lifts: [number, number][] = [];
+    const level = ui.level;
+    const dim = (n?: NodeEntity) => (focusLine && n?.lineId !== focusLine) || (level !== null && !!n && Math.abs((n.h || 0) - level) >= 0.01);
     const midDrag = this.drag?.k === 'mid' ? this.drag : null;
     for (const rec of candEdges) {
       const e = rec.e;
@@ -763,6 +822,7 @@ export class FactoryCanvas {
           const arr = dots.get(c); if (arr) arr.push(q.x, q.y); else dots.set(c, [q.x, q.y]);
         }
       }
+      if (z >= 2.5 && Math.abs((a.h || 0) - (b.h || 0)) > 0.01 && !faded && polyLength(p) * z > 40) lifts.push([r.hx, r.hy]);
       if ((z >= 16 || (z >= 1.5 && (sel.has(e.id) || this.hover.edge === e.id))) && s) {
         const mid = this.toScreen(r.hx, r.hy);
         labels.push([mid.x, mid.y, `Mk.${s.tier} · ${fmt(flow)}/${fmt(s.cap)}`]);
@@ -811,8 +871,20 @@ export class FactoryCanvas {
       for (let i = 0; i < arr.length; i += 4) ctx.rect(arr[i], arr[i + 1], arr[i + 2], arr[i + 3]);
       ctx.fill();
     }
+    if (this.stackLevel.size) detailed.sort((a, b) => (this.stackLevel.get(a.id) || 0) - (this.stackLevel.get(b.id) || 0));
     for (const n of detailed) this.drawNode(n, sim, sel.has(n.id), this.hover.node === n.id, dim(n), lines.get(n.lineId || '')?.color);
 
+    // Förderlifte (Band zwischen verschiedenen Höhen)
+    if (lifts.length) {
+      const rr2 = Math.max(5, Math.min(9, z * 0.9));
+      ctx.font = `700 ${Math.round(rr2 * 1.3)}px system-ui, sans-serif`; ctx.textBaseline = 'middle';
+      for (const [x, y] of lifts) {
+        const q = this.toScreen(x, y);
+        ctx.fillStyle = '#15171b'; ctx.strokeStyle = '#5fb0ff'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(q.x, q.y, rr2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#9fd1ff'; const tw = ctx.measureText('⇅').width; ctx.fillText('⇅', q.x - tw / 2, q.y + 0.5);
+      }
+    }
     // Griffe und Beschriftungen der Bänder
     ctx.font = '11px system-ui, sans-serif';
     ctx.textBaseline = 'middle';
@@ -905,8 +977,10 @@ export class FactoryCanvas {
     const s = this.toScreen(n.x, n.y);
     const sw = bw * z, sh = bh * z;
     const r = sim.nodes.get(n.id);
-    if (faded) ctx.globalAlpha = 0.3;
-    if (n.kind === 'note') { this.drawNote(n, s.x, s.y, sw, sh, selected); ctx.globalAlpha = 1; return; }
+    const a0 = ghostColor ? ctx.globalAlpha : 1;
+    const aN = faded ? a0 * 0.3 : a0;
+    ctx.globalAlpha = aN;
+    if (n.kind === 'note') { this.drawNote(n, s.x, s.y, sw, sh, selected); ctx.globalAlpha = a0; return; }
     const prod = n.kind === 'machine' || n.kind === 'generator' || n.kind === 'extractor';
     const issues = r?.issues || [];
     const status = !prod ? null : !issues.length ? 'ok' : (r?.eff ?? 0) < 0.01 ? 'bad' : 'warn';
@@ -914,15 +988,22 @@ export class FactoryCanvas {
 
     // Linienfarbe als Rahmen außen
     if (lineColor && !ghostColor) {
-      ctx.strokeStyle = lineColor; ctx.lineWidth = Math.max(2, 0.5 * z); ctx.globalAlpha = (faded ? 0.3 : 1) * 0.85;
+      ctx.strokeStyle = lineColor; ctx.lineWidth = Math.max(2, 0.5 * z); ctx.globalAlpha = aN * 0.85;
       rr(ctx, s.x - Math.max(2, 0.6 * z), s.y - Math.max(2, 0.6 * z), sw + 2 * Math.max(2, 0.6 * z), sh + 2 * Math.max(2, 0.6 * z), rad + 3); ctx.stroke();
-      ctx.globalAlpha = faded ? 0.3 : 1;
+      ctx.globalAlpha = aN;
     }
 
-    if (n.kind === 'source' || n.kind === 'sink') { this.drawIO(n, s.x, s.y, sw, sh, r, selected || hovered, ghostColor); ctx.globalAlpha = 1; return; }
+    if (n.kind === 'source' || n.kind === 'sink') { this.drawIO(n, s.x, s.y, sw, sh, r, selected || hovered, ghostColor); ctx.globalAlpha = a0; return; }
 
+    const stackLv = ghostColor ? 0 : this.stackLevel.get(n.id) || 0;
     ctx.fillStyle = tintOf(n);
-    rr(ctx, s.x, s.y, sw, sh, rad); ctx.fill();
+    if (stackLv > 0) {
+      // Schatten: liegt sichtbar über dem Gebäude darunter
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.7)'; ctx.shadowBlur = Math.min(10, 4 + z * 0.5); ctx.shadowOffsetX = -Math.min(4, 1 + z * 0.3); ctx.shadowOffsetY = Math.min(4, 1 + z * 0.3);
+      rr(ctx, s.x, s.y, sw, sh, rad); ctx.fill();
+      ctx.restore();
+    } else { rr(ctx, s.x, s.y, sw, sh, rad); ctx.fill(); }
     // Rahmen
     ctx.lineWidth = selected ? 2.5 : 1.5;
     ctx.strokeStyle = ghostColor || (selected ? SEL_COL : status === 'bad' ? BAD_COL : status === 'warn' ? WARN_COL : hovered ? '#9aa4b0' : 'rgba(255,255,255,0.18)');
@@ -1002,7 +1083,20 @@ export class FactoryCanvas {
     }
     if (n.sloops && sw >= 24) { ctx.fillStyle = '#d9a8ff'; ctx.font = `${Math.max(9, Math.min(13, small / 5))}px system-ui`; ctx.textBaseline = 'top'; ctx.fillText('◆'.repeat(Math.min(4, n.sloops)), s.x + sw - 6 - Math.min(4, n.sloops) * 9, s.y + 4); }
 
+    // Höhe (Stockwerk) als kleine Marke
+    if (n.h && Math.min(sw, sh) >= 18) {
+      const fs = Math.max(8, Math.min(11, Math.min(sw, sh) / 4));
+      ctx.font = `700 ${Math.round(fs)}px system-ui, sans-serif`; ctx.textBaseline = 'middle';
+      const label = `▲${fmt(n.h, 1)}`;
+      const tw = ctx.measureText(label).width;
+      const ph = fs + 3, pw = tw + 6;
+      const px = s.x + sw - pw - 2, py = isLogistic(n) ? s.y + 2 : s.y + sh - ph - (prod ? 9 : 3);
+      ctx.fillStyle = 'rgba(95,176,255,0.9)'; rr(ctx, px, py, pw, ph, 3); ctx.fill();
+      ctx.fillStyle = '#0e1620'; ctx.fillText(label, px + 3, py + ph / 2 + 0.5);
+    }
+
     this.drawPorts(n, ghostColor);
+    ctx.globalAlpha = a0;
   }
 
   private drawPorts(n: NodeEntity, ghostColor?: string) {
@@ -1082,6 +1176,7 @@ export class FactoryCanvas {
       if (!n || !r || n.kind === 'note') return;
       lines.push(this.title(n));
       if (n.kind === 'machine' && n.recipe) lines.push(recipeName(n.recipe));
+      if (n.h) lines.push(`${t('height')}: ${fmt(n.h, 1)} m`);
       if (n.kind === 'extractor' && n.item && !BUILDINGS[n.building || '']?.noPurity) lines.push(`${t('node')}: ${itemName(n.item)} · ${t(n.purity || 'normal')}`);
       if (n.kind === 'machine' || n.kind === 'extractor') lines.push(`${t('efficiency')}: ${Math.round(r.eff * 100)} % · ${t('clock')} ${Math.round((n.clock ?? 1) * 1000) / 10}`);
       if (n.kind === 'generator') lines.push(`${fmt(r.gen)} / ${fmt(r.genMax)} MW`);
@@ -1272,7 +1367,7 @@ export function placeAt(factoryId: string, spec: PlaceSpec, wx: number, wy: numb
   if (doc.readOnly) return null;
   const n: NodeEntity = {
     id: uid(), type: 'node', factoryId, v: 0, kind: spec.kind, building: spec.building, recipe: spec.recipe, item: spec.item, rate: spec.rate, label: spec.label,
-    clock: 1, sloops: 0, x: 0, y: 0, rot: spec.rot, purity: spec.kind === 'extractor' ? 'normal' : undefined, lineId: useUI.getState().focusLine,
+    clock: 1, sloops: 0, x: 0, y: 0, rot: spec.rot, purity: spec.kind === 'extractor' ? 'normal' : undefined, lineId: useUI.getState().focusLine, h: useUI.getState().level || undefined,
   };
   const [w, h] = footprint(n);
   n.x = Math.round(wx - w / 2); n.y = Math.round(wy - h / 2);

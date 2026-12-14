@@ -24,6 +24,8 @@ interface UIState {
   plannerPreset?: { item: string; rate: number };
   plannerAt?: { x: number; y: number };
   focusLine: string | null;
+  /** Nur diese Höhe bearbeiten (andere Ebenen blass); null = alle */
+  level: number | null;
   place: PlaceSpec | null;
   /** Stufe für neue Bänder (1–6) und Rohre (1–2) */
   beltTier: number;
@@ -47,12 +49,13 @@ export const useUI = create<UIState>((set) => ({
   snap8: false,
   plannerOpen: false,
   focusLine: null,
+  level: null,
   place: null,
   beltTier: Number(typeof localStorage !== 'undefined' && localStorage.getItem('sp.beltTier')) || 1,
   pipeTier: Number(typeof localStorage !== 'undefined' && localStorage.getItem('sp.pipeTier')) || 1,
   anim: typeof localStorage === 'undefined' || localStorage.getItem('sp.anim') !== '0',
   setView: (view) => set({ view }),
-  setFactory: (factoryId) => set({ factoryId, selection: new Set() }),
+  setFactory: (factoryId) => set({ factoryId, selection: new Set(), level: null }),
   select: (ids, add) => set((s) => {
     const sel = add ? new Set(s.selection) : new Set<string>();
     for (const id of ids) { if (add && sel.has(id)) sel.delete(id); else sel.add(id); }

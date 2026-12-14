@@ -12,6 +12,7 @@ export const canvasRef: { current: FactoryCanvas | null } = { current: null };
 export function CanvasPane() {
   const el = useRef<HTMLCanvasElement>(null);
   const factoryId = useUI((s) => s.factoryId);
+  const level = useUI((s) => s.level);
   const [menu, setMenu] = useState<{ x: number; y: number; wx: number; wy: number; node: string | null } | null>(null);
   useDocRev();
 
@@ -28,12 +29,26 @@ export function CanvasPane() {
   }, [factoryId]);
 
   const empty = factoryId && doc.nodes(factoryId).size === 0;
+  // Vorhandene Höhen (Stockwerke) der Fabrik
+  const heights = new Set<number>();
+  if (factoryId) for (const n of doc.nodes(factoryId).values()) heights.add(Math.round((n.h || 0) * 100) / 100);
+  if (level !== null) heights.add(level);
+  const hs = [...heights].sort((a, b) => a - b);
   return (
     <div className="canvas-wrap">
       <canvas ref={el} tabIndex={0} />
       {!factoryId && <div className="canvas-empty">{t('noFactory')}</div>}
       {empty && <div className="canvas-empty">{t('emptyFactory')}</div>}
       <div className="canvas-hint">{t('hintCanvas')}</div>
+      {hs.length > 1 && (
+        <div className="level-bar">
+          <span className="muted">{t('level')}</span>
+          <button className={level === null ? 'on' : ''} onClick={() => { useUI.getState().set({ level: null }); canvasRef.current?.invalidate(); }}>{t('allLevels')}</button>
+          {hs.map((h) => (
+            <button key={h} className={level === h ? 'on' : ''} onClick={() => { useUI.getState().set({ level: h, selection: new Set() }); canvasRef.current?.invalidate(); }}>{h.toLocaleString()} m</button>
+          ))}
+        </div>
+      )}
       {menu && factoryId && <AddMenu {...menu} factoryId={factoryId} onClose={() => setMenu(null)} />}
     </div>
   );

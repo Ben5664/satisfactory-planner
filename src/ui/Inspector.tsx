@@ -119,6 +119,11 @@ export function Inspector() {
               <label>{t('assignLine')}</label>
               <LineSelect factoryId={factoryId} value={undefined} onChange={(lineId) => doc.commit(selNodes.map((n) => ({ t: 'put', e: { ...n, lineId } })))} />
             </>}
+            {selNodes.length > 0 && <>
+              <label title={t('heightHint')}>{t('height')}</label>
+              <NumberField value={selNodes.every((n) => (n.h || 0) === (selNodes[0].h || 0)) ? selNodes[0].h || 0 : 0} step={1} suffix="m"
+                onCommit={(h) => doc.commit(selNodes.map((n) => ({ t: 'put', e: { ...n, h: h || undefined } })))} />
+            </>}
             {selEdges.length > 0 && <TierButtons onPick={(tier) => canvasRef.current?.setTier(tier)} current={undefined} fluid={false} />}
             <div className="btnrow">
               {selNodes.length > 0 && <button onClick={() => createLineFromSelection(factoryId)}>{t('newLineFromSel')}</button>}
@@ -347,8 +352,13 @@ function NodeEditor({ n }: { n: NodeEntity }) {
         </div>
       )}
       {n.kind !== 'note' && (
-        <div className="field"><label>{t('line')}</label>
-          <LineSelect factoryId={n.factoryId} value={n.lineId ?? null} onChange={(lineId) => p({ lineId })} />
+        <div className="grid2">
+          <div className="field"><label>{t('line')}</label>
+            <LineSelect factoryId={n.factoryId} value={n.lineId ?? null} onChange={(lineId) => p({ lineId })} />
+          </div>
+          <div className="field"><label title={t('heightHint')}>{t('height')}</label>
+            <NumberField disabled={ro} value={n.h || 0} step={1} onCommit={(h) => p({ h: h || undefined })} suffix="m" />
+          </div>
         </div>
       )}
       {!ro && (
