@@ -55,7 +55,7 @@ export const CATALOG: CatalogEntry[] = [
   b('nuclear', 'power', 'generator', 'Desc_GeneratorNuclear_C', { item: 'Desc_NuclearFuelRod_C' }, '⚡'),
   b('geo', 'power', 'generator', 'Desc_GeneratorGeoThermal_C', {}, '⚡'),
 
-  { key: 'source', category: 'io', spec: { kind: 'source', label: 'input', rate: 60 }, u: 0, label: L('Item-Quelle (Zulieferung)', 'Item source (supply)'), icon: '⇥' },
+  { key: 'source', category: 'io', spec: { kind: 'source', label: 'input', rate: 60 }, u: 0, label: L('Zulieferung (aus anderer Fabrik)', 'Supply (from another factory)'), icon: '⇥' },
   { key: 'sink', category: 'io', spec: { kind: 'sink', label: 'target' }, u: 0, label: L('Ausgang (Lieferung)', 'Output (delivery)'), icon: '⇤' },
   { key: 'note', category: 'io', spec: { kind: 'note' }, u: 0, label: L('Notiz', 'Note'), icon: '✎' },
 ];

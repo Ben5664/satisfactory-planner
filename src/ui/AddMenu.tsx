@@ -6,6 +6,7 @@ import { useUI } from '../state/ui';
 import { t } from '../i18n';
 import { Picker } from './Picker';
 import { itemOptions, recipeOptions } from './options';
+import { RESOURCES, itemName, itemColor, buildingName, extractorFor } from '../game/data';
 import { createLineFromSelection } from './lineActions';
 import { CATALOG } from '../game/catalog';
 import { RECIPES, MAX_TIER } from '../game/data';
@@ -14,7 +15,7 @@ export function AddMenu({ x, y, wx, wy, node, factoryId, onClose }: {
   x: number; y: number; wx: number; wy: number; node: string | null; factoryId: string; onClose(): void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [mode, setMode] = useState<'root' | 'building' | 'recipe' | 'source' | 'sink'>('root');
+  const [mode, setMode] = useState<'root' | 'building' | 'recipe' | 'node' | 'source' | 'sink'>('root');
   useEffect(() => {
     const h = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) onClose(); };
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -49,6 +50,7 @@ export function AddMenu({ x, y, wx, wy, node, factoryId, onClose }: {
           <div className="ctx-title">{t('addHere')}</div>
           <button onClick={() => setMode('building')}>▣ {t('building')}…</button>
           <button onClick={() => setMode('recipe')}>⚙ {t('recipe')}…</button>
+          <button onClick={() => setMode('node')}>⛏ {t('nodeMenu')}…</button>
           <button onClick={() => setMode('source')}>⇥ {t('source')}…</button>
           <button onClick={() => setMode('sink')}>⇤ {t('sink')}…</button>
           <button onClick={act(() => placeAt(factoryId, { kind: 'note', rot: 0 }, wx, wy))}>✎ {t('note')}</button>
@@ -64,6 +66,11 @@ export function AddMenu({ x, y, wx, wy, node, factoryId, onClose }: {
       {mode === 'recipe' && (
         <Picker autoFocus value={undefined} options={recipeOptions(alts, tier)} placeholder={t('recipe')}
           onChange={(r) => { placeAt(factoryId, { kind: 'machine', recipe: r, building: RECIPES[r].b, rot: 0 }, wx, wy); onClose(); }} />
+      )}
+      {mode === 'node' && (
+        <Picker autoFocus value={undefined} placeholder={t('node')}
+          options={RESOURCES.map((id) => ({ value: id, label: itemName(id), color: itemColor(id), sub: buildingName(extractorFor(id, tier) || '') }))}
+          onChange={(item) => { placeAt(factoryId, { kind: 'extractor', building: extractorFor(item, tier), item, rot: 0 }, wx, wy); onClose(); }} />
       )}
       {(mode === 'source' || mode === 'sink') && (
         <Picker autoFocus value={undefined} options={itemOptions(true)} placeholder={t('item')}

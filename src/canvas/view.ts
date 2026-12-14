@@ -22,6 +22,7 @@ const KIND_TINT: Record<string, string> = {
 const IN_COL = '#5fb0ff', OUT_COL = '#fa9549', SEL_COL = '#ffb46b', BAD_COL = '#ff6b6b', WARN_COL = '#f2c14e';
 const ZERO2: [number, number] = [0, 0];
 const IDLE_COL = '#9aa3b0';
+const PURITY_COL = { impure: '#e08a5f', normal: '#e3c75c', pure: '#7ad37a' } as const;
 const CELL = 64;
 type RouteEntry = { a: NodeEntity; b: NodeEntity; mid: number; fp: number; tp: number; r: Route; bb: [number, number, number, number] };
 type NodeRec = { n: NodeEntity; b: Box };
@@ -925,6 +926,27 @@ export class FactoryCanvas {
     rr(ctx, s.x, s.y, sw, sh, rad); ctx.stroke();
 
     const small = Math.min(sw, sh);
+    // Vorkommen unter Minern/Pumpen: Rohstofffarbe als Streifen, Reinheit als Plakette
+    if (n.kind === 'extractor' && n.item && small >= 8) {
+      const bw2 = Math.max(2, Math.min(0.7 * z, sw * 0.12));
+      ctx.fillStyle = itemColor(n.item);
+      ctx.fillRect(s.x + 1, s.y + rad * 0.5, bw2, sh - rad);
+      const bdef = BUILDINGS[n.building || ''];
+      if (bdef && !bdef.noPurity && small >= 14) {
+        const pur = n.purity || 'normal';
+        const fs = Math.max(8, Math.min(12, small / 6));
+        ctx.font = `700 ${Math.round(fs)}px system-ui, sans-serif`;
+        ctx.textBaseline = 'middle';
+        const label = sw >= 70 ? t(pur) : pur === 'impure' ? 'U' : pur === 'pure' ? 'R' : 'N';
+        const tw = ctx.measureText(label).width;
+        const ph = fs + 4, pw = tw + 8;
+        const px = s.x + sw - pw - 4, py = s.y + 4;
+        ctx.fillStyle = PURITY_COL[pur];
+        rr(ctx, px, py, pw, ph, ph / 2); ctx.fill();
+        ctx.fillStyle = '#15171b';
+        ctx.fillText(label, px + 4, py + ph / 2 + 0.5);
+      }
+    }
     // Vorderseite (Ausgang) als Pfeil
     if (small >= 16 && !isLogistic(n)) {
       const [dx, dy] = frontDir(n);
@@ -1057,6 +1079,7 @@ export class FactoryCanvas {
       if (!n || !r || n.kind === 'note') return;
       lines.push(this.title(n));
       if (n.kind === 'machine' && n.recipe) lines.push(recipeName(n.recipe));
+      if (n.kind === 'extractor' && n.item && !BUILDINGS[n.building || '']?.noPurity) lines.push(`${t('node')}: ${itemName(n.item)} · ${t(n.purity || 'normal')}`);
       if (n.kind === 'machine' || n.kind === 'extractor') lines.push(`${t('efficiency')}: ${Math.round(r.eff * 100)} % · ${t('clock')} ${Math.round((n.clock ?? 1) * 1000) / 10}`);
       if (n.kind === 'generator') lines.push(`${fmt(r.gen)} / ${fmt(r.genMax)} MW`);
       for (const [it, v] of Object.entries(r.out)) if (v > 1e-6) lines.push(`→ ${itemName(it)}: ${fmt(v)}/min`);

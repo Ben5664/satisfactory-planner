@@ -1,5 +1,5 @@
-import { BUILDINGS, ITEMS, RECIPES, BELTS, PIPES } from './data';
-import { ports, footprint } from './geometry';
+import { BUILDINGS, ITEMS, RECIPES, BELTS, PIPES, MAX_TIER, extractorFor, extractRate, type Purity } from './data';
+import { ports, footprint, IO_SIZE, PRESSURIZER } from './geometry';
 import type { PlanResult } from './solver';
 import type { EdgeEntity, LineEntity, NodeEntity, NodeKind } from '../model/types';
 import { uid } from '../model/types';
@@ -14,6 +14,12 @@ export interface BuildOptions {
   /** Höchste nutzbare Band- und Rohrstufe (1-basiert) */
   beltMax: number;
   pipeMax: number;
+  /** Meilensteinstufe (für die Wahl der Miner) */
+  tier?: number;
+  /** Reinheit der Vorkommen für automatisch gesetzte Abbaugebäude */
+  purity?: Purity;
+  /** Bevorzugter Miner für feste Rohstoffe */
+  miner?: string;
 }
 
 /** Höchstens so viele Maschinen untereinander in einer Reihe. */
@@ -303,11 +309,16 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
   }
   const columns: Group[][] = [];
   for (let d = 1; d <= maxDepth; d++) columns.push(groups.filter((g) => g.depth === d));
+  // Spalte 0: Abbaugebäude auf Vorkommen (Rohstoffe) und Zulieferungen aus anderen Fabriken
+  const tier = o.tier ?? MAX_TIER, purity: Purity = o.purity || 'normal';
+  const rawB = new Map<string, string>();
+  for (const item of Object.keys(plan.mined)) { const b = extractorFor(item, tier, o.miner); if (b) rawB.set(item, b); }
+  const col0 = Math.max(6, ...[...rawB.values()].map((b) => (BUILDINGS[b].well ? Math.max(BUILDINGS[b].l, BUILDINGS[PRESSURIZER].l) : BUILDINGS[b].l)));
   const colX: number[] = [];
   const chanW = 16; // Platz für Sammelbänder vor jeder Spalte
   let x = o.originX;
   colX[0] = x;
-  x += 6 + chanW;
+  x += col0 + chanW;
   for (let c = 0; c < columns.length; c++) {
     colX[c + 1] = x;
     x += Math.max(8, ...columns[c].map((g) => g.width)) + chanW;
@@ -372,18 +383,49 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
   // ---------- C) Sammelbänder je Item ----------
   let srcY = o.originY, sinkY = o.originY;
   const newSource = (item: string, label: string, rate: number): End => {
-    const n = mk('source', { item, rate: round(rate), label, x: colX[0], y: srcY });
+    const n = mk('source', { item, rate: Math.floor(rate * 1e4 + 1e-3) / 1e4, label, x: colX[0] + col0 - IO_SIZE[0], y: srcY });
     srcY += 8;
     return { node: n, port: 0 };
+  };
+  /** Abbaugebäude für eine Menge: so wenige wie möglich, Taktrate passend, je Gebäude höchstens ein volles Band. */
+  let wells = 0;
+  const newExtractors = (item: string, b: string, amt: number): { end: End; rate: number }[] => {
+    const def = BUILDINGS[b];
+    const per = extractRate(b, purity);
+    const cap = Math.min(per * o.maxClock, cmax(isLiq(item)));
+    const n = Math.max(1, Math.ceil(amt / cap - EPS));
+    // Taktrate exakt: schon ein Hauch zu viel frisches Wasser würde einen Rückführkreislauf im
+    // Merger verdrängen und die Anlage zum Stehen bringen (wie im Spiel).
+    const clock = Math.max(0.01, amt / n / per);
+    const res: { end: End; rate: number }[] = [];
+    for (let k = 0; k < n; k++) {
+      // Quellenextraktoren brauchen einen Quellenkompressor (bis zu 8 Satelliten je Quelle)
+      if (def.well && wells++ % 8 === 0) {
+        mk('pressurizer', { building: PRESSURIZER, x: colX[0] + col0 - BUILDINGS[PRESSURIZER].l, y: srcY });
+        srcY += BUILDINGS[PRESSURIZER].w + 2;
+      }
+      const e = mk('extractor', { building: b, item, purity: def.noPurity ? undefined : purity, clock, x: colX[0] + col0 - def.l, y: srcY, rot: 0 });
+      srcY += def.w + 2;
+      res.push({ end: { node: e, port: 0 }, rate: amt / n });
+    }
+    return res;
   };
   const chanCount = new Map<number, number>();
   for (const [item, buses] of busMap) {
     const fluid = isLiq(item);
+    // Abbau und Zulieferungen zuerst in den Sammelstrang, Maschinenausgänge zuletzt: Fehlt unten
+    // etwas Abnahme, staut der Merger dann den größten Zulauf – das sind die Miner, die gefahrlos
+    // zurückstauen – und nicht eine Rückführung (z. B. Wasser), die sonst die Anlage lahmlegt.
+    for (const s of srcAlloc.get(item) || []) {
+      if (!buses[s.bus]) continue;
+      const b = s.label === 'raw' ? rawB.get(item) : undefined;
+      if (b) buses[s.bus].ins.push(...newExtractors(item, b, s.amt));
+      else buses[s.bus].ins.push({ end: newSource(item, s.label, s.amt), rate: s.amt });
+    }
     for (const p of producers.get(item) || []) for (const row of p.g.rows) {
       const end = row.outs[p.j], b = row.busOf[p.j];
       if (end && b >= 0 && buses[b]) buses[b].ins.push({ end, rate: p.g.outItems[p.j].per * row.clock * row.m });
     }
-    for (const s of srcAlloc.get(item) || []) buses[s.bus]?.ins.push({ end: newSource(item, s.label, s.amt), rate: s.amt });
     for (const f of fanout.get(item) || []) {
       const end = f.u.row.outs[f.u.j];
       if (!end) continue;

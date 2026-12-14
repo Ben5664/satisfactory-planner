@@ -83,6 +83,29 @@ export function recipeUnlocked(id: string, tier: number, alts: Set<string>): boo
 }
 export const isFluid = (item?: string) => !!(item && ITEMS[item]?.liq);
 
+/**
+ * Bestes Abbaugebäude für einen Rohstoff – so, wie man es im Spiel auf ein Vorkommen setzt.
+ * Feste Stoffe: höchster freigeschalteter Miner (oder `prefer`), Wasser: Wasserextraktor,
+ * Öl: Ölpumpe, Stickstoff: Quellenextraktor.
+ */
+export function extractorFor(item: string, tier = MAX_TIER, prefer?: string): string | undefined {
+  const ok = EXTRACTORS.filter((b) => BUILDINGS[b].res?.includes(item));
+  if (!ok.length) return undefined;
+  if (prefer && ok.includes(prefer)) return prefer;
+  const unlocked = ok.filter((b) => buildingUnlocked(b, tier));
+  const pool = unlocked.length ? unlocked : ok;
+  const nonWell = pool.filter((b) => !BUILDINGS[b].well);
+  const cand = nonWell.length ? nonWell : pool;
+  return cand.reduce((a, b) => ((BUILDINGS[b].rate || 0) > (BUILDINGS[a].rate || 0) ? b : a));
+}
+
+/** Förderrate eines Abbaugebäudes (pro Minute) je nach Reinheit des Vorkommens und Taktrate. */
+export function extractRate(building: string, purity: Purity = 'normal', clock = 1): number {
+  const b = BUILDINGS[building];
+  if (!b?.rate) return 0;
+  return b.rate * (b.noPurity ? 1 : PURITY[purity]) * clock;
+}
+
 /** Leistung einer Maschine in MW bei Taktrate (1 = 100 %) und Somersloops. */
 export function machinePower(buildingId: string, clock: number, sloops: number, recipeId?: string): number {
   const b = BUILDINGS[buildingId];

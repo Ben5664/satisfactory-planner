@@ -5,7 +5,7 @@ const de = {
   plan: 'Plan', overview: 'Übersicht', recipes: 'Freischaltungen', world: 'Welt & Team',
   factories: 'Fabriken', newFactory: 'Neue Fabrik', factoryName: 'Name der Fabrik', rename: 'Umbenennen', delete: 'Löschen',
   lines: 'Produktionslinien', newLine: 'Neue Linie', allLines: 'Alle anzeigen', noLines: 'Noch keine Linien. Markiere Maschinen und lege eine Linie an.',
-  add: 'Hinzufügen', machine: 'Maschine', extractor: 'Abbau', generator: 'Generator', source: 'Quelle', sink: 'Ausgang', note: 'Notiz',
+  add: 'Hinzufügen', machine: 'Maschine', extractor: 'Abbau', generator: 'Generator', source: 'Zulieferung', sink: 'Ausgang', note: 'Notiz',
   raw: 'Rohstoff', input: 'Eingang', target: 'Ziel', surplus: 'Überschuss', unlimited: 'nimmt alles auf',
   noRecipe: 'Kein Rezept', alreadyConnected: 'Schon verbunden', noMatchingItem: 'Kein passendes Item für diese Verbindung',
   foundations: 'Fundamente', foundation: 'Fundament', altUnlocked: 'Alternativrezepte freigeschaltet', change: 'ändern', autoPlan: 'Automatisch planen', planner: 'Produktionsplaner',
@@ -44,6 +44,12 @@ const de = {
   buildings: 'Gebäude', belts: 'Bänder', unlocks: 'Freischaltungen', maxBeltUsed: 'Höchste Bandstufe', recalcPlan: 'Neu berechnen',
   ports: 'Anschlüsse', front: 'Vorne', planBuildHint: 'Baut einzelne Maschinen mit Splitter- und Merger-Ketten und passenden Bandstufen.',
   altRecipes: 'Alternativrezepte', machinesTotal: 'Gebäude gesamt', flowOn: 'auf', select: 'Auswählen',
+  node: 'Vorkommen', nodeMenu: 'Vorkommen (Erz, Öl, Wasser…)', nodePurity: 'Reinheit der Vorkommen', extractorBuilding: 'Abbaugebäude', bestUnlocked: 'bestes freigeschaltetes',
+  extractRate: 'Förderrate', perExtractor: 'je Gebäude', replaceByExtractor: 'Durch Abbaugebäude auf Vorkommen ersetzen',
+  supplyHint: 'Zulieferung = Ware aus einer anderen Fabrik. Rohstoffe kommen aus Minern/Pumpen auf Vorkommen.',
+  global: 'Gesamtplan', globalHint: 'Fabriken ziehen · Vom Ausgang (rechts) zu einem Eingang (links) ziehen: verbinden · Doppelklick: Fabrik öffnen · Entf: Verbindung löschen',
+  noIO: 'keine Ein-/Ausgänge', delivers: 'liefert', needs: 'braucht', linkShort: 'Zu wenig geliefert', openFactory: 'Fabrik öffnen', unlinked: 'nicht verbunden',
+  fromFactory: 'aus Fabrik', toFactory: 'an Fabrik', linkDelete: 'Verbindung löschen',
 };
 type Dict = typeof de;
 const en: Dict = {
@@ -51,7 +57,7 @@ const en: Dict = {
   plan: 'Plan', overview: 'Overview', recipes: 'Unlocks', world: 'World & team',
   factories: 'Factories', newFactory: 'New factory', factoryName: 'Factory name', rename: 'Rename', delete: 'Delete',
   lines: 'Production lines', newLine: 'New line', allLines: 'Show all', noLines: 'No lines yet. Select machines and create a line.',
-  add: 'Add', machine: 'Machine', extractor: 'Extraction', generator: 'Generator', source: 'Source', sink: 'Output', note: 'Note',
+  add: 'Add', machine: 'Machine', extractor: 'Extraction', generator: 'Generator', source: 'Supply', sink: 'Output', note: 'Note',
   raw: 'Raw', input: 'Input', target: 'Target', surplus: 'Surplus', unlimited: 'accepts everything',
   noRecipe: 'No recipe', alreadyConnected: 'Already connected', noMatchingItem: 'No matching item for this connection',
   foundations: 'foundations', foundation: 'foundation', altUnlocked: 'alternate recipes unlocked', change: 'change', autoPlan: 'Auto plan', planner: 'Production planner',
@@ -90,6 +96,12 @@ const en: Dict = {
   buildings: 'Buildings', belts: 'Belts', unlocks: 'Unlocks', maxBeltUsed: 'Highest belt tier', recalcPlan: 'Recalculate',
   ports: 'Ports', front: 'Front', planBuildHint: 'Builds individual machines with splitter and merger chains and fitting belt tiers.',
   altRecipes: 'Alternate recipes', machinesTotal: 'Buildings total', flowOn: 'on', select: 'Select',
+  node: 'Resource node', nodeMenu: 'Resource node (ore, oil, water…)', nodePurity: 'Node purity', extractorBuilding: 'Extractor', bestUnlocked: 'best unlocked',
+  extractRate: 'Extraction rate', perExtractor: 'per building', replaceByExtractor: 'Replace with extractor on a node',
+  supplyHint: 'Supply = goods from another factory. Raw resources come from miners/pumps on nodes.',
+  global: 'Global plan', globalHint: 'Drag factories · Drag from an output (right) to an input (left): connect · Double-click: open factory · Del: delete link',
+  noIO: 'no inputs/outputs', delivers: 'delivers', needs: 'needs', linkShort: 'Under-delivered', openFactory: 'Open factory', unlinked: 'not linked',
+  fromFactory: 'from factory', toFactory: 'to factory', linkDelete: 'Delete link',
 };
 
 export type TKey = keyof Dict;

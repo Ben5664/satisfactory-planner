@@ -5,7 +5,7 @@ import { SETTINGS_ID } from '../model/types';
 import { useUI } from '../state/ui';
 import { useDocRev } from './hooks';
 import { t, issueText } from '../i18n';
-import { BUILDINGS, RECIPES, fmt, itemName, itemColor, buildingName, shardsFor, recipeName, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER } from '../game/data';
+import { BUILDINGS, RECIPES, RESOURCES, fmt, itemName, itemColor, buildingName, shardsFor, recipeName, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER, extractorFor, extractRate } from '../game/data';
 import { factoryResult, groupStats, type GroupStats, type Rates } from '../game/calc';
 import type { Issue } from '../game/sim';
 import { nodeBuilding, ports } from '../game/geometry';
@@ -215,6 +215,16 @@ function EdgeEditor({ e }: { e: EdgeEntity }) {
   );
 }
 
+/** Rohstoff-Quelle (alte Pläne) in ein echtes Abbaugebäude auf einem normalen Vorkommen umwandeln. */
+function replaceByExtractor(n: NodeEntity) {
+  const b = extractorFor(n.item!, doc.settings().tier ?? MAX_TIER);
+  if (!b) return;
+  const def = BUILDINGS[b];
+  const per = extractRate(b, 'normal');
+  const clock = n.rate && n.rate > 0 && per > 0 ? Math.min(2.5, Math.max(0.01, n.rate / per)) : 1;
+  doc.put({ ...n, kind: 'extractor', building: b, purity: def.noPurity ? undefined : 'normal', clock, rate: undefined, label: undefined });
+}
+
 function Purity({ n, p }: { n: NodeEntity; p(patch: Partial<NodeEntity>): void }) {
   return (
     <div className="field"><label>{t('purity')}</label>
@@ -255,10 +265,11 @@ function NodeEditor({ n }: { n: NodeEntity }) {
           <div className="field"><label>{t('building')}</label>
             <Picker disabled={ro} value={n.building} options={extractorOptions(set.tier ?? MAX_TIER)} onChange={(building) => p({ building, item: BUILDINGS[building].res?.includes(n.item!) ? n.item : BUILDINGS[building].res?.[0] })} />
           </div>
-          <div className="field"><label>{t('resource')}</label>
+          <div className="field"><label>{t('node')}</label>
             <Picker disabled={ro} value={n.item} options={resourceOptions(n.building!)} onChange={(item) => p({ item })} />
           </div>
           {!bdef?.noPurity && <Purity n={n} p={p} />}
+          {n.item && <div className="muted small">{t('extractRate')}: <b>{fmt(extractRate(n.building!, n.purity, n.clock ?? 1))}/min</b>{(n.clock ?? 1) !== 1 && <> ({fmt(extractRate(n.building!, n.purity))}/min {t('flowOn')} 100 %)</>}</div>}
         </>
       )}
       {n.kind === 'generator' && (
@@ -279,6 +290,10 @@ function NodeEditor({ n }: { n: NodeEntity }) {
           <div className="field"><label>{n.kind === 'sink' ? t('sinkRate') : `${t('rate')} (0 = ${t('unlimited')})`}</label>
             <NumberField disabled={ro} value={n.rate || 0} min={0} onCommit={(rate) => p({ rate })} />
           </div>
+          {n.kind === 'source' && <div className="muted small">{t('supplyHint')}</div>}
+          {n.kind === 'source' && !ro && n.item && RESOURCES.includes(n.item) && (
+            <button onClick={() => replaceByExtractor(n)}>⛏ {t('replaceByExtractor')}</button>
+          )}
         </>
       )}
       {(n.kind === 'note' || n.kind === 'source' || n.kind === 'sink') && (

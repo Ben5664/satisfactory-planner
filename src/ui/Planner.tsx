@@ -7,7 +7,7 @@ import { itemOptions } from './options';
 import { NumberField } from './Inspector';
 import { solvePlan, type PlanResult } from '../game/solver';
 import { buildFromPlan, LINE_COLORS, newLine } from '../game/layout';
-import { RECIPES, fmt, itemName, recipeName, buildingName, itemColor, machinePower, FOUNDATION, MAX_TIER, maxBelt, maxPipe } from '../game/data';
+import { RECIPES, BUILDINGS, BELTS, PIPES, fmt, itemName, recipeName, buildingName, itemColor, machinePower, FOUNDATION, MAX_TIER, maxBelt, maxPipe, extractorFor, extractRate, buildingUnlocked, isFluid, type Purity } from '../game/data';
 import { footprint } from '../game/geometry';
 import { canvasRef } from './CanvasPane';
 
@@ -19,6 +19,8 @@ export function Planner() {
   const [inputs, setInputs] = useState<Row[]>([]);
   const [objective, setObjective] = useState<'resources' | 'power' | 'buildings'>('resources');
   const [maxClock, setMaxClock] = useState(100);
+  const [purity, setPurity] = useState<Purity>(() => (localStorage.getItem('sp.purity') as Purity) || 'normal');
+  const [miner, setMiner] = useState('');
   const [asLine, setAsLine] = useState(true);
   const [lineName, setLineName] = useState('');
   const [res, setRes] = useState<PlanResult | null>(null);
@@ -46,7 +48,7 @@ export function Planner() {
       for (const n of doc.nodes(fid).values()) { maxY = Math.max(maxY, n.y + footprint(n)[1]); minX = Math.min(minX, n.x); }
       if (isFinite(maxY)) { oy = Math.ceil((maxY + FOUNDATION * 4) / FOUNDATION) * FOUNDATION; ox = Math.floor(minX / FOUNDATION) * FOUNDATION; }
     }
-    const { nodes, edges } = buildFromPlan(res, { factoryId: fid, lineId: line?.id ?? null, maxClock: maxClock / 100, originX: ox, originY: oy, targets, beltMax: bmax, pipeMax: pmax });
+    const { nodes, edges } = buildFromPlan(res, { factoryId: fid, lineId: line?.id ?? null, maxClock: maxClock / 100, originX: ox, originY: oy, targets, beltMax: bmax, pipeMax: pmax, tier, purity, miner: miner || undefined });
     doc.batch(() => {
       if (line) doc.put(line);
       doc.commit([...nodes, ...edges].map((e) => ({ t: 'put' as const, e })));
@@ -86,6 +88,19 @@ export function Planner() {
                 </select>
               </div>
             </div>
+            <div className="grid2">
+              <div className="field"><label>{t('nodePurity')}</label>
+                <select value={purity} onChange={(e) => { setPurity(e.target.value as Purity); localStorage.setItem('sp.purity', e.target.value); }}>
+                  {(['impure', 'normal', 'pure'] as const).map((k) => <option key={k} value={k}>{t(k)}</option>)}
+                </select>
+              </div>
+              <div className="field"><label>Miner</label>
+                <select value={miner} onChange={(e) => setMiner(e.target.value)}>
+                  <option value="">Auto ({buildingName(extractorFor('Desc_OreIron_C', tier) || '')})</option>
+                  {['Desc_MinerMk1_C', 'Desc_MinerMk2_C', 'Desc_MinerMk3_C'].filter((b) => buildingUnlocked(b, tier)).map((b) => <option key={b} value={b}>{buildingName(b)}</option>)}
+                </select>
+              </div>
+            </div>
             <div className="muted small">
               {t('tier')} {tier} · {t('tierInfo').replace('{b}', String(bmax)).replace('{p}', String(pmax))} · {alts.length} {t('altUnlocked')} · <button className="link" onClick={() => { close(); ui.setView('recipes'); }}>{t('change')}</button>
             </div>
@@ -122,8 +137,16 @@ export function Planner() {
                   </tbody>
                 </table>
                 <h4>{t('resultRaw')}</h4>
-                {Object.entries({ ...res.mined, ...res.inputsUsed }).map(([it, v]) => (
-                  <div key={it} className="rate"><i className="dot" style={{ background: itemColor(it) }} /><span>{itemName(it)}</span><b>{fmt(v)}</b></div>
+                {Object.entries(res.mined).map(([it, v]) => {
+                  const b = extractorFor(it, tier, miner || undefined);
+                  const per = b ? Math.min(extractRate(b, purity, maxClock / 100), isFluid(it) ? PIPES[pmax - 1] : BELTS[bmax - 1]) : 0;
+                  const n = per > 0 ? Math.ceil(v / per - 1e-6) : 0;
+                  return (
+                    <div key={it} className="rate"><i className="dot" style={{ background: itemColor(it) }} /><span>{itemName(it)}{b && <small className="muted"> · ≈{n}× {buildingName(b)}{BUILDINGS[b].noPurity ? '' : ` (${t(purity)})`}</small>}</span><b>{fmt(v)}</b></div>
+                  );
+                })}
+                {Object.entries(res.inputsUsed).map(([it, v]) => (
+                  <div key={it} className="rate"><i className="dot" style={{ background: itemColor(it) }} /><span>{itemName(it)}<small className="muted"> · {t('source')}</small></span><b>{fmt(v)}</b></div>
                 ))}
                 {Object.keys(res.surplus).length > 0 && <h4>{t('resultSurplus')}</h4>}
                 {Object.entries(res.surplus).map(([it, v]) => (
