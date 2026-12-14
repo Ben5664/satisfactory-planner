@@ -432,7 +432,7 @@ export class FactoryCanvas {
         ctx.fillStyle = fill;
         ctx.fillRect(s.x, s.y, Math.max(1.5, sw), Math.max(1.5, sh));
       } else {
-        ctx.fillStyle = 'rgba(255,255,255,0.03)';
+        ctx.fillStyle = '#1d2026';
         ctx.fillRect(s.x, s.y, sw, sh);
         const [fw, fl] = footprint(n);
         const count = machineSlots(n);
