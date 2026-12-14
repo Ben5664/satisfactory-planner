@@ -84,7 +84,7 @@ export function Planner() {
                 </select>
               </div>
             </div>
-            <div className="muted small">{alts.length} {t('recipes')} ✓</div>
+            <div className="muted small">{alts.length} {t('altUnlocked')} · <button className="link" onClick={() => { close(); ui.setView('recipes'); }}>{t('change')}</button></div>
             <label className="check"><input type="checkbox" checked={asLine} onChange={(e) => setAsLine(e.target.checked)} /> {t('asLine')}</label>
             {asLine && <input placeholder={t('lineName')} value={lineName} onChange={(e) => setLineName(e.target.value)} />}
             <div className="btnrow">

@@ -90,7 +90,7 @@ export function layoutColumns(nodes: NodeEntity[], edges: EdgeEntity[], ox: numb
   for (const n of nodes) { const d = depth.get(n.id)!; (cols.get(d) || cols.set(d, []).get(d)!).push(n); }
   const order = [...cols.keys()].sort((a, b) => b - a);
   let x = ox;
-  const GAP_X = FOUNDATION * 3, GAP_Y = FOUNDATION * 2;
+  const GAP_X = FOUNDATION * 4, GAP_Y = FOUNDATION * 3;
   for (const d of order) {
     const list = cols.get(d)!.sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
     let y = oy, maxW = 0;

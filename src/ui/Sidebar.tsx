@@ -79,7 +79,7 @@ export function Sidebar() {
             <button onClick={() => { const p = at(); addNodeAt(fid, { kind: 'generator', building: 'Desc_GeneratorCoal_C', item: 'Desc_Coal_C' }, p.x, p.y); }}>⚡ {t('generator')}</button>
             <button onClick={() => { const p = at(); addNodeAt(fid, { kind: 'source', item: 'Desc_IronIngot_C', rate: 60, label: 'input' }, p.x, p.y); }}>⇥ {t('source')}</button>
             <button onClick={() => { const p = at(); addNodeAt(fid, { kind: 'sink', rate: 0 }, p.x, p.y); }}>⇤ {t('sink')}</button>
-            <button onClick={() => { const p = at(); addNodeAt(fid, { kind: 'note', label: t('note') }, p.x, p.y); }}>✎ {t('note')}</button>
+            <button onClick={() => { const p = at(); addNodeAt(fid, { kind: 'note' }, p.x, p.y); }}>✎ {t('note')}</button>
           </div>
         </section>
       )}

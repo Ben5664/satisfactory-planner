@@ -184,8 +184,13 @@ function NodeEditor({ n }: { n: NodeEntity }) {
       )}
       {(n.kind === 'note' || n.kind === 'source' || n.kind === 'sink') && (
         <div className="field"><label>{t('label')}</label>
-          <input disabled={ro} defaultValue={n.label && !['raw', 'input', 'target', 'surplus'].includes(n.label) ? n.label : ''} key={n.id + n.v}
-            onBlur={(e) => { if (e.target.value !== (n.label || '')) p({ label: e.target.value || undefined }); }} />
+          {n.kind === 'note' ? (
+            <textarea rows={5} disabled={ro} defaultValue={n.label || ''} key={n.id + n.v}
+              onBlur={(e) => { if (e.target.value !== (n.label || '')) p({ label: e.target.value || undefined }); }} />
+          ) : (
+            <input disabled={ro} defaultValue={n.label && !['raw', 'input', 'target', 'surplus'].includes(n.label) ? n.label : ''} key={n.id + n.v}
+              onBlur={(e) => { if (e.target.value !== (n.label || '')) p({ label: e.target.value || undefined }); }} />
+          )}
         </div>
       )}
       {hasClock && (

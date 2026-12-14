@@ -1,9 +1,9 @@
 import { doc } from '../model/doc';
 import type { EdgeEntity, NodeEntity } from '../model/types';
 import { uid } from '../model/types';
-import { BUILDINGS, FOUNDATION, RECIPES, fmt, itemColor, itemName, recipeName, buildingName, BELTS, PIPES, ITEMS } from '../game/data';
+import { BUILDINGS, FOUNDATION, RECIPES, fmt, itemColor, itemName, recipeName, buildingName, BELTS, PIPES, ITEMS, getLang } from '../game/data';
 import { factoryResult, nominal } from '../game/calc';
-import { MACHINE_GAP, footprint, machineSlots, nodeSize, snap, nodeBuilding } from '../game/geometry';
+import { CARD_PAD, isVirtual, footprint, machineSlots, gridCols, machineOffset, nodeSize, snap, nodeBuilding } from '../game/geometry';
 import { useUI, remote, cameras, type Camera } from '../state/ui';
 import { sendEphemeral, peerColor, peerName } from '../sync/session';
 import { SESSION_ID } from '../sync/backend';
@@ -140,7 +140,8 @@ export class FactoryCanvas {
     let found: NodeEntity | null = null;
     for (const n of doc.nodes(this.factoryId).values()) {
       const b = this.nodeBox(n);
-      if (wx >= b.x && wx <= b.x + b.w && wy >= b.y && wy <= b.y + b.h) found = n;
+      const head = this.cam.z >= HEADER_ZOOM && !isVirtual(n) ? HEADER_PX / this.cam.z : 0;
+      if (wx >= b.x && wx <= b.x + b.w && wy >= b.y - head && wy <= b.y + b.h) found = n;
     }
     return found;
   }
@@ -364,146 +365,182 @@ export class FactoryCanvas {
     const ctx = this.ctx;
     const { z } = this.cam;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.fillStyle = '#16181c';
+    ctx.fillStyle = '#15171b';
     ctx.fillRect(0, 0, this.w, this.h);
     if (!this.factoryId) return;
     this.drawGrid();
-    const view = { x0: this.cam.x, y0: this.cam.y, x1: this.cam.x + this.w / z, y1: this.cam.y + this.h / z };
+    const view = { x0: this.cam.x, y0: this.cam.y - HEADER_PX / z, x1: this.cam.x + this.w / z, y1: this.cam.y + this.h / z };
     const fr = factoryResult(doc, this.factoryId);
     const nodes = doc.nodes(this.factoryId);
     const sel = useUI.getState().selection;
     const focusLine = useUI.getState().focusLine;
     const lines = new Map(doc.lines(this.factoryId).map((l) => [l.id, l]));
     const boxes = new Map<string, Box>();
-    for (const n of nodes.values()) boxes.set(n.id, this.nodeBox(n));
+    const visible: NodeEntity[] = [];
+    for (const n of nodes.values()) {
+      const b = this.nodeBox(n);
+      boxes.set(n.id, b);
+      if (b.x <= view.x1 && b.x + b.w >= view.x0 && b.y <= view.y1 && b.y + b.h >= view.y0) visible.push(n);
+    }
+    const showHeader = z >= HEADER_ZOOM;
 
-    // Verbindungen
-    const edgeGroups = new Map<string, { a: Box; b: Box; f: number; item: string; id: string }[]>();
+    // ---- Verbindungen (unter den Karten) ----
+    const groups = new Map<string, [number, number, number, number][]>();
+    const arrows: [number, number, string][] = [];
+    const labels: [number, number, string, string][] = [];
+    const curved = z > 0.35;
     for (const e of doc.edges(this.factoryId).values()) {
       const a = boxes.get(e.from), b = boxes.get(e.to);
       if (!a || !b) continue;
       const ax = a.x + a.w, ay = a.y + a.h / 2, bx = b.x, by = b.y + b.h / 2;
       if (Math.max(ax, bx) < view.x0 || Math.min(ax, bx) > view.x1 || Math.max(ay, by) < view.y0 || Math.min(ay, by) > view.y1) continue;
+      const f = fr.edges.get(e.id) || 0;
+      const liq = ITEMS[e.item]?.liq;
+      const caps = liq ? PIPES : BELTS;
+      const tierIdx = caps.findIndex((c) => c >= f - 1e-6);
+      const width = Math.max(1, Math.min(5, z * 0.5)) * (tierIdx < 0 ? 1.8 : 1 + tierIdx * 0.12);
       const col = itemColor(e.item);
-      (edgeGroups.get(col) || edgeGroups.set(col, []).get(col)!).push({ a, b, f: fr.edges.get(e.id) || 0, item: e.item, id: e.id });
+      const key = col + '|' + width.toFixed(1);
+      const p = this.toScreen(ax, ay), q = this.toScreen(bx, by);
+      (groups.get(key) || groups.set(key, []).get(key)!).push([p.x, p.y, q.x, q.y]);
+      if (z >= 1.2) arrows.push([q.x, q.y, col]);
+      if (z >= HEADER_ZOOM && Math.hypot(q.x - p.x, q.y - p.y) > 170) {
+        const tier = tierIdx < 0 ? '⚠' : liq ? `Mk.${tierIdx + 1}` : `Mk.${tierIdx + 1}`;
+        labels.push([(p.x + q.x) / 2, (p.y + q.y) / 2, `${fmt(f)}/min · ${tier}`, col]);
+      }
     }
-    const curved = z > 0.4;
     ctx.lineCap = 'round';
-    const labels: [number, number, string, string][] = [];
-    for (const [col, list] of edgeGroups) {
-      ctx.strokeStyle = col;
-      ctx.globalAlpha = focusLine ? 0.35 : 0.85;
-      ctx.lineWidth = Math.max(1, Math.min(4, z * 0.6));
+    ctx.globalAlpha = focusLine ? 0.3 : 0.9;
+    for (const [key, segs] of groups) {
+      const [col, w] = key.split('|');
+      ctx.strokeStyle = col; ctx.lineWidth = +w;
       ctx.beginPath();
-      for (const { a, b, f, item } of list) {
-        const p = this.toScreen(a.x + a.w, a.y + a.h / 2), q = this.toScreen(b.x, b.y + b.h / 2);
-        ctx.moveTo(p.x, p.y);
-        if (curved) {
-          const dx = Math.max(30, Math.abs(q.x - p.x) * 0.5);
-          ctx.bezierCurveTo(p.x + dx, p.y, q.x - dx, q.y, q.x, q.y);
-        } else ctx.lineTo(q.x, q.y);
-        if (z > 1.2 && Math.hypot(q.x - p.x, q.y - p.y) > 140) {
-          const liq = ITEMS[item]?.liq;
-          const cap = (liq ? PIPES : BELTS).find((c) => c >= f - 1e-6);
-          const tier = liq ? (cap === 300 ? 'Mk.1' : cap === 600 ? 'Mk.2' : '!') : cap ? 'Mk.' + (BELTS.indexOf(cap) + 1) : '!';
-          labels.push([(p.x + q.x) / 2, (p.y + q.y) / 2, `${fmt(f)}/min · ${tier}`, col]);
-        }
+      for (const [px, py, qx, qy] of segs) {
+        ctx.moveTo(px, py);
+        if (curved) { const dx = Math.max(24, Math.abs(qx - px) * 0.5); ctx.bezierCurveTo(px + dx, py, qx - dx, qy, qx, qy); }
+        else ctx.lineTo(qx, qy);
       }
       ctx.stroke();
     }
+    for (const [x, y, col] of arrows) {
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 7, y - 4); ctx.lineTo(x - 7, y + 4); ctx.closePath(); ctx.fill();
+    }
     ctx.globalAlpha = 1;
 
-    // Knoten
-    const showMachines = z * 4 > 3;
-    ctx.font = '12px system-ui, sans-serif';
-    ctx.textBaseline = 'top';
-    for (const n of nodes.values()) {
+    // ---- Karten ----
+    const coarse = new Map<string, number[]>();
+    const selCoarse: number[] = [];
+    for (const n of visible) {
       const b = boxes.get(n.id)!;
-      if (b.x > view.x1 || b.x + b.w < view.x0 || b.y > view.y1 || b.y + b.h + 4 < view.y0 - 4 / z) continue;
       const s = this.toScreen(b.x, b.y);
       const sw = b.w * z, sh = b.h * z;
+      const r = fr.nodes.get(n.id);
       const line = n.lineId ? lines.get(n.lineId) : undefined;
+      ctx.globalAlpha = focusLine && n.lineId !== focusLine ? 0.28 : 1;
+      const bad = !!r && (n.kind === 'machine' || n.kind === 'generator') && r.eff < 0.999;
+      const short = !!r && n.kind === 'sink' && n.rate! > 0 && (r.got[n.item!] || 0) < n.rate! - 1e-6;
+      const border = sel.has(n.id) ? '#ffffff' : bad || short ? '#ff5a5a' : line ? line.color : null;
+      if ((sw < 14 || sh < 14) && n.kind !== 'note') {
+        // Grobe Detailstufe: Rechtecke gesammelt zeichnen
+        const bld = nodeBuilding(n);
+        const col = border && border !== '#ffffff' ? border : n.kind === 'source' || n.kind === 'sink' ? (n.item ? itemColor(n.item) : '#8d96a1') : (bld && BUILDING_TINT[bld]) || KIND_COLORS[n.kind];
+        const key = col + '|' + ctx.globalAlpha;
+        (coarse.get(key) || coarse.set(key, []).get(key)!).push(s.x, s.y, Math.max(2, sw), Math.max(2, sh));
+        if (border === '#ffffff') selCoarse.push(s.x, s.y, sw, sh);
+        continue;
+      }
+      if (n.kind === 'note') this.drawNote(n, s.x, s.y, sw, sh, border);
+      else if (n.kind === 'source' || n.kind === 'sink') this.drawIO(n, s.x, s.y, sw, sh, border, r?.out[n.item!] ?? r?.got[n.item!] ?? 0, short);
+      else this.drawGroup(n, s.x, s.y, sw, sh, border, r?.eff ?? 1, !!line);
+      if (this.hover === n.id && !sel.has(n.id)) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1;
+        rr(ctx, s.x - 3, s.y - 3, sw + 6, sh + 6, 6); ctx.stroke();
+      }
+      // Anschlüsse
+      if (z >= 0.8 && n.kind !== 'note' && sh > 10) {
+        const nm = r ? r.nomIn : {};
+        const hasIn = n.kind === 'sink' || Object.keys(nm).length > 0;
+        const hasOut = n.kind !== 'sink';
+        const pr = Math.min(5, Math.max(3, z * 0.8));
+        if (hasIn) { ctx.fillStyle = '#15171b'; ctx.strokeStyle = '#8d96a1'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(s.x, s.y + sh / 2, pr, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+        if (hasOut && !doc.readOnly) {
+          const hot = this.hoverPort === n.id;
+          ctx.fillStyle = hot ? '#fa9549' : '#d8dde3';
+          ctx.beginPath(); ctx.arc(s.x + sw, s.y + sh / 2, hot ? pr + 2 : pr, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    }
+    for (const [key, r] of coarse) {
+      const [col, a] = key.split('|');
+      ctx.globalAlpha = +a; ctx.fillStyle = col;
+      ctx.beginPath();
+      for (let i = 0; i < r.length; i += 4) ctx.rect(r[i], r[i + 1], r[i + 2], r[i + 3]);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    if (selCoarse.length) {
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5;
+      for (let i = 0; i < selCoarse.length; i += 4) ctx.strokeRect(selCoarse[i] - 1, selCoarse[i + 1] - 1, selCoarse[i + 2] + 2, selCoarse[i + 3] + 2);
+    }
+
+    // ---- Beschriftungen ----
+    ctx.textBaseline = 'top';
+    for (const n of visible) {
+      if (n.kind === 'note' || n.kind === 'source' || n.kind === 'sink') continue;
+      const b = boxes.get(n.id)!;
+      const s = this.toScreen(b.x, b.y);
+      const sw = b.w * z, sh = b.h * z;
       const r = fr.nodes.get(n.id);
       const dim = focusLine && n.lineId !== focusLine;
-      ctx.globalAlpha = dim ? 0.3 : 1;
-      const bld = nodeBuilding(n);
-      const fill = (bld && BUILDING_TINT[bld]) || KIND_COLORS[n.kind];
-      if (sw < 4 || sh < 4 || !showMachines || n.kind === 'source' || n.kind === 'sink' || n.kind === 'note') {
-        ctx.fillStyle = fill;
-        ctx.fillRect(s.x, s.y, Math.max(1.5, sw), Math.max(1.5, sh));
-      } else {
-        ctx.fillStyle = '#1d2026';
-        ctx.fillRect(s.x, s.y, sw, sh);
-        const [fw, fl] = footprint(n);
-        const count = machineSlots(n);
-        const cols = Math.max(1, Math.min(count, n.cols || count));
-        ctx.fillStyle = fill;
-        const full = Math.floor(n.count || 0);
-        for (let i = 0; i < count; i++) {
-          const cx = b.x + (i % cols) * (fw + MACHINE_GAP), cy = b.y + Math.floor(i / cols) * (fl + MACHINE_GAP);
-          const p = this.toScreen(cx, cy);
-          if (i >= full) ctx.globalAlpha = (dim ? 0.3 : 1) * 0.5;
-          ctx.fillRect(p.x, p.y, fw * z, fl * z);
-        }
-        ctx.globalAlpha = dim ? 0.3 : 1;
-        if (fw * z > 14) {
-          ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          for (let i = 0; i < count; i++) {
-            const cx = b.x + (i % cols) * (fw + MACHINE_GAP), cy = b.y + Math.floor(i / cols) * (fl + MACHINE_GAP);
-            const p = this.toScreen(cx, cy);
-            ctx.rect(p.x + 0.5, p.y + 0.5, fw * z - 1, fl * z - 1);
-          }
-          ctx.stroke();
-        }
-      }
-      // Rahmen: Linienfarbe / Auswahl / Engpass
-      const bad = r && (n.kind === 'machine' || n.kind === 'generator') && r.eff < 0.999;
-      const short = r && n.kind === 'sink' && n.rate! > 0 && (r.got[n.item!] || 0) < n.rate! - 1e-6;
-      ctx.lineWidth = sel.has(n.id) ? 2.5 : line ? 2 : 1;
-      ctx.strokeStyle = sel.has(n.id) ? '#ffffff' : bad || short ? '#ff5a5a' : line ? line.color : 'rgba(255,255,255,0.25)';
-      ctx.strokeRect(s.x - 1, s.y - 1, sw + 2, sh + 2);
-      if (this.hover === n.id && !sel.has(n.id)) { ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1; ctx.strokeRect(s.x - 3, s.y - 3, sw + 6, sh + 6); }
-      // Ausgangsanschluss
-      if (!doc.readOnly && n.kind !== 'sink' && n.kind !== 'note' && (this.hover === n.id || this.hoverPort === n.id || sel.has(n.id)) && sw > 12) {
-        ctx.fillStyle = this.hoverPort === n.id ? '#fa9549' : '#ddd';
-        ctx.beginPath(); ctx.arc(s.x + sw, s.y + sh / 2, 5, 0, Math.PI * 2); ctx.fill();
-      }
-      // Beschriftung: innerhalb des Knotens (oben) wenn Platz, sonst darüber
-      if (sw > 22) {
-        const title = this.title(n);
-        const sub = this.subtitle(n, r?.eff ?? 1);
-        const inside = sh >= 40;
-        const maxW = inside ? sw - 8 : Math.max(sw, 160);
-        const lx = inside ? s.x + 4 : s.x, ly = inside ? s.y + 4 : s.y - 32;
+      const bad = !!r && r.eff < 0.999 && (n.kind === 'machine' || n.kind === 'generator');
+      const line = n.lineId ? lines.get(n.lineId) : undefined;
+      const force = (sel.size === 1 && sel.has(n.id)) || this.hover === n.id;
+      ctx.globalAlpha = dim ? 0.35 : 1;
+      if (showHeader || force) {
+        const maxW = Math.max(sw, Math.min(sw + GAP_X * z * 0.8, 260));
+        const title = this.title(n), sub = this.subtitle(n, r);
         ctx.font = '600 12px system-ui, sans-serif';
-        const tt = clip(ctx, title, maxW);
+        const tt = clip(ctx, title, maxW - 10);
+        const tw = ctx.measureText(tt).width;
         ctx.font = '11px system-ui, sans-serif';
-        const st = clip(ctx, sub, maxW);
-        const bw = Math.min(maxW, Math.max(ctx.measureText(st).width, (ctx.font = '600 12px system-ui, sans-serif', ctx.measureText(tt).width))) + 8;
-        ctx.fillStyle = 'rgba(16,18,22,0.82)';
-        ctx.fillRect(lx - 4, ly - 2, bw, 31);
-        ctx.fillStyle = bad || short ? '#ff8a8a' : '#e8e8e8';
-        ctx.fillText(tt, lx, ly);
-        ctx.font = '11px system-ui, sans-serif';
+        const st = clip(ctx, sub, maxW - 10);
+        const w = Math.min(maxW, Math.max(tw, ctx.measureText(st).width) + 12);
+        const y = s.y - HEADER_PX;
+        ctx.fillStyle = force ? 'rgba(32,36,43,0.97)' : 'rgba(21,23,27,0.88)';
+        rr(ctx, s.x, y, w, HEADER_PX - 3, 4); ctx.fill();
+        if (line) { ctx.fillStyle = line.color; ctx.fillRect(s.x, y + 3, 3, HEADER_PX - 9); }
+        ctx.fillStyle = bad ? '#ff9a9a' : '#eef0f2';
+        ctx.font = '600 12px system-ui, sans-serif';
+        ctx.fillText(tt, s.x + 7, y + 3);
         ctx.fillStyle = '#9aa3ad';
-        ctx.fillText(st, lx, ly + 15);
-      }
-      if (n.kind === 'note' && n.label && sw > 30) {
-        ctx.fillStyle = '#ddd'; ctx.font = '11px system-ui'; ctx.fillText(clip(ctx, n.label, sw - 6), s.x + 3, s.y + 3);
+        ctx.font = '11px system-ui, sans-serif';
+        ctx.fillText(st, s.x + 7, y + 17);
+      } else if (sw >= 40 && sh >= 14) {
+        // Weit herausgezoomt: Name mittig in der Karte
+        const fs = Math.max(10, Math.min(16, sh / 3));
+        ctx.font = `600 ${fs}px system-ui, sans-serif`;
+        const tt = clip(ctx, this.shortTitle(n), sw - 10);
+        const tw = ctx.measureText(tt).width;
+        ctx.fillStyle = 'rgba(15,17,20,0.78)';
+        rr(ctx, s.x + sw / 2 - tw / 2 - 5, s.y + sh / 2 - fs / 2 - 4, tw + 10, fs + 8, 4); ctx.fill();
+        ctx.fillStyle = bad ? '#ff9a9a' : '#eef0f2';
+        ctx.fillText(tt, s.x + sw / 2 - tw / 2, s.y + sh / 2 - fs / 2);
       }
     }
     ctx.globalAlpha = 1;
 
-    // Beschriftungen der Verbindungen
+    // Beschriftungen der Verbindungen (nicht über Karten)
     ctx.font = '11px system-ui, sans-serif';
     ctx.textBaseline = 'middle';
     for (const [x, y, text, col] of labels) {
+      const w = this.toWorld(x, y);
+      if (visible.some((n) => { const b = boxes.get(n.id)!; return w.x >= b.x - 4 && w.x <= b.x + b.w + 4 && w.y >= b.y - HEADER_PX / z && w.y <= b.y + b.h + 2; })) continue;
       const tw = ctx.measureText(text).width;
-      ctx.fillStyle = 'rgba(16,18,22,0.85)';
-      ctx.fillRect(x - tw / 2 - 4, y - 8, tw + 8, 16);
-      ctx.fillStyle = col;
+      ctx.fillStyle = 'rgba(21,23,27,0.92)';
+      rr(ctx, x - tw / 2 - 6, y - 9, tw + 12, 18, 9); ctx.fill();
+      ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = '#dfe3e8';
       ctx.fillText(text, x - tw / 2, y);
     }
 
@@ -524,53 +561,196 @@ export class FactoryCanvas {
 
     // Mauszeiger anderer Nutzer
     const now = Date.now();
-    ctx.font = '11px system-ui, sans-serif';
+    ctx.font = '600 11px system-ui, sans-serif';
     ctx.textBaseline = 'top';
     for (const [sid, c] of remote.cursors) {
       if (c.factoryId !== this.factoryId || now - c.t > 15000) continue;
       const p = this.toScreen(c.x, c.y);
       const col = peerColor(sid);
       ctx.fillStyle = col;
-      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + 12, p.y + 5); ctx.lineTo(p.x + 5, p.y + 12); ctx.closePath(); ctx.fill();
-      ctx.fillText(peerName(sid), p.x + 12, p.y + 12);
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + 13, p.y + 5); ctx.lineTo(p.x + 5, p.y + 13); ctx.closePath(); ctx.fill();
+      const name = peerName(sid), tw = ctx.measureText(name).width;
+      rr(ctx, p.x + 10, p.y + 13, tw + 10, 17, 8); ctx.fill();
+      ctx.fillStyle = '#111'; ctx.fillText(name, p.x + 15, p.y + 16);
     }
 
     this.drawScale();
   }
 
-  private title(n: NodeEntity) {
-    const tag = (k?: string) => (k === 'raw' ? t('raw') : k === 'input' ? t('input') : k === 'target' ? t('target') : k === 'surplus' ? t('surplus') : k);
-    switch (n.kind) {
-      case 'machine': return n.recipe ? recipeName(n.recipe) : t('noRecipe');
-      case 'extractor': return `${buildingName(n.building || '')}: ${n.item ? itemName(n.item) : '?'}`;
-      case 'generator': return `${buildingName(n.building || '')}${n.item ? ': ' + itemName(n.item) : ''}`;
-      case 'source': return `${tag(n.label) || t('source')}: ${n.item ? itemName(n.item) : '?'}`;
-      case 'sink': return `${tag(n.label) || t('sink')}: ${n.item ? itemName(n.item) : '?'}`;
-      default: return n.label || t('note');
+  private drawGroup(n: NodeEntity, sx: number, sy: number, sw: number, sh: number, border: string | null, eff: number, inLine: boolean) {
+    const ctx = this.ctx, z = this.cam.z;
+    const bld = nodeBuilding(n);
+    const tint = (bld && BUILDING_TINT[bld]) || KIND_COLORS[n.kind];
+    if (sw < 14 || sh < 14) {
+      // Grobe Detailstufe: ein Rechteck pro Gruppe
+      ctx.fillStyle = border && border !== '#ffffff' ? border : tint;
+      ctx.fillRect(sx, sy, Math.max(2, sw), Math.max(2, sh));
+      if (border === '#ffffff') { ctx.strokeStyle = border; ctx.lineWidth = 1.5; ctx.strokeRect(sx - 1, sy - 1, sw + 2, sh + 2); }
+      return;
+    }
+    const rad = Math.min(8, Math.max(2, z * 0.8));
+    ctx.fillStyle = '#1e2228';
+    rr(ctx, sx, sy, sw, sh, rad); ctx.fill();
+    ctx.lineWidth = border === '#ffffff' ? 2.5 : border ? 2 : 1;
+    ctx.strokeStyle = border || '#3a404b';
+    ctx.stroke();
+    const [fw, fl] = footprint(n);
+    const count = machineSlots(n);
+    const cols = gridCols(n);
+    const mw = fw * z, ml = fl * z;
+    if (mw < 2.5 || ml < 2.5) {
+      ctx.fillStyle = tint;
+      ctx.fillRect(sx + CARD_PAD * z, sy + CARD_PAD * z, sw - 2 * CARD_PAD * z, sh - 2 * CARD_PAD * z);
+    } else {
+      const mrad = Math.min(5, mw * 0.08);
+      ctx.fillStyle = tint;
+      ctx.beginPath();
+      for (let i = 0; i < count; i++) {
+        const [ox, oy] = machineOffset(i, fw, fl, cols);
+        const px = sx + ox * z, py = sy + oy * z;
+        if (mw >= 8) ctx.roundRect(px, py, mw, ml, mrad); else ctx.rect(px, py, mw, ml);
+      }
+      ctx.fill();
+      if (mw >= 10) {
+        // heller Streifen oben = Vorderseite
+        ctx.fillStyle = 'rgba(255,255,255,0.16)';
+        ctx.beginPath();
+        for (let i = 0; i < count; i++) {
+          const [ox, oy] = machineOffset(i, fw, fl, cols);
+          ctx.rect(sx + ox * z + mrad, sy + oy * z + 1, mw - 2 * mrad, Math.max(2, ml * 0.06));
+        }
+        ctx.fill();
+      }
+      if (mw >= 28 && ml >= 22 && bld) {
+        const code = shortCode(bld);
+        const fs = Math.min(18, mw / 3.2);
+        ctx.font = `700 ${fs}px system-ui, sans-serif`;
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(255,255,255,0.38)';
+        const tw = ctx.measureText(code).width;
+        for (let i = 0; i < count; i++) {
+          const [ox, oy] = machineOffset(i, fw, fl, cols);
+          ctx.fillText(code, sx + ox * z + mw / 2 - tw / 2, sy + oy * z + ml / 2);
+        }
+        if (n.sloops && mw >= 40) {
+          ctx.fillStyle = '#c79bff';
+          ctx.font = `600 ${Math.min(12, fs * 0.7)}px system-ui, sans-serif`;
+          for (let i = 0; i < count; i++) {
+            const [ox, oy] = machineOffset(i, fw, fl, cols);
+            ctx.fillText('◆'.repeat(n.sloops), sx + ox * z + 4, sy + oy * z + ml - 8);
+          }
+        }
+      }
+    }
+    if (eff < 0.999 && sw >= 46 && sh >= 18) {
+      const txt = `⚠ ${fmt(eff * 100, 0)}%`;
+      ctx.font = '600 11px system-ui, sans-serif';
+      ctx.textBaseline = 'middle';
+      const tw = ctx.measureText(txt).width;
+      ctx.fillStyle = '#ff5a5a';
+      rr(ctx, sx + sw - tw - 14, sy + 4, tw + 10, 17, 8); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.fillText(txt, sx + sw - tw - 9, sy + 13);
+    }
+    void inLine;
+  }
+
+  private drawIO(n: NodeEntity, sx: number, sy: number, sw: number, sh: number, border: string | null, rate: number, short: boolean) {
+    const ctx = this.ctx;
+    const col = n.item ? itemColor(n.item) : '#8d96a1';
+    const tip = Math.min(sh / 2, sw * 0.25);
+    ctx.beginPath();
+    if (n.kind === 'source') {
+      ctx.moveTo(sx, sy); ctx.lineTo(sx + sw - tip, sy); ctx.lineTo(sx + sw, sy + sh / 2); ctx.lineTo(sx + sw - tip, sy + sh); ctx.lineTo(sx, sy + sh);
+    } else {
+      ctx.moveTo(sx, sy); ctx.lineTo(sx + sw, sy); ctx.lineTo(sx + sw, sy + sh); ctx.lineTo(sx, sy + sh); ctx.lineTo(sx + tip, sy + sh / 2);
+    }
+    ctx.closePath();
+    ctx.fillStyle = '#1e2228'; ctx.fill();
+    ctx.globalAlpha *= 0.28; ctx.fillStyle = col; ctx.fill(); ctx.globalAlpha /= 0.28;
+    ctx.lineWidth = border === '#ffffff' ? 2.5 : 1.5;
+    ctx.strokeStyle = border || col; ctx.stroke();
+    if (sw < 44 || sh < 18) return;
+    const tag = n.label === 'raw' ? t('raw') : n.label === 'input' ? t('input') : n.label === 'target' ? t('target') : n.label === 'surplus' ? t('surplus') : n.label || (n.kind === 'source' ? t('source') : t('sink'));
+    const pad = n.kind === 'sink' ? tip + 4 : 6;
+    const maxW = sw - pad - (n.kind === 'source' ? tip : 6);
+    ctx.textBaseline = 'top';
+    const big = sh >= 46;
+    let y = sy + (big ? 6 : Math.max(2, sh / 2 - 13));
+    if (big) { ctx.font = '10px system-ui, sans-serif'; ctx.fillStyle = '#aab2bb'; ctx.fillText(clip(ctx, tag.toUpperCase(), maxW), sx + pad, y); y += 13; }
+    ctx.font = '600 12px system-ui, sans-serif'; ctx.fillStyle = '#eef0f2';
+    ctx.fillText(clip(ctx, n.item ? itemName(n.item) : '?', maxW), sx + pad, y); y += 15;
+    if (sh >= 30) {
+      ctx.font = '11px system-ui, sans-serif'; ctx.fillStyle = short ? '#ff9a9a' : '#c4cad1';
+      const txt = n.kind === 'sink' && n.rate ? `${fmt(rate)} / ${fmt(n.rate)}/min` : `${fmt(n.kind === 'sink' ? rate : n.rate || 0)}/min`;
+      ctx.fillText(clip(ctx, txt, maxW), sx + pad, y);
     }
   }
 
-  private subtitle(n: NodeEntity, eff: number) {
-    const effTxt = eff < 0.999 ? ` · ⚠ ${fmt(eff * 100, 0)}%` : '';
-    if (n.kind === 'source' || n.kind === 'sink') return n.rate ? `${fmt(n.rate)}/min` : t('unlimited');
-    if (n.kind === 'note') return '';
+  private drawNote(n: NodeEntity, sx: number, sy: number, sw: number, sh: number, border: string | null) {
+    const ctx = this.ctx;
+    ctx.fillStyle = '#3a3420';
+    rr(ctx, sx, sy, sw, sh, Math.min(6, sw * 0.05)); ctx.fill();
+    ctx.lineWidth = border === '#ffffff' ? 2.5 : 1;
+    ctx.strokeStyle = border || '#6d6235'; ctx.stroke();
+    if (sw < 40 || sh < 16) return;
+    const fs = Math.max(11, Math.min(15, sh / 5));
+    ctx.font = `${fs}px system-ui, sans-serif`;
+    ctx.fillStyle = n.label ? '#f1e7c4' : 'rgba(241,231,196,0.45)';
+    ctx.textBaseline = 'top';
+    const lines = wrap(ctx, n.label || t('note') + '…', sw - 12);
+    const maxLines = Math.max(1, Math.floor((sh - 8) / (fs + 3)));
+    lines.slice(0, maxLines).forEach((l, i) => ctx.fillText(i === maxLines - 1 && lines.length > maxLines ? clip(ctx, l + '…', sw - 12) : l, sx + 6, sy + 6 + i * (fs + 3)));
+  }
+
+  private title(n: NodeEntity) {
+    switch (n.kind) {
+      case 'machine': return n.recipe ? recipeName(n.recipe) : t('noRecipe');
+      case 'extractor': return `${n.item ? itemName(n.item) : '?'} · ${buildingName(n.building || '')}${BUILDINGS[n.building || '']?.noPurity ? '' : ' · ' + t(n.purity || 'normal')}`;
+      case 'generator': return `${buildingName(n.building || '')}${n.item ? ' · ' + itemName(n.item) : ''}`;
+      default: return n.label || '';
+    }
+  }
+
+  private shortTitle(n: NodeEntity) {
+    if (n.kind === 'machine' && n.recipe) return itemName(RECIPES[n.recipe].out[0][0]);
+    if (n.kind === 'extractor') return n.item ? itemName(n.item) : '?';
+    return buildingName(n.building || '');
+  }
+
+  private subtitle(n: NodeEntity, r: { out: Record<string, number>; gen: number; eff: number } | undefined) {
+    const effTxt = r && r.eff < 0.999 ? ` · ⚠ ${fmt(r.eff * 100, 0)}%` : '';
     const b = nodeBuilding(n);
     const bn = b && n.kind === 'machine' ? buildingName(b) + ' · ' : '';
-    const sl = n.sloops ? ` · ${n.sloops}× Sloop` : '';
-    const rec = n.kind === 'machine' && n.recipe ? RECIPES[n.recipe] : undefined;
-    const main = rec ? rec.out[0][0] : n.item;
-    const r = factoryResult(doc, this.factoryId!).nodes.get(n.id);
-    const rate = main && r ? ` → ${fmt(r.out[main] || 0)}/min` : '';
-    return `${bn}${n.count}× @ ${fmt(n.clock * 100, 2)}%${sl}${rate}${effTxt}`;
+    const sl = n.sloops ? ` · ${n.sloops}◆` : '';
+    let rate = '';
+    if (n.kind === 'generator') rate = ` → ${fmt(r?.gen || 0)} MW`;
+    else {
+      const main = n.kind === 'machine' && n.recipe ? RECIPES[n.recipe]?.out[0][0] : n.item;
+      if (main && r) rate = ` → ${fmt(r.out[main] || 0)}/min`;
+    }
+    return `${bn}${n.count}× ${fmt(n.clock * 100, 2)}%${sl}${rate}${effTxt}`;
   }
 
   private drawGrid() {
     const ctx = this.ctx, { z, x, y } = this.cam;
-    const levels: [number, string][] = [[1, 'rgba(255,255,255,0.035)'], [FOUNDATION, 'rgba(255,255,255,0.08)'], [FOUNDATION * 8, 'rgba(255,255,255,0.14)'], [FOUNDATION * 64, 'rgba(255,255,255,0.2)']];
+    const F = FOUNDATION;
+    // Karomuster: jedes zweite Fundament (8 m) leicht heller, wie Fundamente im Spiel
+    if (F * z >= 12) {
+      ctx.fillStyle = 'rgba(255,255,255,0.022)';
+      ctx.beginPath();
+      const fx0 = Math.floor(x / F), fy0 = Math.floor(y / F);
+      const fx1 = Math.ceil((x + this.w / z) / F), fy1 = Math.ceil((y + this.h / z) / F);
+      for (let gy = fy0; gy <= fy1; gy++) {
+        for (let gx = fx0 + (((fx0 + gy) % 2) + 2) % 2; gx <= fx1; gx += 2) {
+          ctx.rect((gx * F - x) * z, (gy * F - y) * z, F * z, F * z);
+        }
+      }
+      ctx.fill();
+    }
+    const levels: [number, string, number][] = [[1, 'rgba(255,255,255,0.03)', 9], [F, 'rgba(255,255,255,0.07)', 7], [F * 8, 'rgba(255,255,255,0.12)', 6], [F * 64, 'rgba(255,255,255,0.18)', 6]];
     ctx.lineWidth = 1;
-    for (const [step, col] of levels) {
-      const px = step * z;
-      if (px < 7) continue;
+    for (const [step, col, minPx] of levels) {
+      if (step * z < minPx) continue;
       ctx.strokeStyle = col;
       ctx.beginPath();
       const x0 = Math.floor(x / step) * step, y0 = Math.floor(y / step) * step;
@@ -589,8 +769,47 @@ export class FactoryCanvas {
     ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + len, y); ctx.moveTo(x, y - 5); ctx.lineTo(x, y + 5); ctx.moveTo(x + len, y - 5); ctx.lineTo(x + len, y + 5); ctx.stroke();
     ctx.fillStyle = '#cfd5dc'; ctx.font = '11px system-ui'; ctx.textBaseline = 'bottom';
     const f = m / FOUNDATION;
-    ctx.fillText(`${m} m${f >= 1 ? ` = ${f} ${t('foundations')}` : ''}`, x, y - 6);
+    ctx.fillText(`${m} m${f >= 1 ? ` = ${f} ${f === 1 ? t('foundation') : t('foundations')}` : ''}`, x, y - 6);
   }
+}
+
+/** Höhe der Kopfzeile über einer Gruppe (px) und Zoom, ab dem sie gezeigt wird */
+const HEADER_PX = 36;
+const HEADER_ZOOM = 1.5;
+/** Spaltenabstand des Auto-Layouts (m) */
+const GAP_X = 32;
+
+const SHORT: Record<string, string> = {
+  Desc_SmelterMk1_C: 'SCH', Desc_FoundryMk1_C: 'GIE', Desc_ConstructorMk1_C: 'KON', Desc_AssemblerMk1_C: 'FAB', Desc_ManufacturerMk1_C: 'MAN',
+  Desc_OilRefinery_C: 'RAF', Desc_Packager_C: 'UMF', Desc_Blender_C: 'MIX', Desc_HadronCollider_C: 'TB', Desc_Converter_C: 'KNV', Desc_QuantumEncoder_C: 'QK',
+  Desc_MinerMk1_C: 'M1', Desc_MinerMk2_C: 'M2', Desc_MinerMk3_C: 'M3', Desc_OilPump_C: 'ÖL', Desc_WaterPump_C: 'H₂O', Desc_FrackingSmasher_C: 'DR',
+  Desc_GeneratorCoal_C: 'KG', Desc_GeneratorFuel_C: 'TG', Desc_GeneratorNuclear_C: 'AKW', Desc_GeneratorBiomass_Automated_C: 'BIO', Desc_GeneratorGeoThermal_C: 'GEO',
+};
+const SHORT_EN: Record<string, string> = {
+  Desc_SmelterMk1_C: 'SME', Desc_FoundryMk1_C: 'FDY', Desc_ConstructorMk1_C: 'CON', Desc_AssemblerMk1_C: 'ASM', Desc_ManufacturerMk1_C: 'MFG',
+  Desc_OilRefinery_C: 'REF', Desc_Packager_C: 'PKG', Desc_Blender_C: 'BLD', Desc_HadronCollider_C: 'PA', Desc_Converter_C: 'CNV', Desc_QuantumEncoder_C: 'QE',
+  Desc_OilPump_C: 'OIL', Desc_FrackingSmasher_C: 'WELL', Desc_GeneratorCoal_C: 'COAL', Desc_GeneratorFuel_C: 'FUEL', Desc_GeneratorNuclear_C: 'NUC', Desc_GeneratorGeoThermal_C: 'GEO',
+};
+function shortCode(b: string) {
+  return (getLang() === 'en' ? SHORT_EN[b] : undefined) || SHORT[b] || buildingName(b).slice(0, 3).toUpperCase();
+}
+
+function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, Math.max(0, Math.min(r, w / 2, h / 2)));
+}
+
+function wrap(ctx: CanvasRenderingContext2D, text: string, w: number): string[] {
+  const out: string[] = [];
+  for (const para of text.split('\n')) {
+    let line = '';
+    for (const word of para.split(' ')) {
+      const test = line ? line + ' ' + word : word;
+      if (ctx.measureText(test).width > w && line) { out.push(line); line = word; } else line = test;
+    }
+    out.push(line);
+  }
+  return out;
 }
 
 function clip(ctx: CanvasRenderingContext2D, s: string, w: number) {

@@ -46,7 +46,7 @@ export function AddMenu({ x, y, wx, wy, node, factoryId, onClose }: {
           <button onClick={act(() => addNodeAt(factoryId, { kind: 'generator', building: 'Desc_GeneratorCoal_C', item: 'Desc_Coal_C', cols: 4 }, wx, wy))}>⚡ {t('generator')}</button>
           <button onClick={() => setMode('source')}>⇥ {t('source')}…</button>
           <button onClick={() => setMode('sink')}>⇤ {t('sink')}…</button>
-          <button onClick={act(() => addNodeAt(factoryId, { kind: 'note', label: t('note') }, wx, wy))}>✎ {t('note')}</button>
+          <button onClick={act(() => addNodeAt(factoryId, { kind: 'note' }, wx, wy))}>✎ {t('note')}</button>
           <hr />
           <button onClick={act(() => useUI.getState().set({ plannerOpen: true, plannerPreset: undefined, plannerAt: { x: wx, y: wy } }))}>✨ {t('planHere')}</button>
         </>
