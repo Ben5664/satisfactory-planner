@@ -204,7 +204,9 @@ export function GlobalPlan() {
                 <text x={12} y={19} className="gp-title">{clipText(b.f.name, 28)}</text>
                 <text x={12} y={36} className="gp-sub" fill={statusCol}>
                   {!nIssues ? '✓ ' + t('ok') : `⚠ ${nIssues} ${t('issues')}`}
-                  <tspan fill="var(--muted)">{`  ·  ${fmt(res.power)} MW`}</tspan>
+                  {/* Strom: Verbrauch (−) und Erzeugung (+) */}
+                  <tspan fill="var(--muted)">{`  ·  −${fmt(res.power)} MW`}<title>{t('powerUse')}</title></tspan>
+                  {res.gen > 1e-6 && <tspan fill="var(--good)">{`  ·  +${fmt(res.gen)} MW`}<title>{t('powerGen')}</title></tspan>}
                 </text>
                 {b.ins.length > 0 && b.outs.length > 0 && <line x1={10} x2={W - 10} y1={b.outs[0].y - ROW / 2 - 3} y2={b.outs[0].y - ROW / 2 - 3} stroke="var(--line)" />}
                 {!b.ins.length && !b.outs.length && <text x={W / 2} y={HEAD + 25} textAnchor="middle" className="gp-sub" fill="var(--muted)">{t('noIO')}</text>}
@@ -234,6 +236,17 @@ export function GlobalPlan() {
       </svg>
       <div className="gplan-tools">
         <button onClick={fit} title="F">⤢ {t('fit').replace(' (F)', '')}</button>
+        {(() => {
+          // Strom aller Fabriken zusammen
+          let use = 0, gen = 0;
+          for (const b of boxes) { const r = factoryResult(doc, b.f.id); use += r.power; gen += r.gen; }
+          const bal = gen - use;
+          return (
+            <span className="gplan-power">
+              ⚡ {t('powerGen')} <b className="good">+{fmt(gen)} MW</b> · {t('powerUse')} <b>−{fmt(use)} MW</b> · {t('balance')} <b className={bal < -1e-6 ? 'bad' : 'good'}>{bal >= 0 ? '+' : '−'}{fmt(Math.abs(bal))} MW</b>
+            </span>
+          );
+        })()}
         {sel && <button onClick={() => open(sel)}>↗ {t('openFactory')}</button>}
         {sl && (
           <span className="gplan-link">

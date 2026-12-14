@@ -202,6 +202,8 @@ h4 { font-size: 12px; color: var(--muted); margin: 12px 0 4px; text-transform: u
 .gplan-tools { position: absolute; left: 12px; top: 10px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .gplan-link { display: inline-flex; gap: 6px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 4px 4px 10px; }
 .gplan-link b.bad { color: var(--bad); }
+.gplan-power { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; font-size: 13px; color: var(--muted); }
+.gplan-power b { color: var(--text); font-weight: 600; } .gplan-power b.good { color: var(--good); } .gplan-power b.bad { color: var(--bad); }
 .rate b.bad { color: var(--bad); }
 .level-bar { position: absolute; left: 10px; top: 10px; display: flex; gap: 4px; align-items: center; background: rgba(21,23,27,.88); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; font-size: 12px; }
 .level-bar button { padding: 2px 8px; font-size: 12px; }
