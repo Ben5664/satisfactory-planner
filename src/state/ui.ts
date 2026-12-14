@@ -5,7 +5,7 @@ import type { NodeKind } from '../model/types';
 /** Gebäude, das gerade platziert wird (wie die Baupistole im Spiel). */
 export interface PlaceSpec { kind: NodeKind; building?: string; recipe?: string; item?: string; rate?: number; label?: string; rot: number }
 
-export type View = 'plan' | 'overview' | 'recipes' | 'world';
+export type View = 'plan' | 'global' | 'overview' | 'recipes' | 'world';
 
 export interface Camera { x: number; y: number; z: number }
 

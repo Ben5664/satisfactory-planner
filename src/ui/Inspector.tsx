@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { doc } from '../model/doc';
-import type { EdgeEntity, NodeEntity, SettingsEntity } from '../model/types';
+import type { EdgeEntity, FactoryEntity, NodeEntity, SettingsEntity } from '../model/types';
 import { SETTINGS_ID } from '../model/types';
 import { useUI } from '../state/ui';
 import { useDocRev } from './hooks';
 import { t, issueText } from '../i18n';
 import { BUILDINGS, RECIPES, RESOURCES, fmt, itemName, itemColor, buildingName, shardsFor, recipeName, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER, extractorFor, extractRate } from '../game/data';
-import { factoryResult, groupStats, type GroupStats, type Rates } from '../game/calc';
+import { factoryResult, groupStats, worldFlow, type GroupStats, type Rates } from '../game/calc';
 import type { Issue } from '../game/sim';
 import { nodeBuilding, ports } from '../game/geometry';
 import { Picker } from './Picker';
@@ -215,6 +215,27 @@ function EdgeEditor({ e }: { e: EdgeEntity }) {
   );
 }
 
+/** Verbindungen dieser Zulieferung/dieses Ausgangs zu anderen Fabriken (Gesamtplan). */
+function FactoryLinks({ n }: { n: NodeEntity }) {
+  const ls = doc.flinks().filter((l) => l.item === n.item && (n.kind === 'source' ? l.to === n.factoryId : l.from === n.factoryId));
+  if (!ls.length) return null;
+  const wf = worldFlow(doc);
+  return (
+    <div className="field"><label>{t('global')}</label>
+      {ls.map((l) => {
+        const f = wf.links.get(l.id);
+        const other = doc.get<FactoryEntity>(n.kind === 'source' ? l.from : l.to);
+        return (
+          <div key={l.id} className="rate">
+            <span>{n.kind === 'source' ? t('fromFactory') : t('toFactory')} <b>{other?.name || '?'}</b></span>
+            {f && <b className={f.flow < f.want * 0.999 - 1e-6 ? 'bad' : ''}>{fmt(f.flow)} / {fmt(f.want)}</b>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 /** Rohstoff-Quelle (alte Pläne) in ein echtes Abbaugebäude auf einem normalen Vorkommen umwandeln. */
 function replaceByExtractor(n: NodeEntity) {
   const b = extractorFor(n.item!, doc.settings().tier ?? MAX_TIER);
@@ -290,6 +311,7 @@ function NodeEditor({ n }: { n: NodeEntity }) {
           <div className="field"><label>{n.kind === 'sink' ? t('sinkRate') : `${t('rate')} (0 = ${t('unlimited')})`}</label>
             <NumberField disabled={ro} value={n.rate || 0} min={0} onCommit={(rate) => p({ rate })} />
           </div>
+          {n.item && <FactoryLinks n={n} />}
           {n.kind === 'source' && <div className="muted small">{t('supplyHint')}</div>}
           {n.kind === 'source' && !ro && n.item && RESOURCES.includes(n.item) && (
             <button onClick={() => replaceByExtractor(n)}>⛏ {t('replaceByExtractor')}</button>

@@ -109,9 +109,11 @@ export class FactoryCanvas {
     this.factoryId = id;
     const c = id ? cameras.get(id) : undefined;
     if (c) this.cam = { ...c };
+    else if (this.w < 10 || this.h < 10) this.pendingFit = true; // Zeichenfläche gerade unsichtbar (anderer Reiter)
     else this.fit();
     this.invalidate();
   }
+  private pendingFit = false;
 
   private resize() {
     const r = this.canvas.getBoundingClientRect();
@@ -119,6 +121,7 @@ export class FactoryCanvas {
     this.w = r.width; this.h = r.height;
     this.canvas.width = Math.max(1, Math.round(r.width * this.dpr));
     this.canvas.height = Math.max(1, Math.round(r.height * this.dpr));
+    if (this.pendingFit && this.w >= 10 && this.h >= 10) { this.pendingFit = false; this.fit(); }
     this.dirty = true;
     this.draw();
   }
@@ -145,7 +148,7 @@ export class FactoryCanvas {
     }
     if (!isFinite(x0)) { this.cam = { x: -this.w / 8, y: -this.h / 8, z: 4 }; this.invalidate(); return; }
     // seitlich mehr Rand: Ein-/Ausgänge tragen ihre Beschriftung neben dem Symbol
-    const padX = Math.min(70, this.w * 0.08), padY = 36;
+    const padX = Math.min(140, this.w * 0.12), padY = 36;
     const z = Math.min(30, Math.max(0.02, Math.min((this.w - 2 * padX) / (x1 - x0 + 4), (this.h - 2 * padY) / (y1 - y0 + 4))));
     this.cam = { z, x: (x0 + x1) / 2 - this.w / 2 / z, y: (y0 + y1) / 2 - this.h / 2 / z };
     this.invalidate();

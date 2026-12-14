@@ -1,4 +1,4 @@
-import type { EdgeEntity, Entity, FactoryEntity, LineEntity, NodeEntity, Op, SettingsEntity } from './types';
+import type { EdgeEntity, Entity, FactoryEntity, FactoryLinkEntity, LineEntity, NodeEntity, Op, SettingsEntity } from './types';
 import { SETTINGS_ID } from './types';
 
 type Listener = () => void;
@@ -13,6 +13,8 @@ export class Doc {
   tombs = new Map<string, number>();
   nodesByFactory = new Map<string, Map<string, NodeEntity>>();
   edgesByFactory = new Map<string, Map<string, EdgeEntity>>();
+  /** Lieferungen zwischen Fabriken */
+  flinkMap = new Map<string, FactoryLinkEntity>();
   rev = 0;
   factoryRev = new Map<string, number>();
   userId = 'local';
@@ -61,10 +63,12 @@ export class Doc {
     for (const e of this.entities.values()) if (e.type === 'line' && (!factoryId || e.factoryId === factoryId)) out.push(e);
     return out.sort((a, b) => a.name.localeCompare(b.name));
   }
+  flinks(): FactoryLinkEntity[] { return [...this.flinkMap.values()]; }
   nodes(factoryId: string) { return this.nodesByFactory.get(factoryId) || new Map<string, NodeEntity>(); }
   edges(factoryId: string) { return this.edgesByFactory.get(factoryId) || new Map<string, EdgeEntity>(); }
 
   private index(e: Entity, add: boolean) {
+    if (e.type === 'flink') { if (add) this.flinkMap.set(e.id, e); else this.flinkMap.delete(e.id); return; }
     if (e.type === 'node' || e.type === 'edge') {
       const idx = e.type === 'node' ? this.nodesByFactory : this.edgesByFactory;
       let m = idx.get(e.factoryId) as Map<string, Entity> | undefined;
@@ -162,7 +166,7 @@ export class Doc {
 
   /** Vollständiger Zustand ersetzen (Laden). */
   load(entities: Entity[]) {
-    this.entities.clear(); this.tombs.clear(); this.nodesByFactory.clear(); this.edgesByFactory.clear();
+    this.entities.clear(); this.tombs.clear(); this.nodesByFactory.clear(); this.edgesByFactory.clear(); this.flinkMap.clear();
     this.undoStack = []; this.redoStack = [];
     for (const e of entities) { this.entities.set(e.id, e); this.index(e, true); }
     for (const f of this.nodesByFactory.keys()) this.factoryRev.set(f, (this.factoryRev.get(f) || 0) + 1);
@@ -174,6 +178,7 @@ export class Doc {
   /** Löscht eine Fabrik mit allem Inhalt. */
   deleteFactory(id: string) {
     const ids = [id, ...this.nodes(id).keys(), ...this.edges(id).keys(), ...this.lines(id).map((l) => l.id)];
+    for (const l of this.flinkMap.values()) if (l.from === id || l.to === id) ids.push(l.id);
     this.del(ids);
   }
 

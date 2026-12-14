@@ -50,6 +50,7 @@ const de = {
   global: 'Gesamtplan', globalHint: 'Fabriken ziehen · Vom Ausgang (rechts) zu einem Eingang (links) ziehen: verbinden · Doppelklick: Fabrik öffnen · Entf: Verbindung löschen',
   noIO: 'keine Ein-/Ausgänge', delivers: 'liefert', needs: 'braucht', linkShort: 'Zu wenig geliefert', openFactory: 'Fabrik öffnen', unlinked: 'nicht verbunden',
   fromFactory: 'aus Fabrik', toFactory: 'an Fabrik', linkDelete: 'Verbindung löschen',
+  globalEmpty: 'Lege in deinen Fabriken Zulieferungen (Eingänge) und Ausgänge an – sie erscheinen hier als Anschlüsse, die du zwischen Fabriken verbinden kannst.',
 };
 type Dict = typeof de;
 const en: Dict = {
@@ -102,6 +103,7 @@ const en: Dict = {
   global: 'Global plan', globalHint: 'Drag factories · Drag from an output (right) to an input (left): connect · Double-click: open factory · Del: delete link',
   noIO: 'no inputs/outputs', delivers: 'delivers', needs: 'needs', linkShort: 'Under-delivered', openFactory: 'Open factory', unlinked: 'not linked',
   fromFactory: 'from factory', toFactory: 'to factory', linkDelete: 'Delete link',
+  globalEmpty: 'Add supplies (inputs) and outputs in your factories – they show up here as ports you can link between factories.',
 };
 
 export type TKey = keyof Dict;
@@ -114,6 +116,7 @@ const ISSUE_DE: Record<string, string> = {
   wrongItem: 'Falsches Item auf dem Band: {item}', portType: 'Band und Rohr passen nicht zusammen',
   beltLimit: 'Band Mk.{tier} ist Engpass: {a} gewollt, max. {b}/min', target: 'Ziel nicht erreicht: {a} von {b}/min',
   noFuel: 'Kein Brennstoff gewählt', unused: 'Nur {a} von {b}/min abgenommen',
+  supplyShort: 'Lieferung zu gering: {item} ({a} von {b}/min)',
 };
 const ISSUE_EN: Record<string, string> = {
   noRecipe: 'No recipe selected', noInput: 'Missing input: {item}', starved: 'Not enough {item} ({a} of {b}/min)',
@@ -122,6 +125,7 @@ const ISSUE_EN: Record<string, string> = {
   wrongItem: 'Wrong item on the belt: {item}', portType: 'Belt and pipe do not match',
   beltLimit: 'Belt Mk.{tier} is the bottleneck: {a} wanted, max {b}/min', target: 'Target not reached: {a} of {b}/min',
   noFuel: 'No fuel selected', unused: 'Only {a} of {b}/min taken',
+  supplyShort: 'Delivery too low: {item} ({a} of {b}/min)',
 };
 
 /** Lesbarer Text zu einem Simulationsproblem. */

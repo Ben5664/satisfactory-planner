@@ -7,6 +7,9 @@ export interface FactoryEntity extends Base {
   name: string;
   notes?: string;
   order?: number;
+  /** Position des Kastens im Gesamtplan (Pixel bei Zoom 1) */
+  gx?: number;
+  gy?: number;
 }
 
 export type NodeKind =
@@ -68,6 +71,14 @@ export interface LineEntity extends Base {
   notes?: string;
 }
 
+/** Lieferung zwischen zwei Fabriken im Gesamtplan: Ausgang (Senke) von `from` → Zulieferung (Quelle) von `to`. */
+export interface FactoryLinkEntity extends Base {
+  type: 'flink';
+  from: string;
+  to: string;
+  item: string;
+}
+
 export interface SettingsEntity extends Base {
   type: 'settings';
   /** Freigeschaltete Alternativrezepte */
@@ -81,7 +92,7 @@ export interface SettingsEntity extends Base {
   worldName?: string;
 }
 
-export type Entity = FactoryEntity | NodeEntity | EdgeEntity | LineEntity | SettingsEntity;
+export type Entity = FactoryEntity | NodeEntity | EdgeEntity | LineEntity | SettingsEntity | FactoryLinkEntity;
 export type EntityType = Entity['type'];
 
 export type Op = { t: 'put'; e: Entity } | { t: 'del'; id: string; v: number };

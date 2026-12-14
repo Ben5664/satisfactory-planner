@@ -1,0 +1,252 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { doc } from '../model/doc';
+import { uid, type FactoryEntity, type FactoryLinkEntity } from '../model/types';
+import { useUI } from '../state/ui';
+import { useDocRev } from './hooks';
+import { t } from '../i18n';
+import { factoryIO, factoryResult, worldFlow, baseResult } from '../game/calc';
+import { fmt, itemColor, itemName } from '../game/data';
+
+/**
+ * Gesamtplan: jede Fabrik ist ein Kasten. Links die Zulieferungen der Fabrik, rechts ihre
+ * Ausgänge. Ein Ausgang lässt sich mit einer Zulieferung (gleiches Item) einer anderen Fabrik
+ * verbinden; die Lieferung wird mitsimuliert. Doppelklick öffnet die Fabrik.
+ */
+
+const W = 250, HEAD = 46, ROW = 22;
+interface Port { item: string; rate: number; y: number }
+interface Box { f: FactoryEntity; x: number; y: number; h: number; ins: Port[]; outs: Port[] }
+interface Cam { x: number; y: number; z: number }
+type Drag =
+  | { k: 'move'; id: string; sx: number; sy: number; ox: number; oy: number; dx: number; dy: number }
+  | { k: 'pan'; sx: number; sy: number; cx: number; cy: number }
+  | { k: 'link'; from: string; item: string; ax: number; ay: number; wx: number; wy: number };
+
+let savedCam: Cam | null = null;
+let fitted = false;
+
+export function GlobalPlan() {
+  const rev = useDocRev();
+  const ui = useUI();
+  const ref = useRef<SVGSVGElement>(null);
+  const [cam, setCam] = useState<Cam>(() => savedCam || { x: 40, y: 40, z: 1 });
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [sel, setSel] = useState<string | null>(null);
+  const [selLink, setSelLink] = useState<string | null>(null);
+  const ro = doc.readOnly;
+  useEffect(() => { savedCam = cam; }, [cam]);
+
+  const { boxes, byId } = useMemo(() => {
+    const fs = doc.factories();
+    const boxes: Box[] = [];
+    fs.forEach((f, i) => {
+      const io = factoryIO(doc, f.id, baseResult(doc, f.id));
+      const res = factoryResult(doc, f.id);
+      const outIO = factoryIO(doc, f.id, res);
+      const inItems = new Set<string>(), outItems = new Set<string>();
+      for (const n of doc.nodes(f.id).values()) {
+        if (n.kind === 'source' && n.item) inItems.add(n.item);
+        if (n.kind === 'sink' && n.item) outItems.add(n.item);
+      }
+      const ins = [...inItems].sort((a, b) => itemName(a).localeCompare(itemName(b))).map((item, k) => ({ item, rate: io.dem[item] || 0, y: HEAD + 10 + k * ROW + ROW / 2 }));
+      // Eingänge oben (Anschluss links), Ausgänge darunter (Anschluss rechts) – jede Zeile volle Breite
+      const outs = [...outItems].sort((a, b) => itemName(a).localeCompare(itemName(b))).map((item, k) => ({ item, rate: outIO.sup[item] || 0, y: HEAD + 10 + (ins.length + k) * ROW + ROW / 2 + (ins.length ? 6 : 0) }));
+      const h = HEAD + 14 + Math.max(1, ins.length + outs.length) * ROW + (ins.length && outs.length ? 6 : 0);
+      boxes.push({ f, x: f.gx ?? 40 + (i % 4) * (W + 110), y: f.gy ?? 40 + Math.floor(i / 4) * 260, h, ins, outs });
+    });
+    return { boxes, byId: new Map(boxes.map((b) => [b.f.id, b])) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rev]);
+
+  const wf = useMemo(() => worldFlow(doc), [rev]);
+  const links = useMemo(() => doc.flinks(), [rev]);
+
+  const pos = (b: Box) => (drag?.k === 'move' && drag.id === b.f.id ? { x: drag.ox + drag.dx, y: drag.oy + drag.dy } : { x: b.x, y: b.y });
+  const toWorld = (cx: number, cy: number) => {
+    const r = ref.current!.getBoundingClientRect();
+    return { x: (cx - r.left - cam.x) / cam.z, y: (cy - r.top - cam.y) / cam.z };
+  };
+
+  const fit = () => {
+    if (!boxes.length || !ref.current) return;
+    const r = ref.current.getBoundingClientRect();
+    const x0 = Math.min(...boxes.map((b) => b.x)) - 60, y0 = Math.min(...boxes.map((b) => b.y)) - 40;
+    const x1 = Math.max(...boxes.map((b) => b.x + W)) + 60, y1 = Math.max(...boxes.map((b) => b.y + b.h)) + 40;
+    const z = Math.max(0.2, Math.min(1.2, r.width / (x1 - x0), r.height / (y1 - y0)));
+    setCam({ z, x: (r.width - (x1 - x0) * z) / 2 - x0 * z, y: (r.height - (y1 - y0) * z) / 2 - y0 * z });
+  };
+  useEffect(() => { if (!fitted) { fitted = true; fit(); } /* nur beim ersten Öffnen */ // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.closest('input,textarea,select')) return;
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selLink && !ro) { doc.del([selLink]); setSelLink(null); }
+      if (e.key === 'f' || e.key === 'F') fit();
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  });
+
+  const onWheel = (e: React.WheelEvent) => {
+    const r = ref.current!.getBoundingClientRect();
+    const mx = e.clientX - r.left, my = e.clientY - r.top;
+    const z = Math.max(0.15, Math.min(3, cam.z * Math.exp(-e.deltaY * 0.0015)));
+    setCam({ z, x: mx - ((mx - cam.x) / cam.z) * z, y: my - ((my - cam.y) / cam.z) * z });
+  };
+
+  const down = (e: React.PointerEvent, target?: { box?: Box; out?: Port }) => {
+    if (e.button === 1 || e.button === 2 || !target?.box) {
+      setDrag({ k: 'pan', sx: e.clientX, sy: e.clientY, cx: cam.x, cy: cam.y });
+      if (!target?.box) { setSel(null); setSelLink(null); }
+      return;
+    }
+    e.stopPropagation();
+    const b = target.box;
+    setSel(b.f.id); setSelLink(null);
+    if (ro) return;
+    if (target.out) {
+      const w = toWorld(e.clientX, e.clientY);
+      setDrag({ k: 'link', from: b.f.id, item: target.out.item, ax: b.x + W, ay: b.y + target.out.y, wx: w.x, wy: w.y });
+    } else setDrag({ k: 'move', id: b.f.id, sx: e.clientX, sy: e.clientY, ox: b.x, oy: b.y, dx: 0, dy: 0 });
+  };
+  const move = (e: React.PointerEvent) => {
+    if (!drag) return;
+    if (drag.k === 'pan') setCam({ ...cam, x: drag.cx + e.clientX - drag.sx, y: drag.cy + e.clientY - drag.sy });
+    else if (drag.k === 'move') setDrag({ ...drag, dx: (e.clientX - drag.sx) / cam.z, dy: (e.clientY - drag.sy) / cam.z });
+    else { const w = toWorld(e.clientX, e.clientY); setDrag({ ...drag, wx: w.x, wy: w.y }); }
+  };
+  /** Zulieferung (Eingang) unter dem Mauszeiger */
+  const inPortAt = (wx: number, wy: number) => {
+    for (const b of boxes) {
+      if (wx < b.x - 30 || wx > b.x + W || wy < b.y || wy > b.y + b.h) continue;
+      for (const p of b.ins) if (Math.abs(wy - (b.y + p.y)) <= ROW / 2) return { box: b, port: p };
+      return { box: b, port: undefined };
+    }
+    return null;
+  };
+  const up = () => {
+    const d = drag;
+    setDrag(null);
+    if (!d) return;
+    if (d.k === 'move' && Math.hypot(d.dx, d.dy) > 1) {
+      doc.patch<FactoryEntity>(d.id, { gx: Math.round(d.ox + d.dx), gy: Math.round(d.oy + d.dy) });
+    } else if (d.k === 'link') {
+      const hit = inPortAt(d.wx, d.wy);
+      if (!hit || hit.box.f.id === d.from) return;
+      const port = hit.port?.item === d.item ? hit.port : hit.box.ins.find((p) => p.item === d.item);
+      if (!port) { useUI.getState().setStatus(useUI.getState().status, `${hit.box.f.name}: ${t('noMatchingItem')} (${itemName(d.item)})`); return; }
+      if (links.some((l) => l.from === d.from && l.to === hit.box.f.id && l.item === d.item)) return;
+      const l: FactoryLinkEntity = { id: uid(), type: 'flink', from: d.from, to: hit.box.f.id, item: d.item, v: 0 };
+      doc.put(l);
+      setSelLink(l.id);
+    }
+  };
+  const open = (id: string) => { ui.setFactory(id); ui.setView('plan'); };
+
+  const curve = (x1: number, y1: number, x2: number, y2: number) => {
+    const dx = Math.max(50, Math.abs(x2 - x1) / 2);
+    return `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`;
+  };
+  const sl = selLink ? links.find((l) => l.id === selLink) : undefined;
+  const slFlow = sl ? wf.links.get(sl.id) : undefined;
+
+  return (
+    <div className="gplan">
+      <svg ref={ref} className="gplan-svg" onWheel={onWheel} onPointerDown={(e) => down(e)} onPointerMove={move} onPointerUp={up} onPointerLeave={up}
+        onContextMenu={(e) => e.preventDefault()}>
+        <defs>
+          <pattern id="gp-grid" width={40 * cam.z} height={40 * cam.z} patternUnits="userSpaceOnUse" x={cam.x} y={cam.y}>
+            <path d={`M ${40 * cam.z} 0 L 0 0 0 ${40 * cam.z}`} fill="none" stroke="#22262c" strokeWidth="1" />
+          </pattern>
+        </defs>
+        <rect width="100%" height="100%" fill="url(#gp-grid)" />
+        <g transform={`translate(${cam.x},${cam.y}) scale(${cam.z})`}>
+          {/* Verbindungen */}
+          {links.map((l) => {
+            const a = byId.get(l.from), b = byId.get(l.to);
+            if (!a || !b) return null;
+            const pa = pos(a), pb = pos(b);
+            const op = a.outs.find((p) => p.item === l.item), ip = b.ins.find((p) => p.item === l.item);
+            const x1 = pa.x + W, y1 = pa.y + (op ? op.y : HEAD / 2), x2 = pb.x, y2 = pb.y + (ip ? ip.y : HEAD / 2);
+            const f = wf.links.get(l.id);
+            const short = !op || !ip || (!!f && f.flow < f.want * 0.999 - 1e-6);
+            const col = short ? 'var(--bad)' : itemColor(l.item);
+            const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+            const label = f ? `${fmt(f.flow)} / ${fmt(f.want)}` : '–';
+            return (
+              <g key={l.id} className="gp-link" onPointerDown={(e) => { e.stopPropagation(); setSelLink(l.id); setSel(null); }}>
+                <path d={curve(x1, y1, x2, y2)} stroke="transparent" strokeWidth={14} fill="none" />
+                <path d={curve(x1, y1, x2, y2)} stroke={col} strokeWidth={selLink === l.id ? 5 : 3} fill="none" strokeDasharray={short ? '7 5' : undefined} opacity={0.9} />
+                <g transform={`translate(${mx},${my})`}>
+                  <rect x={-label.length * 3.4 - 8} y={-10} width={label.length * 6.8 + 16} height={20} rx={10} fill="#15171b" stroke={selLink === l.id ? 'var(--accent)' : col} />
+                  <text textAnchor="middle" y={4} className="gp-lbl" fill={short ? '#ffb0b0' : '#e6e8eb'}>{label}</text>
+                </g>
+              </g>
+            );
+          })}
+          {drag?.k === 'link' && <path d={curve(drag.ax, drag.ay, drag.wx, drag.wy)} stroke={itemColor(drag.item)} strokeWidth={3} strokeDasharray="6 4" fill="none" />}
+          {/* Fabriken */}
+          {boxes.map((b) => {
+            const p = pos(b);
+            const res = factoryResult(doc, b.f.id);
+            const nIssues = res.issues.length;
+            const short = res.issues.some((i) => i.kind === 'supplyShort');
+            const ins = wf.ins.get(b.f.id) || {};
+            const statusCol = !nIssues ? 'var(--good)' : short ? 'var(--bad)' : '#f2c14e';
+            const linkedOut = new Set(links.filter((l) => l.from === b.f.id).map((l) => l.item));
+            const target = drag?.k === 'link' && drag.from !== b.f.id && b.ins.some((q) => q.item === drag.item);
+            return (
+              <g key={b.f.id} transform={`translate(${p.x},${p.y})`} className="gp-box" onPointerDown={(e) => down(e, { box: { ...b, ...p } })} onDoubleClick={() => open(b.f.id)}>
+                <rect width={W} height={b.h} rx={8} fill="var(--panel)" stroke={sel === b.f.id ? 'var(--accent)' : target ? '#7ad37a' : short ? 'var(--bad)' : 'var(--line)'} strokeWidth={sel === b.f.id || target ? 2 : 1.2} />
+                <rect width={W} height={HEAD} rx={8} fill="var(--panel2)" />
+                <rect y={HEAD - 8} width={W} height={8} fill="var(--panel2)" />
+                <text x={12} y={19} className="gp-title">{clipText(b.f.name, 28)}</text>
+                <text x={12} y={36} className="gp-sub" fill={statusCol}>
+                  {!nIssues ? '✓ ' + t('ok') : `⚠ ${nIssues} ${t('issues')}`}
+                  <tspan fill="var(--muted)">{`  ·  ${fmt(res.power)} MW`}</tspan>
+                </text>
+                {b.ins.length > 0 && b.outs.length > 0 && <line x1={10} x2={W - 10} y1={b.outs[0].y - ROW / 2 - 3} y2={b.outs[0].y - ROW / 2 - 3} stroke="var(--line)" />}
+                {!b.ins.length && !b.outs.length && <text x={W / 2} y={HEAD + 25} textAnchor="middle" className="gp-sub" fill="var(--muted)">{t('noIO')}</text>}
+                {b.ins.map((q) => {
+                  const st = ins[q.item];
+                  const bad = st && st.got < st.want * 0.999 - 1e-6;
+                  return (
+                    <g key={'i' + q.item}>
+                      <circle cx={0} cy={q.y} r={5.5} fill={st ? itemColor(q.item) : '#15171b'} stroke={itemColor(q.item)} strokeWidth={2} />
+                      <text x={14} y={q.y + 4} className="gp-port" fill={bad ? '#ffb0b0' : st ? '#e6e8eb' : 'var(--muted)'}>{'→ ' + clipText(itemName(q.item), 22)}</text>
+                      <text x={W - 14} y={q.y + 4} textAnchor="end" className="gp-port gp-num" fill={bad ? '#ffb0b0' : st ? '#e6e8eb' : 'var(--muted)'}>{st ? `${fmt(st.got)} / ${fmt(q.rate)}` : fmt(q.rate)}</text>
+                    </g>
+                  );
+                })}
+                {b.outs.map((q) => (
+                  <g key={'o' + q.item} className={ro ? '' : 'gp-out'} onPointerDown={(e) => down(e, { box: { ...b, ...p }, out: q })}>
+                    <circle cx={W} cy={q.y} r={9} fill="transparent" />
+                    <circle cx={W} cy={q.y} r={5.5} fill={linkedOut.has(q.item) ? itemColor(q.item) : '#15171b'} stroke={itemColor(q.item)} strokeWidth={2} />
+                    <text x={14} y={q.y + 4} className="gp-port" fill="#e6e8eb">{clipText(itemName(q.item), 22) + ' →'}</text>
+                    <text x={W - 14} y={q.y + 4} textAnchor="end" className="gp-port gp-num" fill="#e6e8eb">{fmt(q.rate)}</text>
+                  </g>
+                ))}
+              </g>
+            );
+          })}
+        </g>
+      </svg>
+      <div className="gplan-tools">
+        <button onClick={fit} title="F">⤢ {t('fit').replace(' (F)', '')}</button>
+        {sel && <button onClick={() => open(sel)}>↗ {t('openFactory')}</button>}
+        {sl && (
+          <span className="gplan-link">
+            <i className="dot" style={{ background: itemColor(sl.item) }} />
+            {itemName(sl.item)}: {byId.get(sl.from)?.f.name} → {byId.get(sl.to)?.f.name}
+            {slFlow && <b className={slFlow.flow < slFlow.want * 0.999 - 1e-6 ? 'bad' : ''}> {fmt(slFlow.flow)} / {fmt(slFlow.want)} /min</b>}
+            {!ro && <button className="danger" onClick={() => { doc.del([sl.id]); setSelLink(null); }}>{t('linkDelete')}</button>}
+          </span>
+        )}
+      </div>
+      <div className="canvas-hint">{boxes.some((b) => b.ins.length || b.outs.length) ? t('globalHint') : t('globalEmpty')}</div>
+    </div>
+  );
+}
+
+function clipText(s: string, n: number) { return s.length > n ? s.slice(0, n - 1) + '…' : s; }

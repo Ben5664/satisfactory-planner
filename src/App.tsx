@@ -7,6 +7,7 @@ import { CanvasPane } from './ui/CanvasPane';
 import { Inspector } from './ui/Inspector';
 import { Planner } from './ui/Planner';
 import { Overview } from './ui/Overview';
+import { GlobalPlan } from './ui/GlobalPlan';
 import { Recipes } from './ui/Recipes';
 import { WorldPanel } from './ui/WorldPanel';
 import { openWorldUI } from './ui/worldActions';
@@ -34,6 +35,7 @@ export default function App() {
         {view === 'plan' && <Sidebar />}
         <div className="center" style={{ display: view === 'plan' ? 'flex' : 'none' }}><CanvasPane /></div>
         {view === 'plan' && <Inspector />}
+        {view === 'global' && <GlobalPlan />}
         {view === 'overview' && <div className="page"><Overview /></div>}
         {view === 'recipes' && <div className="page"><Recipes /></div>}
         {view === 'world' && <div className="page"><WorldPanel /></div>}

@@ -186,3 +186,20 @@ h4 { font-size: 12px; color: var(--muted); margin: 12px 0 4px; text-transform: u
 .progress-box { margin-bottom: 18px; }
 .tier-list { margin-top: 8px; font-size: 12px; display: flex; flex-direction: column; gap: 3px; }
 .tier-list .locked { opacity: .45; }
+
+/* Gesamtplan */
+.gplan { flex: 1; position: relative; min-width: 0; display: flex; background: #181a1e; }
+.gplan-svg { flex: 1; width: 100%; height: 100%; display: block; user-select: none; touch-action: none; cursor: grab; }
+.gplan-svg:active { cursor: grabbing; }
+.gp-box { cursor: move; }
+.gp-out { cursor: crosshair; }
+.gp-link { cursor: pointer; }
+.gp-title { font: 600 14px system-ui, sans-serif; fill: var(--text); }
+.gp-sub { font: 12px system-ui, sans-serif; }
+.gp-port { font: 12px system-ui, sans-serif; }
+.gp-num { font-weight: 600; }
+.gp-lbl { font: 600 11px system-ui, sans-serif; }
+.gplan-tools { position: absolute; left: 12px; top: 10px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.gplan-link { display: inline-flex; gap: 6px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 4px 4px 10px; }
+.gplan-link b.bad { color: var(--bad); }
+.rate b.bad { color: var(--bad); }
