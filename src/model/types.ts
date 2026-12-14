@@ -14,7 +14,7 @@ export interface FactoryEntity extends Base {
 
 export type NodeKind =
   | 'machine' | 'extractor' | 'generator' | 'pressurizer'
-  | 'splitter' | 'merger' | 'psplit' | 'pmerge' | 'storage' | 'tank' | 'awesome'
+  | 'splitter' | 'merger' | 'pjunc' | 'psplit' | 'pmerge' | 'storage' | 'tank' | 'awesome'
   | 'source' | 'sink' | 'note';
 
 export interface NodeEntity extends Base {

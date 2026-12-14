@@ -5,13 +5,14 @@ import type { NodeEntity, NodeKind } from '../model/types';
 export const SPLITTER = 'Desc_ConveyorAttachmentSplitter_C';
 export const MERGER = 'Desc_ConveyorAttachmentMerger_C';
 export const JUNCTION = 'Desc_PipelineJunction_Cross_C';
+export const JUNCTION_T = 'Desc_PipelineJunction_T_C';
 export const STORAGE = 'Desc_StorageContainerMk1_C';
 export const TANK = 'Desc_PipeStorageTank_C';
 export const AWESOME = 'Desc_ResourceSink_C';
 export const PRESSURIZER = 'Desc_FrackingSmasher_C';
 
 export const KIND_BUILDING: Partial<Record<NodeKind, string>> = {
-  splitter: SPLITTER, merger: MERGER, psplit: JUNCTION, pmerge: JUNCTION,
+  splitter: SPLITTER, merger: MERGER, pjunc: JUNCTION, psplit: JUNCTION, pmerge: JUNCTION,
   storage: STORAGE, tank: TANK, awesome: AWESOME, pressurizer: PRESSURIZER,
 };
 
@@ -24,8 +25,13 @@ export function nodeBuilding(n: NodeEntity): string | undefined {
 }
 
 export const isVirtual = (n: NodeEntity) => n.kind === 'source' || n.kind === 'sink' || n.kind === 'note';
+/**
+ * Pipeline-Kreuzung: wie im Spiel kann jeder Anschluss Ein- oder Ausgang sein. 'psplit'/'pmerge' sind
+ * ältere Daten (feste Richtung) und verhalten sich inzwischen genauso, nur mit ihrer alten Anschlussreihenfolge.
+ */
+export const isJunction = (n: { kind: NodeKind }) => n.kind === 'pjunc' || n.kind === 'psplit' || n.kind === 'pmerge';
 export const isLogistic = (n: NodeEntity) =>
-  n.kind === 'splitter' || n.kind === 'merger' || n.kind === 'psplit' || n.kind === 'pmerge' || n.kind === 'storage' || n.kind === 'tank';
+  n.kind === 'splitter' || n.kind === 'merger' || isJunction(n) || n.kind === 'storage' || n.kind === 'tank';
 
 /** Drehung 0..3 (alte Daten speichern 90). */
 export const rotOf = (n: { rot?: number }) => { const r = n.rot ?? 0; return r === 90 ? 1 : ((r % 4) + 4) % 4; };
@@ -46,7 +52,8 @@ export function footprint(n: NodeEntity): [number, number] {
 
 /** Seite: 0 hinten (Eingänge), 1 vorne (Ausgänge), 2 links, 3 rechts – jeweils bei Drehung 0. */
 export type Side = 0 | 1 | 2 | 3;
-export interface PortDef { out: boolean; fluid: boolean; side: Side; t: number }
+/** bi: Anschluss kann Ein- oder Ausgang sein (Pipeline-Kreuzung); out gibt dann nur die übliche Richtung an. */
+export interface PortDef { out: boolean; fluid: boolean; side: Side; t: number; bi?: boolean }
 
 const portCache = new Map<string, PortDef[]>();
 /**
@@ -70,11 +77,19 @@ export function ports(n: NodeEntity): PortDef[] {
     case 'splitter': case 'psplit': {
       const f = n.kind === 'psplit';
       p.push({ out: false, fluid: f, side: 0, t: 0.5 }, { out: true, fluid: f, side: 1, t: 0.5 }, { out: true, fluid: f, side: 2, t: 0.5 }, { out: true, fluid: f, side: 3, t: 0.5 });
+      if (f) for (const q of p) q.bi = true;
       break;
     }
     case 'merger': case 'pmerge': {
       const f = n.kind === 'pmerge';
       p.push({ out: false, fluid: f, side: 0, t: 0.5 }, { out: false, fluid: f, side: 2, t: 0.5 }, { out: false, fluid: f, side: 3, t: 0.5 }, { out: true, fluid: f, side: 1, t: 0.5 });
+      if (f) for (const q of p) q.bi = true;
+      break;
+    }
+    case 'pjunc': {
+      // Kreuz: hinten, vorne, links, rechts · T: hinten, vorne, links (Abzweig)
+      const sides: Side[] = b === JUNCTION_T ? [0, 1, 2] : [0, 1, 2, 3];
+      for (const side of sides) p.push({ out: side !== 0, fluid: true, side, t: 0.5, bi: true });
       break;
     }
     case 'source': p.push({ out: true, fluid: fluidItem, side: 1, t: 0.5 }); break;
@@ -90,6 +105,17 @@ export function ports(n: NodeEntity): PortDef[] {
   }
   portCache.set(key, p);
   return p;
+}
+
+/**
+ * Richtung einer neuen Verbindung zwischen Anschluss a (Start beim Ziehen) und b:
+ * 1 = a → b, -1 = b → a, 0 = passt nicht. Freie Anschlüsse (Kreuzung) richten sich nach dem Gegenüber.
+ */
+export function connectDir(pa: PortDef | undefined, pb: PortDef | undefined): 1 | -1 | 0 {
+  if (!pa || !pb || pa.fluid !== pb.fluid) return 0;
+  if (!pa.bi) return pa.out ? (!pb.out || pb.bi ? 1 : 0) : (pb.out || pb.bi ? -1 : 0);
+  if (!pb.bi) return pb.out ? -1 : 1;
+  return 1;
 }
 
 export interface PortPos { x: number; y: number; dx: number; dy: number }

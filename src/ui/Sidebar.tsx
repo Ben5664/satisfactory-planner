@@ -145,7 +145,7 @@ function Palette() {
             <div className="palette">
               {CATALOG.filter((e) => e.category === c.id).map((e) => {
                 const locked = e.u > tier;
-                const on = ui.place && ui.place.kind === e.spec.kind && ui.place.building === e.spec.building && (e.spec.kind !== 'psplit' || ui.place.kind === 'psplit');
+                const on = ui.place && ui.place.kind === e.spec.kind && ui.place.building === e.spec.building;
                 return (
                   <button key={e.key} disabled={locked} className={on ? 'on' : ''} title={locked ? `${t('locked')} · ${t('lockedFrom')} ${e.u}` : e.label()}
                     onClick={() => { ui.set({ place: on ? null : { ...e.spec, rot: ui.place?.rot ?? 0 } }); ui.select([]); }}>

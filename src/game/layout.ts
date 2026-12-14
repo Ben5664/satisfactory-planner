@@ -25,6 +25,12 @@ export interface BuildOptions {
 /** Höchstens so viele Maschinen untereinander in einer Reihe. */
 const MAX_ROW = 16;
 const LANE = 4; // Abstand der Verteiler-Spuren (m)
+/** Spurbreite: Pipeline-Kreuzungen sind 4 × 4 m groß, Splitter 2 × 2 m */
+const laneW = (fluid: boolean) => (fluid ? 6 : LANE);
+/** halbe Größe eines Verteilers (Splitter bzw. Pipeline-Kreuzung) */
+const halfOf = (fluid: boolean) => (fluid ? 2 : 1);
+/** Anschluss eines Zusammenführers (0,1,2 rein = hinten, links, rechts; 3 raus) als Index der Pipeline-Kreuzung */
+const mergePort = (p: number, fluid: boolean) => (fluid ? [0, 2, 3, 1][p] : p);
 const MACHINE_GAP = 2;
 const EPS = 1e-6;
 
@@ -304,7 +310,8 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
   for (const g of groups) {
     const nIn = g.inItems.length, nOut = g.outItems.length;
     const pitch = g.w + MACHINE_GAP;
-    g.width = (nIn ? nIn * LANE + 2 : 0) + g.l + (nOut ? nOut * LANE + 2 : 0);
+    const wIn = g.inItems.reduce((s, it) => s + laneW(it.fluid), 0), wOut = g.outItems.reduce((s, it) => s + laneW(it.fluid), 0);
+    g.width = (nIn ? wIn + 2 : 0) + g.l + (nOut ? wOut + 2 : 0);
     g.height = g.rows.reduce((s, r) => s + r.m * pitch + 6, 0);
   }
   const columns: Group[][] = [];
@@ -336,7 +343,8 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
 
   function buildGroup(g: Group) {
     const nIn = g.inItems.length;
-    const mx = g.x + (nIn ? nIn * LANE + 2 : 0);
+    const laneOff = (items: { fluid: boolean }[], j: number) => items.slice(0, j).reduce((s, it) => s + laneW(it.fluid), 0);
+    const mx = g.x + (nIn ? laneOff(g.inItems, nIn) + 2 : 0);
     const pitch = g.w + MACHINE_GAP;
     let y = g.y;
     for (const row of g.rows) {
@@ -350,9 +358,9 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
         if (it.port < 0) return;
         const per = it.per * row.clock;
         if (m === 1) { row.ins[j] = { node: ms[0], port: it.port }; return; }
-        const lx = g.x + j * LANE;
+        const lx = g.x + laneOff(g.inItems, j);
         const sp: NodeEntity[] = [];
-        for (let k = 0; k < m - 1; k++) sp.push(mk(it.fluid ? 'psplit' : 'splitter', { x: lx, y: Math.round(portY(ms[k], it.port) - 1), rot: 1 }));
+        for (let k = 0; k < m - 1; k++) sp.push(mk(it.fluid ? 'pjunc' : 'splitter', { x: lx, y: Math.round(portY(ms[k], it.port) - halfOf(it.fluid)), rot: 1 }));
         for (let k = 0; k < m - 1; k++) {
           link({ node: sp[k], port: 2 }, { node: ms[k], port: it.port }, per, it.fluid);
           const next: End = k < m - 2 ? { node: sp[k + 1], port: 0 } : { node: ms[m - 1], port: it.port };
@@ -366,15 +374,16 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
         if (it.port < 0) return;
         const per = it.per * row.clock;
         if (m === 1) { row.outs[j] = { node: ms[0], port: it.port }; return; }
-        const lx = mx + g.l + 2 + j * LANE;
+        const lx = mx + g.l + 2 + laneOff(g.outItems, j);
         const mg: NodeEntity[] = [];
-        for (let k = 1; k < m; k++) mg.push(mk(it.fluid ? 'pmerge' : 'merger', { x: lx, y: Math.round(portY(ms[k], it.port) - 1), rot: 1 }));
-        link({ node: ms[0], port: it.port }, { node: mg[0], port: 0 }, per, it.fluid);
+        const mp = (p: number) => mergePort(p, it.fluid);
+        for (let k = 1; k < m; k++) mg.push(mk(it.fluid ? 'pjunc' : 'merger', { x: lx, y: Math.round(portY(ms[k], it.port) - halfOf(it.fluid)), rot: 1 }));
+        link({ node: ms[0], port: it.port }, { node: mg[0], port: mp(0) }, per, it.fluid);
         for (let k = 1; k < m; k++) {
-          link({ node: ms[k], port: it.port }, { node: mg[k - 1], port: 2 }, per, it.fluid);
-          if (k < m - 1) link({ node: mg[k - 1], port: 3 }, { node: mg[k], port: 0 }, per * (k + 1), it.fluid);
+          link({ node: ms[k], port: it.port }, { node: mg[k - 1], port: mp(2) }, per, it.fluid);
+          if (k < m - 1) link({ node: mg[k - 1], port: mp(3) }, { node: mg[k], port: mp(0) }, per * (k + 1), it.fluid);
         }
-        row.outs[j] = { node: mg[m - 2], port: 3 };
+        row.outs[j] = { node: mg[m - 2], port: mp(3) };
       });
       y += m * pitch + 6;
     }
@@ -475,12 +484,12 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
     let y = y0;
     const t = Math.max(1, Math.ceil((k - 1) / 2));
     for (let i = 0; i < t; i++) {
-      const s = mk(fluid ? 'psplit' : 'splitter', { x: Math.round(x0), y: Math.round(y), rot });
+      const s = mk(fluid ? 'pjunc' : 'splitter', { x: Math.round(x0), y: Math.round(y), rot });
       link(prev, { node: s, port: 0 }, rate, fluid);
       const sides = rot === 1 ? [2, 3] : [3, 2];
       for (const p of sides) if (res.length < k - (i === t - 1 ? 1 : 0)) res.push({ node: s, port: p });
       prev = { node: s, port: 1 };
-      y += 4;
+      y += fluid ? 6 : 4;
     }
     if (res.length < k) res.push(prev);
     return res.slice(0, k);
@@ -492,14 +501,15 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
     let idx = 0;
     let prev: End | null = null;
     while (idx < ins.length) {
-      const m = mk(fluid ? 'pmerge' : 'merger', { x: Math.round(x0), y: Math.round(y), rot: 1 });
-      if (prev) link(prev, { node: m, port: 0 }, rate, fluid);
-      else { link(ins[idx].end, { node: m, port: 0 }, ins[idx].rate, fluid); idx++; }
-      for (const p of [2, 1]) if (idx < ins.length) { link(ins[idx].end, { node: m, port: p }, ins[idx].rate, fluid); idx++; }
-      prev = { node: m, port: 3 };
-      y += 4;
+      const m = mk(fluid ? 'pjunc' : 'merger', { x: Math.round(x0), y: Math.round(y), rot: 1 });
+      const mp = (p: number) => mergePort(p, fluid);
+      if (prev) link(prev, { node: m, port: mp(0) }, rate, fluid);
+      else { link(ins[idx].end, { node: m, port: mp(0) }, ins[idx].rate, fluid); idx++; }
+      for (const p of [2, 1]) if (idx < ins.length) { link(ins[idx].end, { node: m, port: mp(p) }, ins[idx].rate, fluid); idx++; }
+      prev = { node: m, port: mp(3) };
+      y += fluid ? 6 : 4;
     }
-    return { end: prev!, y: y - 4 };
+    return { end: prev!, y: y - (fluid ? 6 : 4) };
   }
 
   function portY(n: NodeEntity, port: number) {

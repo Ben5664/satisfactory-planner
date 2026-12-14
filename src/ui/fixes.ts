@@ -105,10 +105,12 @@ function supplyFixes(n: NodeEntity, item: string, missing: number): Fix[] {
 
 /** Freien Anschluss eines Gebäudes für ein Item finden. */
 function freePort(n: NodeEntity, item: string, out: boolean): number {
-  const used = new Set<number>();
-  for (const e of doc.edges(n.factoryId).values()) { if (out && e.from === n.id) used.add(e.fp ?? -1); if (!out && e.to === n.id) used.add(e.tp ?? -1); }
+  const uo = new Set<number>(), ui = new Set<number>();
+  for (const e of doc.edges(n.factoryId).values()) { if (e.from === n.id) uo.add(e.fp ?? -1); if (e.to === n.id) ui.add(e.tp ?? -1); }
   const ps = ports(n);
-  for (let i = 0; i < ps.length; i++) if (ps[i].out === out && !used.has(i) && (portItem(n, i, out) === item || (n.kind !== 'machine' && ps[i].fluid === isFluid(item)))) return i;
+  // Kreuzungs-Anschlüsse (bi) sind belegt, sobald irgendeine Verbindung daran hängt
+  const used = (i: number) => (out ? uo : ui).has(i) || (!!ps[i].bi && (uo.has(i) || ui.has(i)));
+  for (let i = 0; i < ps.length; i++) if ((ps[i].out === out || ps[i].bi) && !used(i) && (portItem(n, i, out) === item || (n.kind !== 'machine' && ps[i].fluid === isFluid(item)))) return i;
   return -1;
 }
 

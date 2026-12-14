@@ -25,7 +25,7 @@ SIZE = {
     "Desc_GeneratorBiomass_Automated_C": (8, 8), "Desc_GeneratorGeoThermal_C": (20, 19),
     "Desc_ResourceSink_C": (16, 14), "Desc_StorageContainerMk1_C": (5, 10), "Desc_StorageContainerMk2_C": (10, 10),
     "Desc_IndustrialTank_C": (14, 14), "Desc_PipeStorageTank_C": (6, 6),
-    "Desc_ConveyorAttachmentSplitter_C": (2, 2), "Desc_ConveyorAttachmentMerger_C": (2, 2), "Desc_PipelineJunction_Cross_C": (2, 2),
+    "Desc_ConveyorAttachmentSplitter_C": (2, 2), "Desc_ConveyorAttachmentMerger_C": (2, 2), "Desc_PipelineJunction_Cross_C": (4, 4),
 }
 # Anschlüsse: (Band rein, Rohr rein, Band raus, Rohr raus)
 PORTS = {
@@ -132,6 +132,10 @@ for cls in list(used) + ["Desc_MinerMk1_C", "Desc_MinerMk2_C", "Desc_MinerMk3_C"
         extra["well"] = True
     buildings[cls] = {"n": b["name"], "de": de_name(cls, b["name"]), "p": power, "w": w, "l": l, "k": kind,
                       "sl": SLOOPS.get(cls, 0), "io": PORTS.get(cls, (0, 0, 0, 0)), "u": UNLOCK_B.get(cls, 0), **extra}
+
+# Pipeline-T-Kreuzung (seit Spielversion 1.2, fehlt in data1.0.json): 3 × 4 m, 3 Anschlüsse in beliebiger Richtung
+buildings["Desc_PipelineJunction_T_C"] = {**buildings["Desc_PipelineJunction_Cross_C"], "n": "Pipeline T-Junction",
+                                          "de": "Pipeline-T-Kreuzung", "w": 3, "l": 4, "io": (0, 1, 0, 2)}
 
 # Korrekturen deutscher Namen
 buildings["Desc_SmelterMk1_C"]["de"] = "Schmelzofen"

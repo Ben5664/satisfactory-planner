@@ -43,8 +43,8 @@ export const CATALOG: CatalogEntry[] = [
 
   b('splitter', 'logistics', 'splitter', 'Desc_ConveyorAttachmentSplitter_C', {}, '⑂'),
   b('merger', 'logistics', 'merger', 'Desc_ConveyorAttachmentMerger_C', {}, '⑃'),
-  { ...b('psplit', 'logistics', 'psplit', 'Desc_PipelineJunction_Cross_C', {}, '✚'), label: L('Rohr-Kreuzung (verteilen)', 'Pipe junction (split)') },
-  { ...b('pmerge', 'logistics', 'pmerge', 'Desc_PipelineJunction_Cross_C', {}, '✚'), label: L('Rohr-Kreuzung (zusammenführen)', 'Pipe junction (merge)') },
+  b('pjunc', 'logistics', 'pjunc', 'Desc_PipelineJunction_Cross_C', {}, '✚'),
+  b('pjunct', 'logistics', 'pjunc', 'Desc_PipelineJunction_T_C', {}, '┳'),
   b('storage', 'logistics', 'storage', 'Desc_StorageContainerMk1_C', {}, '▤'),
   b('tank', 'logistics', 'tank', 'Desc_PipeStorageTank_C', {}, '◍'),
   b('awesome', 'logistics', 'awesome', 'Desc_ResourceSink_C', {}, '♻'),

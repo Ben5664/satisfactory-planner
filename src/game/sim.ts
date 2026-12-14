@@ -114,7 +114,7 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
     const fluid = pa ? pa.fluid : !!pb?.fluid;
     const tier = e.tier ?? (fluid ? 2 : 6);
     let c = fluid ? PIPES[Math.min(Math.max(tier, 1), 2) - 1] : BELTS[Math.min(Math.max(tier, 1), 6) - 1];
-    if (!pa || !pb || !pa.out || pb.out || pa.fluid !== pb.fluid) {
+    if (!pa || !pb || !(pa.out || pa.bi) || (pb.out && !pb.bi) || pa.fluid !== pb.fluid) {
       c = 0;
       edgeIssues.push({ kind: 'portType', edge: e.id, node: e.to, item: pa?.fluid ? 'pipe' : 'belt' });
     }
@@ -125,6 +125,8 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
     B.ins.push(k);
   }
   const M = E.length;
+  // Pipeline-Kreuzung: mehrere Zuläufe auf einen Ablauf verhalten sich wie ein Zusammenführer, sonst wie ein Verteiler
+  for (const I of infos) if (I.n.kind === 'pjunc' && I.ins.length > 1 && I.outs.length === 1) I.t = T_MERGE;
   const offer = new Float64Array(M);
   const acc = new Float64Array(M);
   for (let k = 0; k < M; k++) acc[k] = cap[k];
@@ -203,7 +205,7 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
   const NN = infos.length;
   const dirtyF = new Uint8Array(NN).fill(1), dirtyB = new Uint8Array(NN).fill(1);
   const isMergeLike = new Uint8Array(NN);
-  for (let i = 0; i < NN; i++) isMergeLike[i] = infos[i].t === T_MERGE || infos[i].t === T_STORE ? 1 : 0;
+  for (let i = 0; i < NN; i++) isMergeLike[i] = infos[i].t === T_MERGE || infos[i].t === T_STORE || (infos[i].t === T_SPLIT && infos[i].ins.length > 1) ? 1 : 0;
   const TOL = 1e-7;
   const touchDown = (k: number) => { dirtyF[to[k]] = 1; dirtyB[to[k]] = 1; };
   const setOffer = (k: number, v: number) => {
@@ -512,6 +514,7 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
 
 function firstPort(ps: PortDef[], out: boolean, used?: Set<number>): number {
   for (let i = 0; i < ps.length; i++) if (ps[i].out === out && !used?.has(i)) return i;
+  for (let i = 0; i < ps.length; i++) if (ps[i].bi && !used?.has(i)) return i;
   for (let i = 0; i < ps.length; i++) if (ps[i].out === out) return i;
   return -1;
 }
@@ -611,7 +614,7 @@ function makeInfo(n: NodeEntity): Info {
     }
     case 'sink': I.t = T_SINK; I.rate = n.rate || 0; break;
     case 'awesome': I.t = T_AWESOME; I.powerMax = BUILDINGS['Desc_ResourceSink_C']?.p || 30; break;
-    case 'splitter': case 'psplit': I.t = T_SPLIT; break;
+    case 'splitter': case 'psplit': case 'pjunc': I.t = T_SPLIT; break;
     case 'merger': case 'pmerge': I.t = T_MERGE; break;
     case 'storage': case 'tank': I.t = T_STORE; break;
   }

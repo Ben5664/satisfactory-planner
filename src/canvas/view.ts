@@ -4,7 +4,7 @@ import { uid } from '../model/types';
 import { BUILDINGS, FOUNDATION, RECIPES, fmt, itemColor, itemName, recipeName, buildingName, getLang, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER } from '../game/data';
 import { factoryResult } from '../game/calc';
 import type { SimResult } from '../game/sim';
-import { footprint, nodeBuilding, ports, portPos, portItem, route, snap, rotOf, frontDir, isLogistic, polyLength, type Route, type PortPos } from '../game/geometry';
+import { footprint, nodeBuilding, ports, portPos, portItem, route, snap, rotOf, frontDir, isLogistic, isJunction, connectDir, polyLength, type Route, type PortPos } from '../game/geometry';
 import { useUI, remote, cameras, type Camera, type PlaceSpec } from '../state/ui';
 import { sendEphemeral, peerColor, peerName } from '../sync/session';
 import { SESSION_ID } from '../sync/backend';
@@ -16,12 +16,13 @@ const BUILDING_TINT: Record<string, string> = {
   Desc_HadronCollider_C: '#5e3e5a', Desc_Converter_C: '#5b5338', Desc_QuantumEncoder_C: '#62385a',
 };
 const KIND_TINT: Record<string, string> = {
-  extractor: '#4d4330', pressurizer: '#4d4330', generator: '#2f4a3a', splitter: '#454b55', merger: '#454b55', psplit: '#3b4c5c', pmerge: '#3b4c5c',
+  extractor: '#4d4330', pressurizer: '#4d4330', generator: '#2f4a3a', splitter: '#454b55', merger: '#454b55', pjunc: '#2c3640', psplit: '#2c3640', pmerge: '#2c3640',
   storage: '#3d4652', tank: '#3b4c5c', awesome: '#4b3a5a', source: '#2f4656', sink: '#4a3346', machine: '#3a4150',
 };
 const IN_COL = '#5fb0ff', OUT_COL = '#fa9549', SEL_COL = '#ffb46b', BAD_COL = '#ff6b6b', WARN_COL = '#f2c14e';
 const ZERO2: [number, number] = [0, 0];
 const IDLE_COL = '#9aa3b0';
+const JUNC_COL = '#7fb4dc';
 const PURITY_COL = { impure: '#e08a5f', normal: '#e3c75c', pure: '#7ad37a' } as const;
 const CELL = 64;
 /** Darstellungs-Versatz je Stapelebene (m): Übereinander-Gebautes liegt sichtbar versetzt wie ein Kartenstapel */
@@ -355,7 +356,11 @@ export class FactoryCanvas {
   }
 
   private portUsed(nodeId: string, port: number, out: boolean): string | null {
-    return this.portMap().get(nodeId + (out ? '|o' : '|i') + port) ?? null;
+    const m = this.portMap();
+    // Kreuzungs-Anschlüsse können Ein- oder Ausgang sein: belegt ist belegt
+    const n = doc.nodes(this.factoryId!).get(nodeId);
+    if (n && ports(n)[port]?.bi) return m.get(nodeId + '|o' + port) ?? m.get(nodeId + '|i' + port) ?? null;
+    return m.get(nodeId + (out ? '|o' : '|i') + port) ?? null;
   }
 
   /** Anschlüsse einer Kante (alte Daten ohne Index: erster passender). */
@@ -494,7 +499,7 @@ export class FactoryCanvas {
     const ok = (nid: string, i: number) => {
       if (nid === nodeId) return false;
       const p = ports(nodes.get(nid)!)[i];
-      return !!p && p.out !== pa.out && p.fluid === pa.fluid && !this.portUsed(nid, i, p.out);
+      return !!p && connectDir(pa, p) !== 0 && !this.portUsed(nid, i, p.out);
     };
     const hp = this.hitPort(wx, wy);
     if (hp && ok(hp.node, hp.port)) return hp;
@@ -562,8 +567,9 @@ export class FactoryCanvas {
     const na = nodes.get(a.node), nb = nodes.get(b.node);
     if (!na || !nb) return;
     let pa = ports(na)[a.port], pb = ports(nb)[b.port];
-    if (!pa || !pb || pa.out === pb.out || pa.fluid !== pb.fluid) return;
-    if (!pa.out) { [a, b] = [b, a]; [pa, pb] = [pb, pa]; }
+    const dir = connectDir(pa, pb);
+    if (!dir) return;
+    if (dir < 0) { [a, b] = [b, a]; [pa, pb] = [pb, pa]; }
     const ui = useUI.getState();
     const tier = this.clampTier(pa.fluid ? ui.pipeTier : ui.beltTier, pa.fluid);
     const e: EdgeEntity = { id: uid(), type: 'edge', factoryId: this.factoryId, from: a.node, fp: a.port, to: b.node, tp: b.port, tier, v: 0 };
@@ -922,7 +928,7 @@ export class FactoryCanvas {
         if (d.target) {
           const tb = shifted.get(d.target.node)!;
           const pb = portPos(tb, d.target.port);
-          pts = ports(a)[d.port].out ? route(pa, pb).pts : route(pb, pa).pts;
+          pts = connectDir(ports(a)[d.port], ports(tb)[d.target.port]) >= 0 ? route(pa, pb).pts : route(pb, pa).pts;
         } else pts = [pa.x, pa.y, d.ex, d.ey];
         ctx.strokeStyle = d.target ? '#7ad37a' : OUT_COL; ctx.lineWidth = fluid ? pipeW : beltW; ctx.setLineDash(d.target ? [] : [6, 4]);
         ctx.globalAlpha = 0.8;
@@ -1048,9 +1054,22 @@ export class FactoryCanvas {
       ctx.beginPath(); ctx.moveTo(cx + dx * a, cy + dy * a); ctx.lineTo(cx - dx * a - dy * a, cy - dy * a + dx * a); ctx.lineTo(cx - dx * a + dy * a, cy - dy * a - dx * a); ctx.closePath(); ctx.fill();
     }
 
-    // Symbol für Splitter/Merger/Kreuzungen
-    if (isLogistic(n) && small >= 10 && n.kind !== 'storage' && n.kind !== 'tank') {
-      ctx.strokeStyle = n.kind === 'psplit' || n.kind === 'pmerge' ? '#9fd1ff' : '#e3e6ea'; ctx.lineWidth = Math.max(1, small * 0.08);
+    // Pipeline-Kreuzung wie im Spiel: Rohrstücke von der Mitte zu jedem Anschluss (Kreuz oder T)
+    if (isJunction(n) && small >= 5) {
+      const cx = s.x + sw / 2, cy = s.y + sh / 2;
+      const lw = Math.max(2, Math.min(1.3 * z, small * 0.32));
+      ctx.strokeStyle = JUNC_COL; ctx.lineWidth = lw; ctx.lineCap = 'butt';
+      ctx.beginPath();
+      for (let i = 0; i < ports(n).length; i++) { const q = this.toScreen(portPos(n, i).x, portPos(n, i).y); ctx.moveTo(cx, cy); ctx.lineTo(q.x, q.y); }
+      ctx.stroke();
+      ctx.fillStyle = JUNC_COL;
+      ctx.beginPath(); ctx.arc(cx, cy, lw * 0.85, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = tintOf(n);
+      ctx.beginPath(); ctx.arc(cx, cy, lw * 0.35, 0, Math.PI * 2); ctx.fill();
+    }
+    // Symbol für Splitter/Merger
+    if (isLogistic(n) && !isJunction(n) && small >= 10 && n.kind !== 'storage' && n.kind !== 'tank') {
+      ctx.strokeStyle = '#e3e6ea'; ctx.lineWidth = Math.max(1, small * 0.08);
       const cx = s.x + sw / 2, cy = s.y + sh / 2, a = small * 0.3;
       const [dx, dy] = frontDir(n);
       ctx.beginPath();
@@ -1119,8 +1138,15 @@ export class FactoryCanvas {
       const p = ps[i];
       const pp = portPos(n, i);
       const q = this.toScreen(pp.x, pp.y);
-      const used = !!pm && pm.has(n.id + (p.out ? '|o' : '|i') + i);
-      const col = ghostColor || (p.out ? OUT_COL : IN_COL);
+      let used: boolean, col: string;
+      if (p.bi) {
+        // Kreuzung: Farbe nach tatsächlicher Richtung, frei = neutral
+        const uo = !!pm && pm.has(n.id + '|o' + i), ui = !!pm && pm.has(n.id + '|i' + i);
+        used = uo || ui; col = ghostColor || (uo ? OUT_COL : ui ? IN_COL : JUNC_COL);
+      } else {
+        used = !!pm && pm.has(n.id + (p.out ? '|o' : '|i') + i);
+        col = ghostColor || (p.out ? OUT_COL : IN_COL);
+      }
       const hovered = this.hover.port?.node === n.id && this.hover.port.port === i;
       const target = this.drag?.k === 'connect' && this.drag.target?.node === n.id && this.drag.target.port === i;
       ctx.fillStyle = used ? col : '#15171b';
@@ -1203,11 +1229,12 @@ export class FactoryCanvas {
       const n = shifted.get(this.hover.port.node);
       const p = n && ports(n)[this.hover.port.port];
       if (!p) return;
-      lines.push(`${p.out ? t('outputsLabel') : t('inputsLabel')} · ${p.fluid ? t('pipeLabel') : t('beltLabel')}`);
+      lines.push(`${p.bi ? t('inOutLabel') : p.out ? t('outputsLabel') : t('inputsLabel')} · ${p.fluid ? t('pipeLabel') : t('beltLabel')}`);
     } else return;
     const ctx = this.ctx;
     ctx.font = '12px system-ui, sans-serif'; ctx.textBaseline = 'top';
-    const w = Math.min(360, Math.max(...lines.map((l) => ctx.measureText(l).width)) + 16);
+    // Breite je Zeile in ihrer eigenen Schrift messen (erste Zeile fett), sonst wird sie abgeschnitten
+    const w = Math.min(360, Math.max(...lines.map((l, i) => { ctx.font = i === 0 ? '600 12px system-ui, sans-serif' : '12px system-ui, sans-serif'; return ctx.measureText(l).width; })) + 16);
     const h = lines.length * 17 + 10;
     let x = this.mouse.sx + 16, y = this.mouse.sy + 16;
     if (x + w > this.w - 4) x = this.mouse.sx - w - 12;
