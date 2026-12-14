@@ -113,17 +113,18 @@ export class SupabaseBackend implements Backend {
   updatePresence(me: Peer) { this.me = me; this.ch?.track(me); }
 }
 
-export interface RemoteWorld { id: string; name: string; role: 'owner' | 'editor' | 'viewer' }
+export interface RemoteWorld { id: string; name: string; role: 'owner' | 'editor' | 'viewer'; created?: string }
 
 export async function listRemoteWorlds(): Promise<RemoteWorld[]> {
   const sb = supabase!;
   const { data: u } = await sb.auth.getUser();
   if (!u.user) return [];
-  const { data, error } = await sb.from('world_members').select('role, worlds(id, name)').eq('user_id', u.user.id);
+  const { data, error } = await sb.from('world_members').select('role, worlds(id, name, created_at)').eq('user_id', u.user.id);
   if (error) throw error;
-  return (data as unknown as { role: RemoteWorld['role']; worlds: { id: string; name: string } }[])
+  return (data as unknown as { role: RemoteWorld['role']; worlds: { id: string; name: string; created_at?: string } }[])
     .filter((r) => r.worlds)
-    .map((r) => ({ id: r.worlds.id, name: r.worlds.name, role: r.role }));
+    .map((r) => ({ id: r.worlds.id, name: r.worlds.name, role: r.role, created: r.worlds.created_at }))
+    .sort((a, b) => (a.created || '').localeCompare(b.created || ''));
 }
 
 export async function createRemoteWorld(name: string, memberName: string): Promise<string> {
@@ -136,6 +137,21 @@ export async function joinRemoteWorld(code: string, memberName: string): Promise
   const { data, error } = await supabase!.rpc('join_world', { invite_code: code.trim(), member_name: memberName });
   if (error) throw error;
   return data as string;
+}
+
+/** Anzahl Fabriken einer Online-Welt (für die Rückfrage beim Löschen) */
+export async function remoteFactoryCount(worldId: string): Promise<number> {
+  const { count, error } = await supabase!.from('entities').select('id', { count: 'exact', head: true })
+    .eq('world_id', worldId).eq('type', 'factory').eq('deleted', false);
+  if (error) throw error;
+  return count ?? 0;
+}
+
+/** Löscht eine Online-Welt samt Inhalt (nur Besitzer, per RLS abgesichert). Gibt false zurück, wenn nichts gelöscht wurde. */
+export async function deleteRemoteWorld(worldId: string): Promise<boolean> {
+  const { data, error } = await supabase!.from('worlds').delete().eq('id', worldId).select('id');
+  if (error) throw error;
+  return !!data?.length;
 }
 
 export async function createInvite(worldId: string, role: 'editor' | 'viewer'): Promise<string> {

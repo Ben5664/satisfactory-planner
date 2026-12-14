@@ -5,7 +5,7 @@ import { uid } from '../model/types';
 import { listLocalWorlds, saveLocalWorlds } from '../sync/local';
 import { hasSupabase, supabase, listRemoteWorlds, createRemoteWorld, joinRemoteWorld, type RemoteWorld } from '../sync/supabase';
 import { getMe, setMyName } from '../sync/session';
-import { openWorldUI } from './worldActions';
+import { openWorldUI, deleteWorldUI, worldDate } from './worldActions';
 import { LangSwitch } from './TopBar';
 
 export function StartScreen() {
@@ -30,11 +30,9 @@ export function StartScreen() {
             {local.map((w) => (
               <li key={w.id} onClick={() => openWorldUI({ kind: 'local', id: w.id, name: w.name, role: 'owner' })}>
                 <span className="grow">{w.name}</span>
-                <button className="icon" title={t('delete')} onClick={(e) => {
+                <button className="icon" title={t('deleteWorld')} onClick={async (e) => {
                   e.stopPropagation();
-                  if (!confirm(`${w.name}: ${t('deleteConfirm')}`)) return;
-                  localStorage.removeItem('sp.world.' + w.id);
-                  const next = local.filter((x) => x.id !== w.id); saveLocalWorlds(next); setLocal(next);
+                  if (await deleteWorldUI({ kind: 'local', id: w.id, name: w.name, role: 'owner' })) setLocal(listLocalWorlds());
                 }}>🗑</button>
               </li>
             ))}
@@ -102,7 +100,18 @@ function OnlineWorlds({ name }: { name: string }) {
       <header className="row"><h2 className="grow">{t('online')}</h2><small className="muted">{session.user.email}</small><button className="link" onClick={() => sb.auth.signOut()}>{t('signOut')}</button></header>
       <ul className="list">
         {worlds.map((w) => (
-          <li key={w.id} onClick={() => open(w)}><span className="grow">{w.name}</span><small className="muted">{t(w.role)}</small></li>
+          <li key={w.id} onClick={() => open(w)}>
+            <span className="grow">{w.name}</span>
+            {worlds.some((x) => x !== w && x.name === w.name) && <small className="muted" title={t('created')}>{worldDate(w.created)}</small>}
+            <small className="muted">{t(w.role)}</small>
+            {w.role === 'owner' && (
+              <button className="icon" title={t('deleteWorld')} onClick={async (e) => {
+                e.stopPropagation();
+                try { if (await deleteWorldUI({ kind: 'supabase', ...w })) setWorlds(await listRemoteWorlds()); }
+                catch (er) { setMsg(String((er as Error).message || er)); }
+              }}>🗑</button>
+            )}
+          </li>
         ))}
       </ul>
       <form className="row" onSubmit={async (e) => {

@@ -52,6 +52,9 @@ const de = {
   fromFactory: 'aus Fabrik', toFactory: 'an Fabrik', linkDelete: 'Verbindung löschen',
   fixTitle: 'Lösungsvorschlag', noFix: 'Kein automatischer Vorschlag – sieh dir das Gebäude an.', apply: 'Anwenden',
   height: 'Höhe', heightHint: 'Höhe über dem Boden in Metern – für Stockwerke und übereinander gestapelte Splitter', level: 'Ebene', allLevels: 'Alle Ebenen', lift: 'Förderlift',
+  deleteWorld: 'Welt löschen', created: 'erstellt',
+  deleteWorldConfirm: '„{name}“ ({info}) endgültig löschen?\n\nAlle Fabriken und Pläne darin werden gelöscht, bei Online-Welten für alle Mitglieder. Das kann nicht rückgängig gemacht werden.',
+  deleteWorldDenied: 'Löschen nicht möglich: Nur der Besitzer kann eine Welt löschen.',
   globalEmpty: 'Lege in deinen Fabriken Zulieferungen (Eingänge) und Ausgänge an – sie erscheinen hier als Anschlüsse, die du zwischen Fabriken verbinden kannst.',
 };
 type Dict = typeof de;
@@ -107,6 +110,9 @@ const en: Dict = {
   fromFactory: 'from factory', toFactory: 'to factory', linkDelete: 'Delete link',
   fixTitle: 'Suggested fix', noFix: 'No automatic suggestion – take a look at the building.', apply: 'Apply',
   height: 'Height', heightHint: 'Height above ground in metres – for floors and stacked splitters', level: 'Level', allLevels: 'All levels', lift: 'Conveyor lift',
+  deleteWorld: 'Delete world', created: 'created',
+  deleteWorldConfirm: 'Permanently delete “{name}” ({info})?\n\nAll factories and plans in it are deleted, for online worlds for all members. This cannot be undone.',
+  deleteWorldDenied: 'Cannot delete: only the owner can delete a world.',
   globalEmpty: 'Add supplies (inputs) and outputs in your factories – they show up here as ports you can link between factories.',
 };
 

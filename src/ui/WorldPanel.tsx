@@ -5,6 +5,7 @@ import { useUI } from '../state/ui';
 import { t } from '../i18n';
 import { getMe, setMyName } from '../sync/session';
 import { createInvite, listMembers, setMemberRole } from '../sync/supabase';
+import { deleteWorldUI } from './worldActions';
 
 export function WorldPanel() {
   const ui = useUI();
@@ -88,6 +89,14 @@ export function WorldPanel() {
               {codes.map((c) => <div key={c.code} className="code">{t(c.role as 'editor')}: <code>{c.code}</code> <button className="link" onClick={() => navigator.clipboard.writeText(c.code)}>⧉</button></div>)}
             </>
           )}
+        </section>
+      )}
+
+      {w.role === 'owner' && (
+        <section className="panel">
+          <button className="danger" onClick={async () => {
+            try { await deleteWorldUI(w); } catch (e) { setErr(String((e as Error).message || e)); }
+          }}>🗑 {t('deleteWorld')}</button>
         </section>
       )}
     </div>
