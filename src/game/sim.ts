@@ -498,8 +498,15 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
       if (worst) blockedCause(I, res, worst.item, worst.port);
       return;
     }
-    let worst = '', wv = INF;
-    for (const it of I.needKeys) { if (I.extItems?.has(it)) continue; const v = (inR[it] || 0) / I.need[it]; if (v < wv) { wv = v; worst = it; } }
+    // Ursache ist das Item, von dem zu wenig ANGEBOTEN wird – nicht das, was wegen Mangels an etwas anderem
+    // nur teilweise abgenommen wird (z. B. Kohlegenerator: fehlt Wasser, staut sich die Kohle nur zurück).
+    const S = supplyByItem(I);
+    let worst = '', wv = INF, wa = INF;
+    for (const it of I.needKeys) {
+      if (I.extItems?.has(it)) continue;
+      const v = Math.min(1, (S[it] || 0) / I.need[it]), a = (inR[it] || 0) / I.need[it];
+      if (v < wv - 1e-9 || (v <= wv + 1e-9 && a < wa)) { wv = v; wa = a; worst = it; }
+    }
     if (!worst) return;
     const carrying = I.ins.filter((k) => mix[k] && mix[k]![worst]);
     if (!carrying.length) {

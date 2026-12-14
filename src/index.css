@@ -213,3 +213,4 @@ h4 { font-size: 12px; color: var(--muted); margin: 12px 0 4px; text-transform: u
 .fix { display: flex; gap: 8px; align-items: center; font-size: 12px; padding: 5px 8px; margin: 2px 0 4px 10px; border-left: 2px solid #ffd666; background: rgba(255,214,102,.06); border-radius: 0 6px 6px 0; color: #f1e7c8; }
 .fix span { flex: 1; min-width: 0; }
 .fix button { padding: 2px 8px; font-size: 12px; flex: none; }
+b.bad { color: var(--bad); }

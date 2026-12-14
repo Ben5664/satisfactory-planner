@@ -1,7 +1,7 @@
 import { doc } from '../model/doc';
 import type { EdgeEntity, LineEntity, NodeEntity } from '../model/types';
 import { uid } from '../model/types';
-import { BUILDINGS, FOUNDATION, RECIPES, fmt, itemColor, itemName, recipeName, buildingName, getLang, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER } from '../game/data';
+import { BUILDINGS, FOUNDATION, RECIPES, extractRate, fmt, itemColor, itemName, recipeName, buildingName, getLang, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER } from '../game/data';
 import { factoryResult } from '../game/calc';
 import type { SimResult } from '../game/sim';
 import { footprint, nodeBuilding, ports, portPos, portItem, route, snap, rotOf, frontDir, isLogistic, isJunction, connectDir, polyLength, type Route, type PortPos } from '../game/geometry';
@@ -353,6 +353,17 @@ export class FactoryCanvas {
       if (r?.axis && Math.hypot(r.hx - wx, r.hy - wy) < tol) return id;
     }
     return null;
+  }
+
+  /** Langer Text, wenn er passt, sonst der kurze. */
+  private fitText(long: string, short: string, w: number, font: string) {
+    this.ctx.font = font;
+    return this.ctx.measureText(long).width <= w ? long : short;
+  }
+
+  /** Mögliche Förderrate eines Abbaugebäudes (Reinheit, Takt, Anzahl). */
+  private extractMax(n: NodeEntity) {
+    return extractRate(n.building || '', n.purity, n.clock ?? 1) * Math.max(1, n.count || 1);
   }
 
   private portUsed(nodeId: string, port: number, out: boolean): string | null {
@@ -1094,7 +1105,10 @@ export class FactoryCanvas {
         lines.forEach((l, i) => ctx.fillText(clip(ctx, l, sw - 10), s.x + 5, s.y + 6 + fs * 0.95 + i * fs * 1.15));
       }
       if (r && prod && sh >= 40) {
-        const pct = n.kind === 'generator' && r.genMax ? `${fmt(r.gen)} MW` : `${Math.round(r.eff * 100)} %`;
+        // Abbau: tatsächliche Förderung von der möglichen (im Spiel zeigt der Miner immer die mögliche Rate)
+        const pct = n.kind === 'generator' && r.genMax ? `${fmt(r.gen)} MW`
+          : n.kind === 'extractor' && n.item ? this.fitText(`${fmt(r.out[n.item] || 0)} / ${fmt(this.extractMax(n))} /min`, `${fmt(r.out[n.item] || 0)}/${fmt(this.extractMax(n))}`, sw - 10, `${Math.round(fs * 0.8)}px system-ui, sans-serif`)
+          : `${Math.round(r.eff * 100)} %`;
         const clock = (n.clock ?? 1) !== 1 ? ` · ⏱${Math.round((n.clock ?? 1) * 1000) / 10} %` : '';
         ctx.font = `${Math.round(fs * 0.8)}px system-ui, sans-serif`;
         ctx.fillStyle = status === 'ok' ? '#9fe29f' : status === 'bad' ? '#ff9a9a' : '#ffd98a';
@@ -1212,7 +1226,8 @@ export class FactoryCanvas {
       if (n.kind === 'machine' && n.recipe) lines.push(recipeName(n.recipe));
       if (n.h) lines.push(`${t('height')}: ${fmt(n.h, 1)} m`);
       if (n.kind === 'extractor' && n.item && !BUILDINGS[n.building || '']?.noPurity) lines.push(`${t('node')}: ${itemName(n.item)} · ${t(n.purity || 'normal')}`);
-      if (n.kind === 'machine' || n.kind === 'extractor') lines.push(`${t('efficiency')}: ${Math.round(r.eff * 100)} % · ${t('clock')} ${Math.round((n.clock ?? 1) * 1000) / 10}`);
+      if (n.kind === 'machine' || n.kind === 'extractor') lines.push(`${t('efficiency')}: ${Math.round(r.eff * 100)} % · ${t('clock').replace(' %', '')}: ${Math.round((n.clock ?? 1) * 1000) / 10} %`);
+      if (n.kind === 'extractor' && n.item) lines.push(`${t('extractRate')}: ${fmt(r.out[n.item] || 0)} ${t('of')} ${fmt(this.extractMax(n))}/min`);
       if (n.kind === 'generator') lines.push(`${fmt(r.gen)} / ${fmt(r.genMax)} MW`);
       for (const [it, v] of Object.entries(r.out)) if (v > 1e-6) lines.push(`→ ${itemName(it)}: ${fmt(v)}/min`);
       for (const [it, v] of Object.entries(r.in)) if (v > 1e-6) lines.push(`← ${itemName(it)}: ${fmt(v)}/min`);

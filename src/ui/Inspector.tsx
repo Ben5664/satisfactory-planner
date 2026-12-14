@@ -322,7 +322,16 @@ function NodeEditor({ n }: { n: NodeEntity }) {
             <Picker disabled={ro} value={n.item} options={resourceOptions(n.building!)} onChange={(item) => p({ item })} />
           </div>
           {!bdef?.noPurity && <Purity n={n} p={p} />}
-          {n.item && <div className="muted small">{t('extractRate')}: <b>{fmt(extractRate(n.building!, n.purity, n.clock ?? 1))}/min</b>{(n.clock ?? 1) !== 1 && <> ({fmt(extractRate(n.building!, n.purity))}/min {t('flowOn')} 100 %)</>}</div>}
+          {n.item && (() => {
+            // Mögliche Rate wie im Spiel, dazu die tatsächlich abgenommene Menge (weniger bei Rückstau)
+            const max = extractRate(n.building!, n.purity, n.clock ?? 1) * Math.max(1, n.count || 1);
+            const act = r?.out[n.item] ?? max;
+            return (
+              <div className="muted small">{t('extractRate')}: <b>{fmt(max)}/min</b>{(n.clock ?? 1) !== 1 && <> ({fmt(extractRate(n.building!, n.purity))}/min {t('flowOn')} 100 %)</>}
+                {act < max - 1e-6 && <> · {t('actualFlow')}: <b className="bad">{fmt(act)}/min</b></>}
+              </div>
+            );
+          })()}
         </>
       )}
       {n.kind === 'generator' && (
