@@ -1,8 +1,6 @@
 -- Satisfactory Planner: Datenbankschema für Supabase
 -- Einmalig im Supabase-Dashboard unter "SQL Editor" ausführen.
 
-create extension if not exists pgcrypto;
-
 -- Welten (= ein Spielstand / eine gemeinsame Planung)
 create table if not exists public.worlds (
   id uuid primary key default gen_random_uuid(),
@@ -22,7 +20,7 @@ create table if not exists public.world_members (
 
 -- Einladungscodes
 create table if not exists public.world_invites (
-  code text primary key default encode(gen_random_bytes(9), 'base64'),
+  code text primary key default substr(replace(gen_random_uuid()::text, '-', ''), 1, 12),
   world_id uuid not null references public.worlds(id) on delete cascade,
   role text not null check (role in ('editor', 'viewer')),
   created_at timestamptz not null default now()
@@ -113,8 +111,15 @@ begin
   return inv.world_id;
 end $$;
 
+-- Rechte für eingeloggte Nutzer (neuere Supabase-Projekte vergeben diese nicht mehr automatisch).
+-- Kann gefahrlos mehrfach ausgeführt werden. Was jemand sehen/ändern darf, regelt weiterhin die Row Level Security.
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.worlds, public.world_members, public.world_invites, public.entities to authenticated;
+grant execute on function public.world_role(uuid) to authenticated;
 grant execute on function public.create_world(text, text) to authenticated;
 grant execute on function public.join_world(text, text) to authenticated;
+-- Einladungscodes ohne Erweiterung erzeugen
+alter table public.world_invites alter column code set default substr(replace(gen_random_uuid()::text, '-', ''), 1, 12);
 
 -- Echtzeit aktivieren
 do $$ begin
