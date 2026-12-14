@@ -1,0 +1,50 @@
+import { useReducer } from 'react';
+import { useUI, type View } from '../state/ui';
+import { t } from '../i18n';
+import { getLang, setLang } from '../game/data';
+import { doc } from '../model/doc';
+import { leaveWorld } from './worldActions';
+import { canvasRef } from './CanvasPane';
+
+export function LangSwitch() {
+  const [, force] = useReducer((x) => x + 1, 0);
+  return (
+    <div className="seg small">
+      {(['de', 'en'] as const).map((l) => (
+        <button key={l} className={getLang() === l ? 'on' : ''} onClick={() => { setLang(l); force(); location.reload(); }}>{l.toUpperCase()}</button>
+      ))}
+    </div>
+  );
+}
+
+export function TopBar() {
+  const ui = useUI();
+  const tabs: View[] = ['plan', 'overview', 'recipes', 'world'];
+  const statusTxt = ui.status === 'online' ? t('online') : ui.status === 'connecting' ? t('connecting') : ui.status === 'error' ? t('error') : t('offline');
+  return (
+    <header className="topbar">
+      <button className="brand" title={t('switchWorld')} onClick={leaveWorld}><span className="logo">◆</span> {ui.world?.name}</button>
+      <nav className="tabs">
+        {tabs.map((v) => <button key={v} className={ui.view === v ? 'on' : ''} onClick={() => ui.setView(v)}>{t(v)}</button>)}
+      </nav>
+      {ui.view === 'plan' && (
+        <div className="tools">
+          <button title={t('undo') + ' (Strg+Z)'} disabled={doc.readOnly} onClick={() => doc.undo()}>↶</button>
+          <button title={t('redo') + ' (Strg+Y)'} disabled={doc.readOnly} onClick={() => doc.redo()}>↷</button>
+          <button title={t('fit')} onClick={() => canvasRef.current?.fit()}>⤢</button>
+          <label className="check" title={t('snap8')}><input type="checkbox" checked={ui.snap8} onChange={(e) => ui.set({ snap8: e.target.checked })} /> 8 m</label>
+        </div>
+      )}
+      <div className="grow" />
+      {doc.readOnly && <span className="pill">{t('readOnly')}</span>}
+      {ui.statusMsg && <span className="status-msg" title={ui.statusMsg} onClick={() => ui.setStatus(ui.status)}>{ui.statusMsg}</span>}
+      <div className="peers">
+        {ui.peers.map((p, i) => (
+          <span key={p.id} className="peer" style={{ background: p.color }} title={p.name + (i === 0 ? ` (${t('you')})` : '')}>{p.name.slice(0, 2).toUpperCase()}</span>
+        ))}
+      </div>
+      <span className={'status ' + ui.status} title={ui.statusMsg || ''}>● {ui.world?.kind === 'local' ? t('local') : statusTxt}</span>
+      <LangSwitch />
+    </header>
+  );
+}

@@ -1,0 +1,44 @@
+import { useEffect } from 'react';
+import { useUI } from './state/ui';
+import { StartScreen } from './ui/StartScreen';
+import { TopBar } from './ui/TopBar';
+import { Sidebar } from './ui/Sidebar';
+import { CanvasPane } from './ui/CanvasPane';
+import { Inspector } from './ui/Inspector';
+import { Planner } from './ui/Planner';
+import { Overview } from './ui/Overview';
+import { Recipes } from './ui/Recipes';
+import { WorldPanel } from './ui/WorldPanel';
+import { openWorldUI } from './ui/worldActions';
+import { supabase } from './sync/supabase';
+
+export default function App() {
+  const world = useUI((s) => s.world);
+  const view = useUI((s) => s.view);
+  const plannerOpen = useUI((s) => s.plannerOpen);
+
+  useEffect(() => {
+    // Zuletzt geöffnete Welt wieder öffnen
+    const raw = localStorage.getItem('sp.last');
+    if (!raw) return;
+    const last = JSON.parse(raw);
+    if (last.kind === 'local') openWorldUI(last);
+    else if (supabase) supabase.auth.getSession().then(({ data }) => { if (data.session) openWorldUI(last, data.session.user.id); });
+  }, []);
+
+  if (!world) return <StartScreen />;
+  return (
+    <div className="app">
+      <TopBar />
+      <div className="main">
+        {view === 'plan' && <Sidebar />}
+        <div className="center" style={{ display: view === 'plan' ? 'flex' : 'none' }}><CanvasPane /></div>
+        {view === 'plan' && <Inspector />}
+        {view === 'overview' && <div className="page"><Overview /></div>}
+        {view === 'recipes' && <div className="page"><Recipes /></div>}
+        {view === 'world' && <div className="page"><WorldPanel /></div>}
+      </div>
+      {plannerOpen && <Planner />}
+    </div>
+  );
+}

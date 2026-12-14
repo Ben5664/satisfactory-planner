@@ -1,0 +1,73 @@
+import type { Purity } from '../game/data';
+
+interface Base { id: string; v: number; by?: string }
+
+export interface FactoryEntity extends Base {
+  type: 'factory';
+  name: string;
+  notes?: string;
+  order?: number;
+}
+
+export type NodeKind = 'machine' | 'extractor' | 'generator' | 'source' | 'sink' | 'note';
+
+export interface NodeEntity extends Base {
+  type: 'node';
+  factoryId: string;
+  kind: NodeKind;
+  /** Gebäude (Desc_..._C) */
+  building?: string;
+  /** Rezept bei Maschinen */
+  recipe?: string;
+  /** Rohstoff bei Extraktoren, Brennstoff bei Generatoren, Item bei Quellen/Senken */
+  item?: string;
+  /** Feste Rate bei Quelle/Senke (pro Minute). Bei Senke 0 = alles aufnehmen. */
+  rate?: number;
+  count: number;
+  /** Taktrate 0.01 .. 2.5 */
+  clock: number;
+  /** Somersloops pro Maschine */
+  sloops: number;
+  purity?: Purity;
+  /** Position oben links in Metern */
+  x: number;
+  y: number;
+  /** Maschinen pro Reihe */
+  cols: number;
+  rot?: 0 | 90;
+  lineId?: string | null;
+  label?: string;
+}
+
+export interface EdgeEntity extends Base {
+  type: 'edge';
+  factoryId: string;
+  from: string;
+  to: string;
+  item: string;
+}
+
+export interface LineEntity extends Base {
+  type: 'line';
+  factoryId: string;
+  name: string;
+  color: string;
+  notes?: string;
+}
+
+export interface SettingsEntity extends Base {
+  type: 'settings';
+  /** Freigeschaltete Alternativrezepte */
+  alts: string[];
+  worldName?: string;
+}
+
+export type Entity = FactoryEntity | NodeEntity | EdgeEntity | LineEntity | SettingsEntity;
+export type EntityType = Entity['type'];
+
+export type Op = { t: 'put'; e: Entity } | { t: 'del'; id: string; v: number };
+
+export const SETTINGS_ID = 'settings';
+
+export const uid = () =>
+  (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36)).replace(/-/g, '').slice(0, 16);

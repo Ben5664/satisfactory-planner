@@ -1,0 +1,66 @@
+import { create } from 'zustand';
+import type { Peer, Ephemeral } from '../sync/backend';
+
+export type View = 'plan' | 'overview' | 'recipes' | 'world';
+
+export interface Camera { x: number; y: number; z: number }
+
+export interface WorldInfo { kind: 'local' | 'supabase'; id: string; name: string; role: 'owner' | 'editor' | 'viewer' }
+
+interface UIState {
+  world: WorldInfo | null;
+  view: View;
+  factoryId: string | null;
+  selection: Set<string>;
+  peers: Peer[];
+  status: string;
+  statusMsg?: string;
+  snap8: boolean;
+  plannerOpen: boolean;
+  plannerPreset?: { item: string; rate: number };
+  plannerAt?: { x: number; y: number };
+  focusLine: string | null;
+  setView(v: View): void;
+  setFactory(id: string | null): void;
+  select(ids: Iterable<string>, add?: boolean): void;
+  setPeers(p: Peer[]): void;
+  setStatus(s: string, msg?: string): void;
+  set(p: Partial<UIState>): void;
+}
+
+export const useUI = create<UIState>((set) => ({
+  world: null,
+  view: 'plan',
+  factoryId: null,
+  selection: new Set(),
+  peers: [],
+  status: 'offline',
+  snap8: false,
+  plannerOpen: false,
+  focusLine: null,
+  setView: (view) => set({ view }),
+  setFactory: (factoryId) => set({ factoryId, selection: new Set() }),
+  select: (ids, add) => set((s) => {
+    const sel = add ? new Set(s.selection) : new Set<string>();
+    for (const id of ids) { if (add && sel.has(id)) sel.delete(id); else sel.add(id); }
+    return { selection: sel };
+  }),
+  setPeers: (peers) => set({ peers }),
+  setStatus: (status, statusMsg) => set({ status, statusMsg }),
+  set: (p) => set(p),
+}));
+
+/** Flüchtiger Zustand anderer Nutzer (außerhalb von React für Performance) */
+export const remote = {
+  cursors: new Map<string, { factoryId: string; x: number; y: number; t: number }>(),
+  drags: new Map<string, { factoryId: string; ids: string[]; dx: number; dy: number }>(),
+  listeners: new Set<() => void>(),
+  handle(msg: Ephemeral) {
+    if (msg.t === 'cursor') remote.cursors.set(msg.sid, { factoryId: msg.factoryId, x: msg.x, y: msg.y, t: Date.now() });
+    else if (msg.t === 'drag') remote.drags.set(msg.sid, { factoryId: msg.factoryId, ids: msg.ids, dx: msg.dx, dy: msg.dy });
+    else if (msg.t === 'dragend') remote.drags.delete(msg.sid);
+    for (const l of remote.listeners) l();
+  },
+};
+
+export const cameras = new Map<string, Camera>();

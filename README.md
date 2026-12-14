@@ -1,0 +1,64 @@
+# Satisfactory Planer
+
+Kollaborativer Fabrikplaner für **Satisfactory 1.x** im Browser.
+
+- **Automatische Planung:** Ziel-Items pro Minute angeben → optimale Produktionskette (lineare Optimierung) mit freigeschalteten Alternativrezepten, wahlweise auf wenig Rohstoffe, Strom oder Gebäude optimiert, Taktrate bis 250 % (Power Shards).
+- **Interaktiver Editor:** Maschinen-Gruppen frei verschieben, verbinden, Anzahl/Taktrate/Somersloops/Rezept ändern. Flüsse, Engpässe, Überschüsse, Band-/Rohrstufe und Strom werden live neu berechnet.
+- **Maßstabsgetreu:** 1 m Raster, Fundamentlinien alle 8 m, Gebäude in echter Grundfläche (Werte aus den Spieldaten).
+- **Produktionslinien:** Maschinen als Linie markieren; die Übersicht zeigt alle Linien aller Fabriken mit Ein-/Ausgängen, Strom, Gebäuden und Status.
+- **Live-Zusammenarbeit:** Änderungen, Mauszeiger und Verschieben sind sofort bei allen sichtbar. Rollen Besitzer / Bearbeiter / Betrachter, Einladung per Code.
+- **Performance:** eigener Canvas-Renderer mit Sichtbereich-Culling und Detailstufen; getestet mit ~3.600 Gruppen / 134.000 Maschinen in einer Fabrik (< 10 ms pro Frame).
+- Deutsch und Englisch.
+
+## Lokal starten
+
+```bash
+npm install
+npm run dev
+```
+
+Ohne Supabase-Konfiguration läuft die App im **lokalen Modus** (Speicherung im Browser, Live-Sync zwischen Tabs).
+
+## Online mit Supabase (Login, Rollen, Live-Zusammenarbeit)
+
+1. Kostenloses Projekt auf https://supabase.com anlegen.
+2. Im Dashboard **SQL Editor** → Inhalt von `supabase/schema.sql` einfügen → **Run**.
+3. **Project Settings → API**: `Project URL` und `anon public` Key kopieren.
+4. `.env.example` nach `.env` kopieren und die beiden Werte eintragen (lokal) bzw. beim Hosting als Umgebungsvariablen setzen.
+5. Optional: unter **Authentication → URL Configuration** die Website-URL des Hostings eintragen (für Bestätigungsmails).
+
+Sicherheit: Der `anon`-Key ist öffentlich vorgesehen. Zugriff auf Welten haben nur Mitglieder (Row Level Security); Betrachter können nur lesen.
+
+## Hosting (Vercel)
+
+1. Auf https://vercel.com mit GitHub anmelden → **Add New → Project** → dieses Repo importieren.
+2. Framework wird als *Vite* erkannt. Unter **Environment Variables** `VITE_SUPABASE_URL` und `VITE_SUPABASE_ANON_KEY` setzen → **Deploy**.
+
+## Spieldaten aktualisieren
+
+`src/data/gamedata.json` wird aus öffentlichen Datenquellen erzeugt (Quellen siehe Kopf von `scripts/build_data.py`):
+
+```bash
+python3 scripts/build_data.py data1.0.json item_display_names_de.json src/data/gamedata.json
+```
+
+## Bedienung
+
+| Aktion | Eingabe |
+|---|---|
+| Ansicht verschieben | Ziehen auf leerer Fläche, Rechte/Mittlere Maustaste, Leertaste + Ziehen |
+| Zoomen | Mausrad |
+| Auswahl | Klick, Shift+Klick, Shift+Ziehen, Strg+A |
+| Verbinden | Punkt rechts am Gebäude auf ein anderes Gebäude ziehen |
+| Menü | Rechtsklick / Doppelklick auf leere Fläche |
+| Duplizieren / Drehen / Löschen | Strg+D / R / Entf |
+| Rückgängig / Wiederholen | Strg+Z / Strg+Y |
+| Ansicht anpassen | F |
+
+Nicht verbundene Eingänge gelten als „von außen versorgt“ und erscheinen in der Übersicht als Eingänge der Linie.
+
+## Tests
+
+```bash
+npm test
+```

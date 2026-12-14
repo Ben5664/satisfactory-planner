@@ -1,0 +1,135 @@
+import { useMemo, useState } from 'react';
+import { doc } from '../model/doc';
+import { useUI } from '../state/ui';
+import { useDocRev } from './hooks';
+import { t } from '../i18n';
+import { groupStats, mergeRates, type GroupStats, type Rates } from '../game/calc';
+import { fmt, itemName, itemColor, buildingName } from '../game/data';
+import { canvasRef } from './CanvasPane';
+
+function Chips({ rates, max = 4 }: { rates: Rates; max?: number }) {
+  const e = Object.entries(rates).filter(([, v]) => v > 1e-3).sort((a, b) => b[1] - a[1]);
+  return (
+    <span className="chips">
+      {e.slice(0, max).map(([it, v]) => (
+        <span key={it} className="chip" title={itemName(it)}><i className="dot" style={{ background: itemColor(it) }} />{itemName(it)} <b>{fmt(v)}</b></span>
+      ))}
+      {e.length > max && <span className="chip muted" title={e.slice(max).map(([it, v]) => `${itemName(it)} ${fmt(v)}`).join('\n')}>+{e.length - max}</span>}
+    </span>
+  );
+}
+
+export function Overview() {
+  const rev = useDocRev();
+  const ui = useUI();
+  const [q, setQ] = useState('');
+  const [sort, setSort] = useState<'name' | 'power' | 'factory'>('factory');
+
+  const data = useMemo(() => {
+    const factories = doc.factories();
+    const rows: { id: string; name: string; color: string; factoryId: string; factory: string; s: GroupStats }[] = [];
+    const facStats: { id: string; name: string; s: GroupStats }[] = [];
+    const world = { power: 0, gen: 0, shards: 0, sloops: 0, raw: {} as Rates, inputs: {} as Rates, outputs: {} as Rates, machines: {} as Record<string, number>, lines: 0, bottleneck: 0 };
+    for (const f of factories) {
+      const fs = groupStats(doc, f.id, () => true);
+      facStats.push({ id: f.id, name: f.name, s: fs });
+      world.power += fs.power; world.gen += fs.gen; world.shards += fs.shards; world.sloops += fs.sloops; world.bottleneck += fs.bottleneck;
+      mergeRates(world.raw, fs.raw); mergeRates(world.outputs, fs.outputs); mergeRates(world.inputs, fs.inputs);
+      for (const [b, c] of Object.entries(fs.machines)) world.machines[b] = (world.machines[b] || 0) + c;
+      // Linien gesammelt in einem Durchlauf
+      const byLine = new Map<string, Set<string>>();
+      for (const n of doc.nodes(f.id).values()) if (n.lineId) (byLine.get(n.lineId) || byLine.set(n.lineId, new Set()).get(n.lineId)!).add(n.id);
+      for (const l of doc.lines(f.id)) {
+        const set = byLine.get(l.id) || new Set();
+        rows.push({ id: l.id, name: l.name, color: l.color, factoryId: f.id, factory: f.name, s: groupStats(doc, f.id, (n) => set.has(n.id)) });
+        world.lines++;
+      }
+    }
+    return { rows, facStats, world };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rev]);
+
+  const s = q.trim().toLowerCase();
+  const rows = data.rows
+    .filter((r) => !s || r.name.toLowerCase().includes(s) || r.factory.toLowerCase().includes(s) || Object.keys(r.s.outputs).some((it) => itemName(it).toLowerCase().includes(s)))
+    .sort((a, b) => sort === 'power' ? b.s.power - a.s.power : sort === 'name' ? a.name.localeCompare(b.name) : a.factory.localeCompare(b.factory) || a.name.localeCompare(b.name));
+
+  const go = (factoryId: string, lineId: string | null) => {
+    ui.set({ view: 'plan', focusLine: lineId });
+    ui.setFactory(factoryId);
+    setTimeout(() => {
+      const ids = new Set([...doc.nodes(factoryId).values()].filter((n) => !lineId || n.lineId === lineId).map((n) => n.id));
+      canvasRef.current?.fit(ids);
+    }, 60);
+  };
+
+  const w = data.world;
+  const balance = w.gen - w.power;
+  return (
+    <div className="overview">
+      <section className="cards">
+        <div className="card"><small>{t('powerUse')}</small><b>{fmt(w.power)} MW</b></div>
+        <div className="card"><small>{t('powerGen')}</small><b>{fmt(w.gen)} MW</b></div>
+        <div className={'card ' + (balance < 0 ? 'bad' : 'good')}><small>{t('balance')}</small><b>{balance >= 0 ? '+' : ''}{fmt(balance)} MW</b></div>
+        <div className="card"><small>{t('lines')}</small><b>{w.lines}</b></div>
+        <div className="card"><small>{t('machines')}</small><b>{Object.values(w.machines).reduce((a, b) => a + b, 0)}</b></div>
+        <div className="card"><small>{t('shards')} / {t('sloops')}</small><b>{w.shards} / {w.sloops}</b></div>
+        <div className={'card ' + (w.bottleneck ? 'bad' : '')}><small>{t('bottleneck')}</small><b>{w.bottleneck}</b></div>
+      </section>
+
+      <section>
+        <header className="ov-head">
+          <h2>{t('lineOverview')}</h2>
+          <input placeholder={t('search')} value={q} onChange={(e) => setQ(e.target.value)} />
+          <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
+            <option value="factory">{t('factory')}</option><option value="name">Name</option><option value="power">{t('power')}</option>
+          </select>
+        </header>
+        <table className="tbl big">
+          <thead><tr><th>{t('line')}</th><th>{t('factory')}</th><th>{t('outputsLabel')}</th><th>{t('inputsLabel')}</th><th className="num">{t('power')}</th><th className="num">{t('machines')}</th><th>{t('status')}</th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} onClick={() => go(r.factoryId, r.id)} className="click">
+                <td><i className="swatch" style={{ background: r.color }} /> {r.name}</td>
+                <td className="muted">{r.factory}</td>
+                <td><Chips rates={r.s.outputs} /></td>
+                <td><Chips rates={mergeRates({ ...r.s.inputs }, r.s.raw)} max={3} /></td>
+                <td className="num">{fmt(r.s.power)} MW</td>
+                <td className="num">{Object.values(r.s.machines).reduce((a, b) => a + b, 0)}</td>
+                <td>{r.s.bottleneck ? <span className="pill bad">⚠ {t('bottleneck')}</span> : r.s.nodeCount ? <span className="pill good">{t('ok')}</span> : <span className="pill">–</span>}</td>
+              </tr>
+            ))}
+            {!rows.length && <tr><td colSpan={7} className="muted">{t('noLines')}</td></tr>}
+          </tbody>
+        </table>
+      </section>
+
+      <section>
+        <h2>{t('factoryOverview')}</h2>
+        <table className="tbl big">
+          <thead><tr><th>{t('factory')}</th><th>{t('outputsLabel')}</th><th>{t('inputsLabel')}</th><th className="num">{t('powerUse')}</th><th className="num">{t('powerGen')}</th><th>{t('status')}</th></tr></thead>
+          <tbody>
+            {data.facStats.map((f) => (
+              <tr key={f.id} className="click" onClick={() => go(f.id, null)}>
+                <td>{f.name}</td>
+                <td><Chips rates={f.s.outputs} /></td>
+                <td><Chips rates={mergeRates({ ...f.s.inputs }, f.s.raw)} max={3} /></td>
+                <td className="num">{fmt(f.s.power)} MW</td>
+                <td className="num">{fmt(f.s.gen)} MW</td>
+                <td>{f.s.bottleneck ? <span className="pill bad">⚠ {f.s.bottleneck}</span> : <span className="pill good">{t('ok')}</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+
+      <section className="cols3">
+        <div><h3>{t('raw')}</h3><Chips rates={w.raw} max={50} /></div>
+        <div><h3>{t('outputsLabel')}</h3><Chips rates={w.outputs} max={50} /></div>
+        <div><h3>{t('machineList')}</h3>
+          {Object.entries(w.machines).sort((a, b) => b[1] - a[1]).map(([b, c]) => <div key={b} className="rate"><span>{buildingName(b)}</span><b>{c}</b></div>)}
+        </div>
+      </section>
+    </div>
+  );
+}
