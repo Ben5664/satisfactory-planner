@@ -49,6 +49,14 @@ export type Side = 0 | 1 | 2 | 3;
 export interface PortDef { out: boolean; fluid: boolean; side: Side; t: number }
 
 const portCache = new Map<string, PortDef[]>();
+/**
+ * Abweichende Lage der Anschlüsse wie im Spiel: Platz je Anschluss (Reihenfolge der Anschluss-Indizes
+ * bleibt gleich, damit bestehende Verbindungen erhalten bleiben).
+ */
+const PORT_ORDER: Record<string, { in?: number[]; out?: number[] }> = {
+  // Kohlegenerator: Band- und Wasseranschluss liegen im Spiel andersherum (Hinweis von Ben)
+  Desc_GeneratorCoal_C: { in: [1, 0] },
+};
 const spread = (n: number, i: number) => (i + 0.5) / n;
 
 export function ports(n: NodeEntity): PortDef[] {
@@ -75,8 +83,9 @@ export function ports(n: NodeEntity): PortDef[] {
     default: {
       const io = BUILDINGS[b]?.io || [0, 0, 0, 0];
       const nin = io[0] + io[1], nout = io[2] + io[3];
-      for (let i = 0; i < nin; i++) p.push({ out: false, fluid: i >= io[0], side: 0, t: spread(nin, i) });
-      for (let i = 0; i < nout; i++) p.push({ out: true, fluid: i >= io[2], side: 1, t: spread(nout, i) });
+      const ord = PORT_ORDER[b];
+      for (let i = 0; i < nin; i++) p.push({ out: false, fluid: i >= io[0], side: 0, t: spread(nin, ord?.in?.[i] ?? i) });
+      for (let i = 0; i < nout; i++) p.push({ out: true, fluid: i >= io[2], side: 1, t: spread(nout, ord?.out?.[i] ?? i) });
     }
   }
   portCache.set(key, p);
