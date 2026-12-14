@@ -172,3 +172,20 @@ export function polyLength(pts: number[]): number {
 }
 
 export const snap = (v: number, step: number) => Math.round(v / step) * step;
+
+/** Item, das an einem Anschluss ankommt bzw. herauskommt (Maschinen: k-ter Anschluss = k-tes Rezept-Item dieser Art). */
+export function portItem(n: NodeEntity, port: number, out: boolean): string | undefined {
+  if (n.kind === 'extractor' && out) return n.item;
+  if (n.kind === 'generator' && !out) return n.item;
+  if (n.kind !== 'machine' || !n.recipe) return undefined;
+  const r = RECIPES[n.recipe];
+  if (!r) return undefined;
+  const ps = ports(n);
+  const p = ps[port];
+  if (!p) return undefined;
+  // k-ter Anschluss dieser Art (Band/Rohr) entspricht dem k-ten Item dieser Art im Rezept
+  let k = 0;
+  for (let i = 0; i < port; i++) if (ps[i].out === out && ps[i].fluid === p.fluid) k++;
+  const list = (out ? r.out : r.in).filter(([it]) => isFluid(it) === p.fluid);
+  return list[k]?.[0];
+}

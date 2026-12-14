@@ -13,6 +13,7 @@ import { Picker } from './Picker';
 import { buildingRecipeOptions, extractorOptions, fuelOptions, itemOptions, resourceOptions } from './options';
 import { canvasRef } from './CanvasPane';
 import { createLineFromSelection } from './lineActions';
+import { suggestFixes } from './fixes';
 
 export function NumberField({ value, onCommit, min, max, step, disabled, suffix }: {
   value: number; onCommit(v: number): void; min?: number; max?: number; step?: number; disabled?: boolean; suffix?: string;
@@ -69,8 +70,10 @@ export function StatsBlock({ s }: { s: GroupStats }) {
 }
 
 /** Liste der Probleme; Klick wählt das betroffene Gebäude/Band aus und zeigt es. */
-export function IssueList({ issues, max = 30, factoryId }: { issues: Issue[]; max?: number; factoryId?: string }) {
+export function IssueList({ issues, max = 30, factoryId, openAll }: { issues: Issue[]; max?: number; factoryId?: string; openAll?: boolean }) {
+  const [openIdx, setOpenIdx] = useState<number | null>(null);
   if (!issues.length) return <div className="okmsg">✓ {t('noIssues')}</div>;
+  const fid = factoryId || useUI.getState().factoryId;
   const show = (is: Issue) => {
     const id = is.node || is.edge;
     if (!id) return;
@@ -84,13 +87,37 @@ export function IssueList({ issues, max = 30, factoryId }: { issues: Issue[]; ma
   };
   return (
     <div className="issues">
-      {issues.slice(0, max).map((is, i) => (
-        <button key={i} className={'issue ' + (is.kind === 'unused' || is.kind === 'blocked' ? 'warn' : 'bad')} onClick={() => show(is)}>
-          {issueText(is, itemName, fmt)}
-        </button>
-      ))}
+      {issues.slice(0, max).map((is, i) => {
+        const open = openAll || openIdx === i;
+        return (
+          <div key={i}>
+            <div className="issue-row">
+              <button className={'issue ' + (is.kind === 'unused' || is.kind === 'blocked' ? 'warn' : 'bad')} onClick={() => show(is)}>
+                {issueText(is, itemName, fmt)}
+              </button>
+              {!openAll && <button className={'icon bulb' + (open ? ' on' : '')} title={t('fixTitle')} onClick={() => setOpenIdx(open ? null : i)}>💡</button>}
+            </div>
+            {open && fid && <FixList factoryId={fid} is={is} />}
+          </div>
+        );
+      })}
       {issues.length > max && <div className="muted small">+{issues.length - max}</div>}
     </div>
+  );
+}
+
+function FixList({ factoryId, is }: { factoryId: string; is: Issue }) {
+  const fixes = suggestFixes(factoryId, is);
+  if (!fixes.length) return <div className="fix muted">{t('noFix')}</div>;
+  return (
+    <>
+      {fixes.map((f, i) => (
+        <div key={i} className="fix">
+          <span>💡 {f.text}</span>
+          {f.apply && !doc.readOnly && <button className="primary" onClick={f.apply}>{f.label || t('apply')}</button>}
+        </div>
+      ))}
+    </>
   );
 }
 
@@ -370,7 +397,7 @@ function NodeEditor({ n }: { n: NodeEntity }) {
       )}
       {r && n.kind !== 'note' && (
         <>
-          {r.issues.length > 0 && <IssueList issues={r.issues} />}
+          {r.issues.length > 0 && <IssueList issues={r.issues} openAll />}
           <div className="kpis">
             {r.powerMax > 0 && <div><small>{t('powerUse')}</small><b>{fmt(r.powerMax)} MW</b></div>}
             {r.genMax > 0 && <div><small>{t('powerGen')}</small><b>{fmt(r.gen)} / {fmt(r.genMax)} MW</b></div>}

@@ -1,10 +1,10 @@
 import { doc } from '../model/doc';
 import type { EdgeEntity, LineEntity, NodeEntity } from '../model/types';
 import { uid } from '../model/types';
-import { BUILDINGS, FOUNDATION, ITEMS, RECIPES, fmt, itemColor, itemName, recipeName, buildingName, getLang, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER } from '../game/data';
+import { BUILDINGS, FOUNDATION, RECIPES, fmt, itemColor, itemName, recipeName, buildingName, getLang, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER } from '../game/data';
 import { factoryResult } from '../game/calc';
 import type { SimResult } from '../game/sim';
-import { footprint, nodeBuilding, ports, portPos, route, snap, rotOf, frontDir, isLogistic, polyLength, type Route, type PortPos } from '../game/geometry';
+import { footprint, nodeBuilding, ports, portPos, portItem, route, snap, rotOf, frontDir, isLogistic, polyLength, type Route, type PortPos } from '../game/geometry';
 import { useUI, remote, cameras, type Camera, type PlaceSpec } from '../state/ui';
 import { sendEphemeral, peerColor, peerName } from '../sync/session';
 import { SESSION_ID } from '../sync/backend';
@@ -1283,22 +1283,6 @@ const SHORT_EN: Record<string, string> = {
   Desc_GeneratorFuel_C: 'FUEL', Desc_GeneratorNuclear_C: 'NUC', Desc_StorageContainerMk1_C: 'STORAGE',
 };
 /** Item, das eine Maschine an einem Anschluss braucht bzw. liefert. */
-function portItem(n: NodeEntity, port: number, out: boolean): string | undefined {
-  if (n.kind === 'extractor' && out) return n.item;
-  if (n.kind === 'generator' && !out) return n.item;
-  if (n.kind !== 'machine' || !n.recipe) return undefined;
-  const r = RECIPES[n.recipe];
-  if (!r) return undefined;
-  const ps = ports(n);
-  const p = ps[port];
-  if (!p) return undefined;
-  // k-ter Anschluss dieser Art (Band/Rohr) entspricht dem k-ten Item dieser Art im Rezept
-  let k = 0;
-  for (let i = 0; i < port; i++) if (ps[i].out === out && ps[i].fluid === p.fluid) k++;
-  const list = (out ? r.out : r.in).filter(([it]) => !!ITEMS[it]?.liq === p.fluid);
-  return list[k]?.[0];
-}
-
 function shortCode(b: string) {
   return (getLang() === 'en' ? SHORT_EN[b] : undefined) || SHORT[b] || (BUILDINGS[b] ? buildingName(b).slice(0, 4).toUpperCase() : b.toUpperCase());
 }
