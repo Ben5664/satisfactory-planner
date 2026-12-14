@@ -1,7 +1,7 @@
 import { doc } from '../model/doc';
 import type { EdgeEntity, LineEntity, NodeEntity } from '../model/types';
 import { uid } from '../model/types';
-import { BUILDINGS, FOUNDATION, RECIPES, fmt, itemColor, itemName, recipeName, buildingName, getLang, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER } from '../game/data';
+import { BUILDINGS, FOUNDATION, ITEMS, RECIPES, fmt, itemColor, itemName, recipeName, buildingName, getLang, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER } from '../game/data';
 import { factoryResult } from '../game/calc';
 import type { SimResult } from '../game/sim';
 import { footprint, nodeBuilding, ports, portPos, route, snap, rotOf, frontDir, isLogistic, polyLength, type Route, type PortPos } from '../game/geometry';
@@ -21,6 +21,7 @@ const KIND_TINT: Record<string, string> = {
 };
 const IN_COL = '#5fb0ff', OUT_COL = '#fa9549', SEL_COL = '#ffb46b', BAD_COL = '#ff6b6b', WARN_COL = '#f2c14e';
 const ZERO2: [number, number] = [0, 0];
+const IDLE_COL = '#9aa3b0';
 const CELL = 64;
 type RouteEntry = { a: NodeEntity; b: NodeEntity; mid: number; fp: number; tp: number; r: Route; bb: [number, number, number, number] };
 type NodeRec = { n: NodeEntity; b: Box };
@@ -364,8 +365,8 @@ export class FactoryCanvas {
     }
     const edge = this.hitEdge(w.x, w.y);
     if (edge) { ui.select([edge], e.shiftKey || e.ctrlKey || e.metaKey); return; }
-    if (e.shiftKey) { this.drag = { k: 'box', wx: w.x, wy: w.y, ex: w.x, ey: w.y, add: true }; return; }
-    this.drag = { k: 'pan', sx, sy, cx: this.cam.x, cy: this.cam.y, click: true, ctx: false, node: null };
+    // Linke Taste auf freier Fläche: Bereich markieren (Ansicht verschieben: rechte/mittlere Taste oder Leertaste)
+    this.drag = { k: 'box', wx: w.x, wy: w.y, ex: w.x, ey: w.y, add: e.shiftKey || e.ctrlKey || e.metaKey };
   };
 
   private onMove = (e: PointerEvent) => {
@@ -373,6 +374,7 @@ export class FactoryCanvas {
     const { sx, sy } = this.local(e);
     const w = this.toWorld(sx, sy);
     const inside = sx >= 0 && sy >= 0 && sx <= this.w && sy <= this.h;
+    if (!inside && this.mouse.inside) this.invalidate(); // Tooltip beim Verlassen entfernen
     this.mouse = { x: w.x, y: w.y, sx, sy, inside };
     if (inside) sendEphemeral({ t: 'cursor', sid: SESSION_ID, factoryId: this.factoryId, x: w.x, y: w.y });
     const d = this.drag;
@@ -464,6 +466,7 @@ export class FactoryCanvas {
       }
       if (d.moved) sendEphemeral({ t: 'dragend', sid: SESSION_ID });
     } else if (d.k === 'box') {
+      if (Math.hypot(d.ex - d.wx, d.ey - d.wy) * this.cam.z < 4) { if (!d.add) ui.select([]); this.invalidate(); return; }
       const x0 = Math.min(d.wx, d.ex), x1 = Math.max(d.wx, d.ex), y0 = Math.min(d.wy, d.ey), y1 = Math.max(d.wy, d.ey);
       const ids: string[] = [];
       for (const n of doc.nodes(this.factoryId).values()) {
@@ -495,7 +498,12 @@ export class FactoryCanvas {
     const ui = useUI.getState();
     const tier = this.clampTier(pa.fluid ? ui.pipeTier : ui.beltTier, pa.fluid);
     const e: EdgeEntity = { id: uid(), type: 'edge', factoryId: this.factoryId, from: a.node, fp: a.port, to: b.node, tp: b.port, tier, v: 0 };
-    doc.put(e);
+    const ops: { t: 'put'; e: NodeEntity | EdgeEntity }[] = [{ t: 'put', e }];
+    // Zulieferung/Ausgang ohne Item übernimmt das Item der Maschine am anderen Ende
+    const src = nodes.get(a.node)!, dst = nodes.get(b.node)!;
+    if (src.kind === 'source' && !src.item) { const it = portItem(dst, b.port, false); if (it) ops.push({ t: 'put', e: { ...src, item: it } }); }
+    if (dst.kind === 'sink' && !dst.item) { const it = portItem(src, a.port, true); if (it) ops.push({ t: 'put', e: { ...dst, item: it } }); }
+    doc.commit(ops);
   }
 
   private clampTier(tier: number, fluid: boolean) {
@@ -718,7 +726,7 @@ export class FactoryCanvas {
       const flow = s?.flow || 0;
       const items = s?.items || {};
       const main = dominantItem(items);
-      const col = main ? itemColor(main) : '#6b7480';
+      const col = main ? itemColor(main) : IDLE_COL;
       const scr: number[] = new Array(p.length);
       const cx = this.cam.x, cy = this.cam.y;
       for (let i = 0; i < p.length; i += 2) { scr[i] = (p[i] - cx) * z; scr[i + 1] = (p[i + 1] - cy) * z; }
@@ -728,8 +736,9 @@ export class FactoryCanvas {
       else if (s?.limit || s?.bad || (s && s.cap === 0)) addBody(`${BAD_COL}|${(width + 3).toFixed(1)}|1`, scr);
       if (thin) addBody(`${col}|${width.toFixed(1)}|${faded ? 0.25 : 0.8}`, scr);
       else {
-        addBody(`${fluid ? '#33414d' : '#2b3038'}|${width.toFixed(1)}|${faded ? 0.35 : 1}`, scr);
-        addBody(`${flow > 1e-6 ? col : '#59616b'}|${Math.max(1, width * (fluid ? 0.45 : 0.32)).toFixed(1)}|${faded ? 0.3 : flow > 1e-6 ? 0.9 : 0.5}`, scr);
+        // Körper deutlich heller als der Hintergrund, damit auch stehende Bänder sichtbar sind
+        addBody(`${fluid ? '#3b4b59' : '#3a404a'}|${width.toFixed(1)}|${faded ? 0.35 : 1}`, scr);
+        addBody(`${flow > 1e-6 ? col : IDLE_COL}|${Math.max(1, width * (fluid ? 0.45 : 0.32)).toFixed(1)}|${faded ? 0.3 : flow > 1e-6 ? 0.9 : 0.85}`, scr);
       }
       if (anim && flow > 1e-6 && !faded) {
         animNeeded = true;
@@ -1152,6 +1161,23 @@ const SHORT_EN: Record<string, string> = {
   Desc_OilPump_C: 'OIL', Desc_WaterPump_C: 'WATER', Desc_FrackingSmasher_C: 'PRESS.', Desc_FrackingExtractor_C: 'WELL', Desc_GeneratorCoal_C: 'COAL',
   Desc_GeneratorFuel_C: 'FUEL', Desc_GeneratorNuclear_C: 'NUC', Desc_StorageContainerMk1_C: 'STORAGE',
 };
+/** Item, das eine Maschine an einem Anschluss braucht bzw. liefert. */
+function portItem(n: NodeEntity, port: number, out: boolean): string | undefined {
+  if (n.kind === 'extractor' && out) return n.item;
+  if (n.kind === 'generator' && !out) return n.item;
+  if (n.kind !== 'machine' || !n.recipe) return undefined;
+  const r = RECIPES[n.recipe];
+  if (!r) return undefined;
+  const ps = ports(n);
+  const p = ps[port];
+  if (!p) return undefined;
+  // k-ter Anschluss dieser Art (Band/Rohr) entspricht dem k-ten Item dieser Art im Rezept
+  let k = 0;
+  for (let i = 0; i < port; i++) if (ps[i].out === out && ps[i].fluid === p.fluid) k++;
+  const list = (out ? r.out : r.in).filter(([it]) => !!ITEMS[it]?.liq === p.fluid);
+  return list[k]?.[0];
+}
+
 function shortCode(b: string) {
   return (getLang() === 'en' ? SHORT_EN[b] : undefined) || SHORT[b] || (BUILDINGS[b] ? buildingName(b).slice(0, 4).toUpperCase() : b.toUpperCase());
 }
