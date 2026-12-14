@@ -92,7 +92,8 @@ h4 { font-size: 12px; color: var(--muted); margin: 12px 0 4px; text-transform: u
 .picker { position: relative; width: 100%; }
 .picker-btn { width: 100%; text-align: left; display: flex; align-items: center; overflow: hidden; text-overflow: ellipsis; background: #15171b; }
 .picker-list { position: absolute; z-index: 60; top: 100%; left: 0; right: 0; max-height: 320px; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; margin-top: 2px; box-shadow: 0 10px 30px rgba(0,0,0,.5); min-width: 240px; }
-.picker-opt { display: flex; align-items: center; gap: 4px; padding: 5px 8px; cursor: pointer; }
+.picker-opt { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 5px 8px; cursor: pointer; }
+.picker-opt > span { max-width: calc(100% - 30px); }
 .picker-opt small { margin-left: auto; color: var(--muted); font-size: 11px; padding-left: 8px; white-space: nowrap; }
 .picker-opt.hi { background: var(--panel2); } .picker-opt.cur { color: var(--accent); }
 
@@ -102,7 +103,7 @@ h4 { font-size: 12px; color: var(--muted); margin: 12px 0 4px; text-transform: u
 .kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 10px 0; }
 .kpis > div { background: var(--panel2); border-radius: 6px; padding: 6px 10px; min-width: 0; }
 .kpis small { display: block; color: var(--muted); font-size: 10px; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.kpis b { font-size: 15px; white-space: nowrap; } .kpis b.bad { color: var(--bad); }
+.kpis b { font-size: 15px; white-space: nowrap; } .kpis b.good { color: var(--good); } .kpis b.bad { color: var(--bad); }
 .ratelist .rate, .rate { display: flex; align-items: center; gap: 4px; padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,.04); }
 .rate span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rate b { font-variant-numeric: tabular-nums; font-weight: 600; }

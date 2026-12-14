@@ -98,7 +98,7 @@ function LineItem({ l, factoryId }: { l: LineEntity; factoryId: string }) {
       ) : (
         <span className="grow" onDoubleClick={() => !ro && setEdit(true)}>
           {l.name}
-          <small className="muted block">{main ? `${fmt(main[1])}/min` : ''} · {fmt(s.power)} MW{s.bottleneck ? ' · ⚠' : ''}</small>
+          <small className="muted block">{main ? `${fmt(main[1])}/min` : ''} · {s.gen > 0 ? `−${fmt(s.power)} · +${fmt(s.gen)}` : fmt(s.power)} MW{s.bottleneck ? ' · ⚠' : ''}</small>
         </span>
       )}
       <span className="actions">

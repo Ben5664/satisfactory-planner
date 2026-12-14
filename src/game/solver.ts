@@ -1,5 +1,6 @@
 import solver from 'javascript-lp-solver';
-import { GAME, ITEMS, RECIPES, RESOURCES, recipeUnlocked } from './data';
+import { GAME, ITEMS, RECIPES, RESOURCES, recipeUnlocked, buildingUnlocked, itemName, type RecipeDef } from './data';
+import { isPowerItem, genRecipe, genRecipeFor, parsePowerItem } from './power';
 
 export interface PlanRequest {
   targets: { item: string; rate: number }[];
@@ -34,10 +35,7 @@ export function solvePlan(req: PlanRequest): PlanResult {
   if (!Object.keys(targetMap).length) return { ok: false, message: 'Kein Ziel angegeben', recipes: [], mined: {}, inputsUsed: {}, surplus: {} };
 
   const items = new Set<string>(Object.keys(targetMap));
-  for (const [id, r] of Object.entries(RECIPES)) {
-    if (r.alt && !req.alts.has(id)) continue;
-    if (req.blocked?.has(id)) continue;
-    if (req.tier !== undefined && !recipeUnlocked(id, req.tier, req.alts)) continue;
+  const addRecipe = (id: string, r: RecipeDef) => {
     const v: Record<string, number> = {};
     const cpm = 60 / r.t;
     for (const [it, a] of r.in) { v['i_' + it] = (v['i_' + it] || 0) - a * cpm; items.add(it); }
@@ -45,6 +43,21 @@ export function solvePlan(req: PlanRequest): PlanResult {
     const power = r.vp ? (r.vp[0] + r.vp[1]) / 2 : GAME.buildings[r.b]?.p || 1;
     v.cost = req.objective === 'power' ? power * 0.01 : req.objective === 'buildings' ? 1 : 1e-4;
     variables['r_' + id] = v;
+  };
+  for (const [id, r] of Object.entries(RECIPES)) {
+    if (r.alt && !req.alts.has(id)) continue;
+    if (req.blocked?.has(id)) continue;
+    if (req.tier !== undefined && !recipeUnlocked(id, req.tier, req.alts)) continue;
+    addRecipe(id, r);
+  }
+  // Strom als Ziel: der gewählte Generator mit seinem Brennstoff (und Wasser) als Rezept
+  for (const it of Object.keys(targetMap)) {
+    if (!isPowerItem(it)) continue;
+    const id = genRecipeFor(it);
+    const r = genRecipe(id);
+    if (!r) return { ok: false, message: 'Unbekannter Generator oder Brennstoff', recipes: [], mined: {}, inputsUsed: {}, surplus: {} };
+    if (req.tier !== undefined && !buildingUnlocked(r.b, req.tier)) return { ok: false, message: 'Dieser Generator ist auf der gewählten Meilensteinstufe noch nicht freigeschaltet.', recipes: [], mined: {}, inputsUsed: {}, surplus: {} };
+    addRecipe(id, r);
   }
   for (const res of RESOURCES) {
     if (req.noMining?.has(res)) continue;
@@ -70,7 +83,11 @@ export function solvePlan(req: PlanRequest): PlanResult {
   const model = { optimize: 'cost', opType: 'min', constraints, variables };
   const sol = solver.Solve(model) as Record<string, number> & { feasible: boolean; result: number };
   if (!sol.feasible) {
-    return { ok: false, message: 'Mit den freigeschalteten Rezepten und Eingängen nicht herstellbar.', recipes: [], mined: {}, inputsUsed: {}, surplus: {} };
+    // Häufigster Grund: für ein Ziel (bzw. den Brennstoff eines Generators) ist gar kein Rezept freigeschaltet
+    const missing = Object.keys(targetMap).map((it) => (isPowerItem(it) ? parsePowerItem(it).fuel : it))
+      .filter((it) => !RESOURCES.includes(it) && !req.inputs.some((x) => x.item === it && x.rate > 0) && !Object.keys(variables).some((k) => k.startsWith('r_') && (variables[k]['i_' + it] || 0) > 0));
+    const hint = missing.length ? ` Kein freigeschaltetes Rezept für: ${missing.map(itemName).join(', ')} (evtl. Alternativrezept nötig).` : '';
+    return { ok: false, message: 'Mit den freigeschalteten Rezepten und Eingängen nicht herstellbar.' + hint, recipes: [], mined: {}, inputsUsed: {}, surplus: {} };
   }
   const out: PlanResult = { ok: true, recipes: [], mined: {}, inputsUsed: {}, surplus: {} };
   const net: Record<string, number> = {};

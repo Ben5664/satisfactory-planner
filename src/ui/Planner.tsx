@@ -3,13 +3,14 @@ import { doc } from '../model/doc';
 import { useUI } from '../state/ui';
 import { t } from '../i18n';
 import { Picker } from './Picker';
-import { itemOptions } from './options';
+import { itemOptions, targetOptions } from './options';
 import { NumberField } from './Inspector';
 import { solvePlan, type PlanResult } from '../game/solver';
 import { buildFromPlan, LINE_COLORS, newLine } from '../game/layout';
-import { RECIPES, BUILDINGS, BELTS, PIPES, fmt, itemName, recipeName, buildingName, itemColor, machinePower, FOUNDATION, MAX_TIER, maxBelt, maxPipe, extractorFor, extractRate, buildingUnlocked, isFluid, type Purity } from '../game/data';
-import { footprint } from '../game/geometry';
+import { BUILDINGS, BELTS, PIPES, fmt, itemName, buildingName, itemColor, machinePower, FOUNDATION, MAX_TIER, maxBelt, maxPipe, extractorFor, extractRate, buildingUnlocked, isFluid, type Purity } from '../game/data';
+import { footprint, PRESSURIZER } from '../game/geometry';
 import { canvasRef } from './CanvasPane';
+import { recipeDef, planRecipeName, targetName, isPowerItem, isGenRecipe, genRecipe, genRecipeFor } from '../game/power';
 
 interface Row { item: string; rate: number }
 
@@ -24,9 +25,9 @@ export function Planner() {
   const [asLine, setAsLine] = useState(true);
   const [lineName, setLineName] = useState('');
   const [res, setRes] = useState<PlanResult | null>(null);
-  const opts = useMemo(() => itemOptions(), []);
   const alts = doc.settings().alts;
   const tier = doc.settings().tier ?? MAX_TIER;
+  const opts = useMemo(() => targetOptions(tier), [tier]);
   const bmax = maxBelt(tier), pmax = maxPipe(tier);
   const close = () => ui.set({ plannerOpen: false, plannerPreset: undefined, plannerAt: undefined });
 
@@ -37,7 +38,7 @@ export function Planner() {
   const insert = () => {
     if (!res?.ok || !ui.factoryId) return;
     const fid = ui.factoryId;
-    const name = lineName.trim() || targets.filter((x) => x.item).map((x) => itemName(x.item)).join(', ');
+    const name = lineName.trim() || targets.filter((x) => x.item).map((x) => targetName(x.item)).join(', ');
     const used = new Set(doc.lines().map((l) => l.color));
     const line = asLine ? newLine(fid, name, LINE_COLORS.find((c) => !used.has(c)) || LINE_COLORS[0]) : null;
     // Unterhalb der bestehenden Knoten platzieren
@@ -61,8 +62,23 @@ export function Planner() {
 
   const power = res?.recipes.reduce((s, r) => {
     const m = Math.ceil(r.machines / (maxClock / 100) - 1e-6);
-    return s + machinePower(RECIPES[r.recipe].b, r.machines / m, 0, r.recipe) * m;
+    return s + machinePower(recipeDef(r.recipe)!.b, r.machines / m, 0, r.recipe) * m;
   }, 0) || 0;
+  /** Abbaugebäude wie beim Bauen: so wenige wie möglich, Taktrate passend (inkl. Quellenkompressoren). */
+  const extractors = (it: string, v: number) => {
+    const b = extractorFor(it, tier, miner || undefined);
+    if (!b) return { b, n: 0, power: 0 };
+    const per100 = extractRate(b, purity);
+    const cap = Math.min(per100 * (maxClock / 100), isFluid(it) ? PIPES[pmax - 1] : BELTS[bmax - 1]);
+    const n = cap > 0 ? Math.ceil(v / cap - 1e-6) : 0;
+    let p = n ? machinePower(b, v / n / per100, 0) * n : 0;
+    if (BUILDINGS[b].well) p += Math.ceil(n / 8) * machinePower(PRESSURIZER, 1, 0);
+    return { b, n, power: p };
+  };
+  const minePower = res?.ok ? Object.entries(res.mined).reduce((s, [it, v]) => s + extractors(it, v).power, 0) : 0;
+  const use = power + minePower;
+  // Generatoren: Leistung wächst linear mit der Taktrate
+  const gen = res?.recipes.reduce((s, r) => s + (genRecipe(r.recipe)?.out[0][1] || 0) * r.machines, 0) || 0;
 
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
@@ -119,17 +135,20 @@ export function Planner() {
               <>
                 <div className="kpis">
                   <div><small>{t('machines')}</small><b>{res.recipes.reduce((s, r) => s + Math.ceil(r.machines / (maxClock / 100) - 1e-6), 0)}</b></div>
-                  <div><small>{t('power')}</small><b>{fmt(power)} MW</b></div>
+                  <div title={`${t('machines')} ${fmt(power)} MW · ${t('resultRaw')} ${fmt(minePower)} MW`}><small>{gen > 0 ? t('powerUse') : t('power')}</small><b>{gen > 0 ? '−' : ''}{fmt(use)} MW</b></div>
+                  {gen > 0 && <div><small>{t('powerGen')}</small><b className="good">+{fmt(gen)} MW</b></div>}
+                  {gen > 0 && <div><small>{t('balance')}</small><b className={gen >= use ? 'good' : 'bad'}>{gen >= use ? '+' : '−'}{fmt(Math.abs(gen - use))} MW</b></div>}
                 </div>
                 <h4>{t('resultMachines')}</h4>
                 <table className="tbl">
                   <tbody>
-                    {[...res.recipes].sort((a, b) => RECIPES[a.recipe].b.localeCompare(RECIPES[b.recipe].b)).map((r) => {
+                    {[...res.recipes].sort((a, b) => +isGenRecipe(b.recipe) - +isGenRecipe(a.recipe) || recipeDef(a.recipe)!.b.localeCompare(recipeDef(b.recipe)!.b)).map((r) => {
                       const m = Math.ceil(r.machines / (maxClock / 100) - 1e-6);
+                      const def = recipeDef(r.recipe)!;
                       return (
                         <tr key={r.recipe}>
-                          <td>{recipeName(r.recipe)}{RECIPES[r.recipe].alt && <span className="tag">ALT</span>}</td>
-                          <td className="muted">{buildingName(RECIPES[r.recipe].b)}</td>
+                          <td>{isGenRecipe(r.recipe) && '⚡ '}{planRecipeName(r.recipe)}{def.alt && <span className="tag">ALT</span>}{isGenRecipe(r.recipe) && <small className="muted"> · +{fmt(def.out[0][1] * r.machines)} MW</small>}</td>
+                          <td className="muted">{buildingName(def.b)}</td>
                           <td className="num">{m}× @ {fmt((r.machines / m) * 100, 2)}%</td>
                         </tr>
                       );
@@ -138,9 +157,7 @@ export function Planner() {
                 </table>
                 <h4>{t('resultRaw')}</h4>
                 {Object.entries(res.mined).map(([it, v]) => {
-                  const b = extractorFor(it, tier, miner || undefined);
-                  const per = b ? Math.min(extractRate(b, purity, maxClock / 100), isFluid(it) ? PIPES[pmax - 1] : BELTS[bmax - 1]) : 0;
-                  const n = per > 0 ? Math.ceil(v / per - 1e-6) : 0;
+                  const { b, n } = extractors(it, v);
                   return (
                     <div key={it} className="rate"><i className="dot" style={{ background: itemColor(it) }} /><span>{itemName(it)}{b && <small className="muted"> · ≈{n}× {buildingName(b)}{BUILDINGS[b].noPurity ? '' : ` (${t(purity)})`}</small>}</span><b>{fmt(v)}</b></div>
                   );
@@ -161,13 +178,19 @@ export function Planner() {
   );
 }
 
+/** Wechsel zwischen Item und Strom: Menge auf eine sinnvolle Einheit setzen (Strom: ein Generator). */
+function switchRate(prev: Row, item: string): number {
+  if (isPowerItem(item) === isPowerItem(prev.item)) return prev.rate;
+  return isPowerItem(item) ? genRecipe(genRecipeFor(item))?.out[0][1] ?? prev.rate : 60;
+}
+
 function Rows({ rows, setRows, opts, allowEmpty }: { rows: Row[]; setRows(r: Row[]): void; opts: ReturnType<typeof itemOptions>; allowEmpty?: boolean }) {
   return (
     <div className="rows">
       {rows.map((r, i) => (
         <div key={i} className="row">
-          <Picker value={r.item} options={opts} placeholder={t('item')} onChange={(item) => setRows(rows.map((x, j) => (j === i ? { ...x, item } : x)))} />
-          <NumberField value={r.rate} min={0} onCommit={(rate) => setRows(rows.map((x, j) => (j === i ? { ...x, rate } : x)))} suffix="/min" />
+          <Picker value={r.item} options={opts} placeholder={t('item')} onChange={(item) => setRows(rows.map((x, j) => (j === i ? { ...x, item, rate: switchRate(x, item) } : x)))} />
+          <NumberField value={r.rate} min={0} onCommit={(rate) => setRows(rows.map((x, j) => (j === i ? { ...x, rate } : x)))} suffix={isPowerItem(r.item) ? 'MW' : '/min'} />
           {(allowEmpty || rows.length > 1) && <button className="x" onClick={() => setRows(rows.filter((_, j) => j !== i))}>×</button>}
         </div>
       ))}

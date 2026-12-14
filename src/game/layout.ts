@@ -1,8 +1,9 @@
-import { BUILDINGS, ITEMS, RECIPES, BELTS, PIPES, MAX_TIER, extractorFor, extractRate, type Purity } from './data';
+import { BUILDINGS, ITEMS, BELTS, PIPES, MAX_TIER, extractorFor, extractRate, type Purity } from './data';
 import { ports, footprint, IO_SIZE, PRESSURIZER } from './geometry';
 import type { PlanResult } from './solver';
 import type { EdgeEntity, LineEntity, NodeEntity, NodeKind } from '../model/types';
 import { uid } from '../model/types';
+import { recipeDef, isGenRecipe, isPowerItem, parseGenRecipe } from './power';
 
 export interface BuildOptions {
   factoryId: string;
@@ -48,6 +49,8 @@ interface IO { item: string; per: number; port: number; fluid: boolean } // per 
 interface Row { m: number; clock: number; busOf: number[]; y: number; ins: (End | null)[]; outs: (End | null)[] }
 interface Group {
   recipe: string; b: string; total: number;
+  /** Generator: verbrannter Brennstoff (statt Rezept) */
+  fuel?: string;
   inItems: IO[]; outItems: IO[]; primary: number;
   rows: Row[]; depth: number; order: number; l: number; w: number;
   x: number; y: number; width: number; height: number;
@@ -81,10 +84,11 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
   // ---------- A) Rezeptgruppen und Mengenaufteilung ----------
   const groups: Group[] = [];
   for (const pr of plan.recipes) {
-    const r = RECIPES[pr.recipe];
+    const r = recipeDef(pr.recipe);
     if (!r || !(pr.machines > 1e-9)) continue;
     const cpm = 60 / r.t;
-    const probe = { kind: 'machine', recipe: pr.recipe } as NodeEntity;
+    const fuel = isGenRecipe(pr.recipe) ? parseGenRecipe(pr.recipe).fuel : undefined;
+    const probe = (fuel ? { kind: 'generator', building: r.b, item: fuel } : { kind: 'machine', recipe: pr.recipe }) as NodeEntity;
     const ps = ports(probe);
     const takePort = (out: boolean, fluid: boolean, used: Set<number>) => {
       for (let i = 0; i < ps.length; i++) if (ps[i].out === out && ps[i].fluid === fluid && !used.has(i)) { used.add(i); return i; }
@@ -94,8 +98,9 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
     const io = (used: Set<number>, out: boolean) => ([item, a]: [string, number]) => ({ item, per: a * cpm, port: takePort(out, isLiq(item), used), fluid: isLiq(item) });
     const [l, w] = footprint(probe);
     groups.push({
-      recipe: pr.recipe, b: r.b, total: pr.machines,
-      inItems: r.in.map(io(ui, false)), outItems: r.out.map(io(uo, true)), primary: 0,
+      recipe: pr.recipe, b: r.b, total: pr.machines, fuel,
+      // Strom ist kein Gut auf einem Band: er geht ins Stromnetz
+      inItems: r.in.map(io(ui, false)), outItems: r.out.filter(([it]) => !isPowerItem(it)).map(io(uo, true)), primary: 0,
       rows: [], depth: 1, order: groups.length, l, w, x: 0, y: 0, width: 0, height: 0,
     });
   }
@@ -125,7 +130,7 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
   // Ausgänge (Ziel + Überschuss) und Rohstoffquellen
   const sinkSpecs = new Map<string, { label: string; rate: number }[]>();
   const addSink = (item: string, label: string, rate: number) => { if (rate > EPS) (sinkSpecs.get(item) || sinkSpecs.set(item, []).get(item)!).push({ label, rate }); };
-  for (const t of o.targets) if (t.item && t.rate > 0) addSink(t.item, 'target', t.rate);
+  for (const t of o.targets) if (t.item && t.rate > 0 && !isPowerItem(t.item)) addSink(t.item, 'target', t.rate);
   for (const [item, rate] of Object.entries(plan.surplus)) addSink(item, 'surplus', rate);
   const srcSpecs = new Map<string, { label: string; rate: number }[]>();
   const addSrc = (item: string, label: string, rate: number) => { if (rate > EPS) (srcSpecs.get(item) || srcSpecs.set(item, []).get(item)!).push({ label, rate }); };
@@ -351,7 +356,10 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
       const m = row.m;
       row.y = y;
       const ms: NodeEntity[] = [];
-      for (let k = 0; k < m; k++) ms.push(mk('machine', { recipe: g.recipe, building: g.b, clock: row.clock, x: mx, y: y + k * pitch, rot: 0 }));
+      for (let k = 0; k < m; k++) {
+        const at = { building: g.b, clock: row.clock, x: mx, y: y + k * pitch, rot: 0 };
+        ms.push(g.fuel ? mk('generator', { ...at, item: g.fuel }) : mk('machine', { ...at, recipe: g.recipe }));
+      }
       // Eingänge: Splitter-Ketten links
       g.inItems.forEach((it, j) => {
         row.ins[j] = null;
@@ -528,4 +536,4 @@ export function newLine(factoryId: string, name: string, color: string): LineEnt
 export const LINE_COLORS = ['#fa9549', '#5fb0ff', '#7ad37a', '#e66a9a', '#c79bff', '#ffd35c', '#4fd1c5', '#ff7b6b', '#9aa7ff', '#b5e35c'];
 
 /** Für Tests/Fallback: Gebäude-Grundfläche eines Rezepts. */
-export const recipeFootprint = (recipe: string) => { const b = BUILDINGS[RECIPES[recipe]?.b]; return b ? [b.l, b.w] : [8, 8]; };
+export const recipeFootprint = (recipe: string) => { const b = BUILDINGS[recipeDef(recipe)?.b ?? '']; return b ? [b.l, b.w] : [8, 8]; };

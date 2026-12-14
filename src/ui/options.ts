@@ -1,5 +1,7 @@
 import { CRAFTABLE_ITEMS, ITEMS, RECIPES, BUILDINGS, itemName, recipeName, buildingName, itemColor, EXTRACTORS, getLang, recipeUnlocked } from '../game/data';
 import type { Option } from './Picker';
+import { powerTargets, POWER_COLOR } from '../game/power';
+import { t } from '../i18n';
 
 const cache = new Map<string, Option[]>();
 const key = (k: string) => k + getLang();
@@ -9,6 +11,20 @@ export function itemOptions(all = false): Option[] {
   if (!cache.has(k)) {
     const ids = all ? Object.keys(ITEMS).sort((a, b) => itemName(a).localeCompare(itemName(b))) : CRAFTABLE_ITEMS;
     cache.set(k, ids.map((id) => ({ value: id, label: itemName(id), sub: getLang() === 'de' && ITEMS[id].n !== ITEMS[id].de ? ITEMS[id].n : undefined, color: itemColor(id) })));
+  }
+  return cache.get(k)!;
+}
+
+/** Ziele im Planer: zuerst Strom (je Generator und Brennstoff), dann alle herstellbaren Items. */
+export function targetOptions(tier = 9): Option[] {
+  const k = key('targets' + tier);
+  if (!cache.has(k)) {
+    // kurz, damit die Liste in die Spalte passt; Suche nach „Strom“ trifft die Unterzeile
+    const power: Option[] = powerTargets(tier).map((p) => ({
+      value: p.id, label: `⚡ ${buildingName(p.building)} (${itemName(p.fuel)})`, color: POWER_COLOR,
+      sub: `${t('power')} · ${p.recipe.out[0][1]} MW`,
+    }));
+    cache.set(k, [...power, ...itemOptions()]);
   }
   return cache.get(k)!;
 }
