@@ -307,6 +307,14 @@ export class FactoryCanvas {
   private hitPort(wx: number, wy: number): { node: string; port: number } | null {
     if (!this.factoryId || this.cam.z < 0.9) return null;
     const r = Math.max(1.3, 7 / this.cam.z);
+    // Im Inneren eines Gebäudes gewinnt das Gebäude (Auswählen/Verschieben). Anschlüsse greifen nur in einem
+    // schmalen Randstreifen – sonst wären kleine Gebäude wie Splitter (2 × 2 m) komplett von Anschlüssen verdeckt.
+    const inner = this.hitNode(wx, wy);
+    if (inner) {
+      const b = this.nodeBox(inner);
+      const edge = Math.min(wx - b.x, b.x + b.w - wx, wy - b.y, b.y + b.h - wy);
+      if (edge > Math.min(r, 0.25 * Math.min(b.w, b.h))) return null;
+    }
     let best: { node: string; port: number } | null = null, bd = r;
     for (const n0 of doc.nodes(this.factoryId).values()) {
       if (!this.onLevel(n0)) continue;
