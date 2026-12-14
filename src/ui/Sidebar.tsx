@@ -4,7 +4,8 @@ import { uid, type FactoryEntity, type LineEntity } from '../model/types';
 import { useUI } from '../state/ui';
 import { useDocRev } from './hooks';
 import { t } from '../i18n';
-import { addNodeAt } from '../canvas/view';
+import { CATALOG, CATEGORIES } from '../game/catalog';
+import { getLang, MAX_TIER, maxBelt, maxPipe, BELTS, PIPES } from '../game/data';
 import { canvasRef } from './CanvasPane';
 import { groupStats } from '../game/calc';
 import { fmt } from '../game/data';
@@ -24,7 +25,6 @@ export function Sidebar() {
     setEditing(f.id);
   };
 
-  const at = () => canvasRef.current?.center() || { x: 0, y: 0 };
   const fid = ui.factoryId;
   const lines = fid ? doc.lines(fid) : [];
 
@@ -69,20 +69,7 @@ export function Sidebar() {
         </section>
       )}
 
-      {fid && !ro && (
-        <section>
-          <header><h3>{t('add')}</h3></header>
-          <button className="primary wide" onClick={() => ui.set({ plannerOpen: true, plannerAt: undefined })}>✨ {t('autoPlan')}</button>
-          <div className="palette">
-            <button onClick={() => { const p = at(); canvasRef.current && canvasRef.current.onContext?.(window.innerWidth / 2, window.innerHeight / 3, p.x, p.y, null); }}>⚙ {t('machine')}</button>
-            <button onClick={() => { const p = at(); addNodeAt(fid, { kind: 'extractor', building: 'Desc_MinerMk2_C', item: 'Desc_OreIron_C', purity: 'normal' }, p.x, p.y); }}>⛏ {t('extractor')}</button>
-            <button onClick={() => { const p = at(); addNodeAt(fid, { kind: 'generator', building: 'Desc_GeneratorCoal_C', item: 'Desc_Coal_C' }, p.x, p.y); }}>⚡ {t('generator')}</button>
-            <button onClick={() => { const p = at(); addNodeAt(fid, { kind: 'source', item: 'Desc_IronIngot_C', rate: 60, label: 'input' }, p.x, p.y); }}>⇥ {t('source')}</button>
-            <button onClick={() => { const p = at(); addNodeAt(fid, { kind: 'sink', rate: 0 }, p.x, p.y); }}>⇤ {t('sink')}</button>
-            <button onClick={() => { const p = at(); addNodeAt(fid, { kind: 'note' }, p.x, p.y); }}>✎ {t('note')}</button>
-          </div>
-        </section>
-      )}
+      {fid && !ro && <Palette />}
     </aside>
   );
 }
@@ -128,5 +115,49 @@ function LineItem({ l, factoryId }: { l: LineEntity; factoryId: string }) {
         }}>🗑</button>}
       </span>
     </li>
+  );
+}
+
+function Palette() {
+  const ui = useUI();
+  const [open, setOpen] = useState<Record<string, boolean>>(() => JSON.parse(localStorage.getItem('sp.palette') || '{"production":true,"logistics":true}'));
+  const tier = doc.settings().tier ?? MAX_TIER;
+  const toggle = (id: string) => { const o = { ...open, [id]: !open[id] }; setOpen(o); localStorage.setItem('sp.palette', JSON.stringify(o)); };
+  const bmax = maxBelt(tier), pmax = maxPipe(tier);
+  const setTier = (k: 'beltTier' | 'pipeTier', v: number) => { localStorage.setItem('sp.' + k, String(v)); ui.set({ [k]: v } as never); };
+  return (
+    <section className="palette-sec">
+      <button className="primary wide" onClick={() => ui.set({ plannerOpen: true, plannerAt: undefined })}>✨ {t('autoPlan')}</button>
+      <div className="tierpick">
+        <small>{t('newBelts')}</small>
+        <div className="seg mini">{BELTS.map((c, i) => (
+          <button key={i} disabled={i + 1 > bmax} title={`${c}/min`} className={Math.min(ui.beltTier, bmax) === i + 1 ? 'on' : ''} onClick={() => setTier('beltTier', i + 1)}>{i + 1}</button>
+        ))}</div>
+        <small>{t('newPipes')}</small>
+        <div className="seg mini">{PIPES.map((c, i) => (
+          <button key={i} disabled={i + 1 > pmax} title={`${c} m³/min`} className={Math.min(ui.pipeTier, pmax) === i + 1 ? 'on' : ''} onClick={() => setTier('pipeTier', i + 1)}>{i + 1}</button>
+        ))}</div>
+      </div>
+      {CATEGORIES.map((c) => (
+        <div key={c.id} className="cat">
+          <button className="cat-head" onClick={() => toggle(c.id)}>{open[c.id] ? '▾' : '▸'} {getLang() === 'de' ? c.de : c.en}</button>
+          {open[c.id] && (
+            <div className="palette">
+              {CATALOG.filter((e) => e.category === c.id).map((e) => {
+                const locked = e.u > tier;
+                const on = ui.place && ui.place.kind === e.spec.kind && ui.place.building === e.spec.building && (e.spec.kind !== 'psplit' || ui.place.kind === 'psplit');
+                return (
+                  <button key={e.key} disabled={locked} className={on ? 'on' : ''} title={locked ? `${t('locked')} · ${t('lockedFrom')} ${e.u}` : e.label()}
+                    onClick={() => { ui.set({ place: on ? null : { ...e.spec, rot: ui.place?.rot ?? 0 } }); ui.select([]); }}>
+                    <span className="ico">{e.icon}</span><span className="lbl">{e.label()}</span>{locked && <small>🔒{e.u}</small>}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ))}
+      {ui.place && <div className="muted small place-hint">{t('placeHint')}</div>}
+    </section>
   );
 }

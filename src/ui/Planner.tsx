@@ -7,8 +7,8 @@ import { itemOptions } from './options';
 import { NumberField } from './Inspector';
 import { solvePlan, type PlanResult } from '../game/solver';
 import { buildFromPlan, LINE_COLORS, newLine } from '../game/layout';
-import { RECIPES, fmt, itemName, recipeName, buildingName, itemColor, machinePower, FOUNDATION } from '../game/data';
-import { nodeSize } from '../game/geometry';
+import { RECIPES, fmt, itemName, recipeName, buildingName, itemColor, machinePower, FOUNDATION, MAX_TIER, maxBelt, maxPipe } from '../game/data';
+import { footprint } from '../game/geometry';
 import { canvasRef } from './CanvasPane';
 
 interface Row { item: string; rate: number }
@@ -24,10 +24,12 @@ export function Planner() {
   const [res, setRes] = useState<PlanResult | null>(null);
   const opts = useMemo(() => itemOptions(), []);
   const alts = doc.settings().alts;
+  const tier = doc.settings().tier ?? MAX_TIER;
+  const bmax = maxBelt(tier), pmax = maxPipe(tier);
   const close = () => ui.set({ plannerOpen: false, plannerPreset: undefined, plannerAt: undefined });
 
   const calc = () => {
-    setRes(solvePlan({ targets, inputs, alts: new Set(alts), objective }));
+    setRes(solvePlan({ targets, inputs, alts: new Set(alts), objective, tier }));
   };
 
   const insert = () => {
@@ -41,10 +43,10 @@ export function Planner() {
     if (ui.plannerAt) { ox = Math.round(ui.plannerAt.x / FOUNDATION) * FOUNDATION; oy = Math.round(ui.plannerAt.y / FOUNDATION) * FOUNDATION; }
     else {
       let maxY = -Infinity, minX = Infinity;
-      for (const n of doc.nodes(fid).values()) { maxY = Math.max(maxY, n.y + nodeSize(n)[1]); minX = Math.min(minX, n.x); }
-      if (isFinite(maxY)) { oy = Math.ceil((maxY + FOUNDATION * 6) / FOUNDATION) * FOUNDATION; ox = Math.floor(minX / FOUNDATION) * FOUNDATION; }
+      for (const n of doc.nodes(fid).values()) { maxY = Math.max(maxY, n.y + footprint(n)[1]); minX = Math.min(minX, n.x); }
+      if (isFinite(maxY)) { oy = Math.ceil((maxY + FOUNDATION * 4) / FOUNDATION) * FOUNDATION; ox = Math.floor(minX / FOUNDATION) * FOUNDATION; }
     }
-    const { nodes, edges } = buildFromPlan(res, { factoryId: fid, lineId: line?.id ?? null, maxClock: maxClock / 100, originX: ox, originY: oy, targets, mineAsSource: true });
+    const { nodes, edges } = buildFromPlan(res, { factoryId: fid, lineId: line?.id ?? null, maxClock: maxClock / 100, originX: ox, originY: oy, targets, beltMax: bmax, pipeMax: pmax });
     doc.batch(() => {
       if (line) doc.put(line);
       doc.commit([...nodes, ...edges].map((e) => ({ t: 'put' as const, e })));
@@ -84,12 +86,15 @@ export function Planner() {
                 </select>
               </div>
             </div>
-            <div className="muted small">{alts.length} {t('altUnlocked')} · <button className="link" onClick={() => { close(); ui.setView('recipes'); }}>{t('change')}</button></div>
+            <div className="muted small">
+              {t('tier')} {tier} · {t('tierInfo').replace('{b}', String(bmax)).replace('{p}', String(pmax))} · {alts.length} {t('altUnlocked')} · <button className="link" onClick={() => { close(); ui.setView('recipes'); }}>{t('change')}</button>
+            </div>
+            <div className="muted small">{t('planBuildHint')}</div>
             <label className="check"><input type="checkbox" checked={asLine} onChange={(e) => setAsLine(e.target.checked)} /> {t('asLine')}</label>
             {asLine && <input placeholder={t('lineName')} value={lineName} onChange={(e) => setLineName(e.target.value)} />}
             <div className="btnrow">
               <button className="primary" onClick={calc}>{t('calculate')}</button>
-              <button className="primary" disabled={!res?.ok || doc.readOnly || !ui.factoryId} onClick={insert}>{t('insert')}</button>
+              <button className="primary" disabled={!res?.ok || doc.readOnly || !ui.factoryId} onClick={insert}>{t('buildIt')}</button>
             </div>
           </section>
           <section className="planner-result">

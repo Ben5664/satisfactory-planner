@@ -4,10 +4,16 @@ export interface ItemDef { n: string; de: string; liq: boolean; sink: number; e:
 export interface RecipeDef {
   n: string; de: string; alt: boolean; t: number;
   in: [string, number][]; out: [string, number][]; b: string; vp?: [number, number];
+  /** Freischaltstufe (Meilenstein) bei Standardrezepten */
+  u?: number;
 }
 export interface BuildingDef {
   n: string; de: string; p: number; w: number; l: number;
-  k: 'machine' | 'extractor' | 'generator' | 'sink'; sl: number;
+  k: 'machine' | 'extractor' | 'generator' | 'sink' | 'logistic' | 'pressurizer'; sl: number;
+  /** Anschlüsse: Band rein, Rohr rein, Band raus, Rohr raus */
+  io: [number, number, number, number];
+  /** Freischaltstufe */
+  u: number;
   gen?: number; fuel?: string[]; water?: number; rate?: number; res?: string[];
   noPurity?: boolean; well?: boolean; waste?: Record<string, [string, number]>;
 }
@@ -18,6 +24,8 @@ interface GameData {
   buildings: Record<string, BuildingDef>;
   resources: string[];
   limits: Record<string, number>;
+  beltUnlock: number[];
+  pipeUnlock: number[];
 }
 
 export const GAME = raw as unknown as GameData;
@@ -61,6 +69,19 @@ export const FOUNDATION = 8; // Meter
 /** Förderband- und Rohrkapazitäten (pro Minute). */
 export const BELTS = [60, 120, 270, 480, 780, 1200];
 export const PIPES = [300, 600];
+export const MAX_TIER = 9;
+
+/** Höchste freigeschaltete Band-/Rohrstufe (1-basiert) bei einer Meilensteinstufe. */
+export const maxBelt = (tier: number) => Math.max(1, GAME.beltUnlock.filter((u) => u <= tier).length);
+export const maxPipe = (tier: number) => Math.max(1, GAME.pipeUnlock.filter((u) => u <= tier).length);
+export const buildingUnlocked = (id: string, tier: number) => (BUILDINGS[id]?.u ?? 0) <= tier;
+export function recipeUnlocked(id: string, tier: number, alts: Set<string>): boolean {
+  const r = RECIPES[id];
+  if (!r) return false;
+  if (r.alt && !alts.has(id)) return false;
+  return (r.u ?? 0) <= tier && buildingUnlocked(r.b, tier);
+}
+export const isFluid = (item?: string) => !!(item && ITEMS[item]?.liq);
 
 /** Leistung einer Maschine in MW bei Taktrate (1 = 100 %) und Somersloops. */
 export function machinePower(buildingId: string, clock: number, sloops: number, recipeId?: string): number {

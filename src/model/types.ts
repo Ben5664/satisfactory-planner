@@ -9,7 +9,10 @@ export interface FactoryEntity extends Base {
   order?: number;
 }
 
-export type NodeKind = 'machine' | 'extractor' | 'generator' | 'source' | 'sink' | 'note';
+export type NodeKind =
+  | 'machine' | 'extractor' | 'generator' | 'pressurizer'
+  | 'splitter' | 'merger' | 'psplit' | 'pmerge' | 'storage' | 'tank' | 'awesome'
+  | 'source' | 'sink' | 'note';
 
 export interface NodeEntity extends Base {
   type: 'node';
@@ -23,18 +26,20 @@ export interface NodeEntity extends Base {
   item?: string;
   /** Feste Rate bei Quelle/Senke (pro Minute). Bei Senke 0 = alles aufnehmen. */
   rate?: number;
-  count: number;
+  /** Veraltet (Gruppen aus Version 1): Anzahl gleicher Maschinen in diesem Knoten */
+  count?: number;
   /** Taktrate 0.01 .. 2.5 */
   clock: number;
   /** Somersloops pro Maschine */
   sloops: number;
   purity?: Purity;
-  /** Position oben links in Metern */
+  /** Position oben links (der gedrehten Grundfläche) in Metern */
   x: number;
   y: number;
-  /** Maschinen pro Reihe */
-  cols: number;
-  rot?: 0 | 90;
+  /** Veraltet */
+  cols?: number;
+  /** Drehung in 90°-Schritten im Uhrzeigersinn (0..3); alte Daten: 90 */
+  rot?: number;
   lineId?: string | null;
   label?: string;
 }
@@ -44,7 +49,15 @@ export interface EdgeEntity extends Base {
   factoryId: string;
   from: string;
   to: string;
-  item: string;
+  /** Anschluss-Index am Start- und Zielgebäude */
+  fp?: number;
+  tp?: number;
+  /** Band Mk.1–6 bzw. Rohr Mk.1–2 */
+  tier?: number;
+  /** Verschiebung des mittleren Abschnitts in Metern */
+  mid?: number;
+  /** Veraltet */
+  item?: string;
 }
 
 export interface LineEntity extends Base {
@@ -59,6 +72,12 @@ export interface SettingsEntity extends Base {
   type: 'settings';
   /** Freigeschaltete Alternativrezepte */
   alts: string[];
+  /** Höchste freigeschaltete Meilensteinstufe (0–9) */
+  tier?: number;
+  /** Unverbundene Ausgänge stauen (wie im Spiel) */
+  blockOut?: boolean;
+  /** Unverbundene Eingänge gelten als von außen versorgt */
+  extIn?: boolean;
   worldName?: string;
 }
 

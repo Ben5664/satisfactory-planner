@@ -13,19 +13,50 @@ src, de_path, out_path = sys.argv[1:4]
 d = json.load(open(src, encoding="utf-8"))
 de = json.load(open(de_path, encoding="utf-8"))
 
-# Grundflächen in Metern (Breite x Länge), aus den Clearance-Boxen des Spiels / Wiki
+# Grundflächen in Metern: (Breite quer zum Durchfluss, Länge vom Eingang zum Ausgang), nach Wiki-Maßen
 SIZE = {
-    "Desc_SmelterMk1_C": (6, 10), "Desc_FoundryMk1_C": (10, 10), "Desc_ConstructorMk1_C": (8, 10),
-    "Desc_AssemblerMk1_C": (10, 16), "Desc_ManufacturerMk1_C": (18, 20), "Desc_OilRefinery_C": (10, 22),
+    "Desc_SmelterMk1_C": (6, 9), "Desc_FoundryMk1_C": (10, 9), "Desc_ConstructorMk1_C": (8, 10),
+    "Desc_AssemblerMk1_C": (10, 15), "Desc_ManufacturerMk1_C": (18, 20), "Desc_OilRefinery_C": (10, 20),
     "Desc_Packager_C": (8, 8), "Desc_Blender_C": (18, 16), "Desc_HadronCollider_C": (24, 38),
     "Desc_Converter_C": (16, 16), "Desc_QuantumEncoder_C": (22, 48),
     "Desc_MinerMk1_C": (6, 14), "Desc_MinerMk2_C": (6, 14), "Desc_MinerMk3_C": (6, 14),
-    "Desc_OilPump_C": (8, 14), "Desc_WaterPump_C": (20, 18), "Desc_FrackingSmasher_C": (15, 15),
+    "Desc_OilPump_C": (8, 14), "Desc_WaterPump_C": (20, 20), "Desc_FrackingSmasher_C": (20, 20), "Desc_FrackingExtractor_C": (6, 6),
     "Desc_GeneratorCoal_C": (10, 26), "Desc_GeneratorFuel_C": (20, 20), "Desc_GeneratorNuclear_C": (36, 43),
     "Desc_GeneratorBiomass_Automated_C": (8, 8), "Desc_GeneratorGeoThermal_C": (20, 19),
-    "Desc_ResourceSink_C": (16, 14), "Desc_StorageContainerMk1_C": (5, 11), "Desc_StorageContainerMk2_C": (5, 11),
+    "Desc_ResourceSink_C": (16, 14), "Desc_StorageContainerMk1_C": (5, 10), "Desc_StorageContainerMk2_C": (10, 10),
     "Desc_IndustrialTank_C": (14, 14), "Desc_PipeStorageTank_C": (6, 6),
+    "Desc_ConveyorAttachmentSplitter_C": (2, 2), "Desc_ConveyorAttachmentMerger_C": (2, 2), "Desc_PipelineJunction_Cross_C": (2, 2),
 }
+# Anschlüsse: (Band rein, Rohr rein, Band raus, Rohr raus)
+PORTS = {
+    "Desc_SmelterMk1_C": (1, 0, 1, 0), "Desc_ConstructorMk1_C": (1, 0, 1, 0), "Desc_AssemblerMk1_C": (2, 0, 1, 0),
+    "Desc_FoundryMk1_C": (2, 0, 1, 0), "Desc_ManufacturerMk1_C": (4, 0, 1, 0), "Desc_OilRefinery_C": (1, 1, 1, 1),
+    "Desc_Packager_C": (1, 1, 1, 1), "Desc_Blender_C": (2, 2, 1, 1), "Desc_HadronCollider_C": (2, 1, 1, 0),
+    "Desc_Converter_C": (2, 0, 1, 1), "Desc_QuantumEncoder_C": (3, 1, 1, 1),
+    "Desc_MinerMk1_C": (0, 0, 1, 0), "Desc_MinerMk2_C": (0, 0, 1, 0), "Desc_MinerMk3_C": (0, 0, 1, 0),
+    "Desc_OilPump_C": (0, 0, 0, 1), "Desc_WaterPump_C": (0, 0, 0, 1), "Desc_FrackingExtractor_C": (0, 0, 0, 1), "Desc_FrackingSmasher_C": (0, 0, 0, 0),
+    "Desc_GeneratorCoal_C": (1, 1, 0, 0), "Desc_GeneratorFuel_C": (0, 1, 0, 0), "Desc_GeneratorNuclear_C": (1, 1, 1, 0),
+    "Desc_GeneratorBiomass_Automated_C": (1, 0, 0, 0), "Desc_GeneratorGeoThermal_C": (0, 0, 0, 0),
+    "Desc_ResourceSink_C": (1, 0, 0, 0), "Desc_StorageContainerMk1_C": (1, 0, 1, 0), "Desc_StorageContainerMk2_C": (2, 0, 2, 0),
+    "Desc_PipeStorageTank_C": (0, 1, 0, 1), "Desc_IndustrialTank_C": (0, 1, 0, 1),
+    "Desc_ConveyorAttachmentSplitter_C": (1, 0, 3, 0), "Desc_ConveyorAttachmentMerger_C": (3, 0, 1, 0), "Desc_PipelineJunction_Cross_C": (0, 1, 0, 3),
+}
+
+# Freischaltstufen aus den Meilensteinen (Gebäude und Standardrezepte)
+UNLOCK_B, UNLOCK_R = {}, {}
+for sch in d["schematics"].values():
+    if sch["type"] not in ("EST_Milestone", "EST_Tutorial"):
+        continue
+    tier = sch["tier"] if sch["type"] == "EST_Milestone" else 0
+    for rc in sch["unlock"]["recipes"]:
+        rr = d["recipes"].get(rc)
+        if not rr:
+            continue
+        if rr.get("forBuilding"):
+            for p in rr["products"]:
+                UNLOCK_B[p["item"]] = min(UNLOCK_B.get(p["item"], 99), tier)
+        else:
+            UNLOCK_R[rc] = min(UNLOCK_R.get(rc, 99), tier)
 SLOOPS = {"Desc_SmelterMk1_C": 1, "Desc_ConstructorMk1_C": 1, "Desc_AssemblerMk1_C": 2, "Desc_FoundryMk1_C": 2,
           "Desc_OilRefinery_C": 2, "Desc_ManufacturerMk1_C": 4, "Desc_Blender_C": 4, "Desc_HadronCollider_C": 4,
           "Desc_Converter_C": 2, "Desc_QuantumEncoder_C": 4, "Desc_Packager_C": 0}
@@ -55,16 +86,25 @@ for cls, r in d["recipes"].items():
            "in": conv(r["ingredients"]), "out": conv(r["products"]), "b": b}
     if r["isVariablePower"]:
         rec["vp"] = [r["minPower"], r["maxPower"]]
+    if not r["alternate"] and UNLOCK_R.get(cls, 0) > 0:
+        rec["u"] = UNLOCK_R[cls]
     recipes[cls] = rec
 
 for cls in list(used) + ["Desc_MinerMk1_C", "Desc_MinerMk2_C", "Desc_MinerMk3_C", "Desc_OilPump_C", "Desc_WaterPump_C",
                          "Desc_FrackingSmasher_C", "Desc_GeneratorCoal_C", "Desc_GeneratorFuel_C", "Desc_GeneratorNuclear_C",
-                         "Desc_GeneratorBiomass_Automated_C", "Desc_GeneratorGeoThermal_C", "Desc_ResourceSink_C"]:
+                         "Desc_GeneratorBiomass_Automated_C", "Desc_GeneratorGeoThermal_C", "Desc_ResourceSink_C",
+                         "Desc_FrackingExtractor_C", "Desc_ConveyorAttachmentSplitter_C", "Desc_ConveyorAttachmentMerger_C",
+                         "Desc_PipelineJunction_Cross_C", "Desc_StorageContainerMk1_C", "Desc_PipeStorageTank_C"]:
     b = d["buildings"][cls]
     w, l = SIZE.get(cls, (8, 8))
     kind = "machine"
-    if cls in d["miners"] or cls in ("Desc_WaterPump_C", "Desc_FrackingSmasher_C"):
+    if cls in d["miners"] or cls == "Desc_WaterPump_C":
         kind = "extractor"
+    elif cls == "Desc_FrackingSmasher_C":
+        kind = "pressurizer"
+    elif cls in ("Desc_ConveyorAttachmentSplitter_C", "Desc_ConveyorAttachmentMerger_C", "Desc_PipelineJunction_Cross_C",
+                 "Desc_StorageContainerMk1_C", "Desc_PipeStorageTank_C"):
+        kind = "logistic"
     elif cls in d["generators"] or cls == "Desc_GeneratorGeoThermal_C":
         kind = "generator"
     elif cls == "Desc_ResourceSink_C":
@@ -88,16 +128,19 @@ for cls in list(used) + ["Desc_MinerMk1_C", "Desc_MinerMk2_C", "Desc_MinerMk3_C"
         extra = {"rate": rate, "res": m["allowedResources"]}
     if cls == "Desc_WaterPump_C":
         extra = {"rate": 120, "res": ["Desc_Water_C"], "noPurity": True}
-    if cls == "Desc_FrackingSmasher_C":
-        extra = {"rate": 60, "res": ["Desc_LiquidOil_C", "Desc_NitrogenGas_C", "Desc_Water_C"], "well": True}
+    if cls == "Desc_FrackingExtractor_C":
+        extra["well"] = True
     buildings[cls] = {"n": b["name"], "de": de_name(cls, b["name"]), "p": power, "w": w, "l": l, "k": kind,
-                      "sl": SLOOPS.get(cls, 0), **extra}
+                      "sl": SLOOPS.get(cls, 0), "io": PORTS.get(cls, (0, 0, 0, 0)), "u": UNLOCK_B.get(cls, 0), **extra}
 
 # Korrekturen deutscher Namen
 buildings["Desc_SmelterMk1_C"]["de"] = "Schmelzofen"
 buildings["Desc_GeneratorNuclear_C"]["waste"] = {"Desc_NuclearFuelRod_C": ["Desc_NuclearWaste_C", 50], "Desc_PlutoniumFuelRod_C": ["Desc_PlutoniumWaste_C", 10]}
 
+buildings["Desc_GeneratorGeoThermal_C"]["u"] = 5  # MAM (Caterium), praktisch ab Stufe 5 nutzbar
 resources = list(d["resources"].keys())
+belts = [UNLOCK_B.get("Desc_ConveyorBeltMk%d_C" % i, 0) for i in range(1, 7)]
+pipes = [UNLOCK_B.get("Desc_Pipeline_C", 3), UNLOCK_B.get("Desc_PipelineMK2_C", 6)]
 # Weltweite Ressourcenlimits (Spielversion 1.0, alle Knoten mit Miner Mk.3 @ 250 %)
 limits = {"Desc_OreIron_C": 92100, "Desc_OreCopper_C": 36900, "Desc_Stone_C": 69300, "Desc_Coal_C": 42300,
           "Desc_OreGold_C": 15000, "Desc_RawQuartz_C": 13500, "Desc_Sulfur_C": 10800, "Desc_OreBauxite_C": 12300,
@@ -105,6 +148,6 @@ limits = {"Desc_OreIron_C": 92100, "Desc_OreCopper_C": 36900, "Desc_Stone_C": 69
           "Desc_Water_C": 9007199254740991}
 
 out = {"version": "1.0/1.1", "items": items, "recipes": recipes, "buildings": buildings,
-       "resources": resources, "limits": limits}
+       "resources": resources, "limits": limits, "beltUnlock": belts, "pipeUnlock": pipes}
 json.dump(out, open(out_path, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 print(len(items), "items", len(recipes), "recipes", len(buildings), "buildings")

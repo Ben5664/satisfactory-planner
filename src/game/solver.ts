@@ -1,5 +1,5 @@
 import solver from 'javascript-lp-solver';
-import { GAME, ITEMS, RECIPES, RESOURCES } from './data';
+import { GAME, ITEMS, RECIPES, RESOURCES, recipeUnlocked } from './data';
 
 export interface PlanRequest {
   targets: { item: string; rate: number }[];
@@ -13,6 +13,8 @@ export interface PlanRequest {
   objective: 'resources' | 'power' | 'buildings';
   /** Rohstoffe, die nicht abgebaut werden dürfen (nur über inputs) */
   noMining?: Set<string>;
+  /** Höchste freigeschaltete Meilensteinstufe (Gebäude und Standardrezepte darüber sind gesperrt) */
+  tier?: number;
 }
 
 export interface PlanResult {
@@ -35,6 +37,7 @@ export function solvePlan(req: PlanRequest): PlanResult {
   for (const [id, r] of Object.entries(RECIPES)) {
     if (r.alt && !req.alts.has(id)) continue;
     if (req.blocked?.has(id)) continue;
+    if (req.tier !== undefined && !recipeUnlocked(id, req.tier, req.alts)) continue;
     const v: Record<string, number> = {};
     const cpm = 60 / r.t;
     for (const [it, a] of r.in) { v['i_' + it] = (v['i_' + it] || 0) - a * cpm; items.add(it); }

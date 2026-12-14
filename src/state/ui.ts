@@ -1,5 +1,9 @@
 import { create } from 'zustand';
 import type { Peer, Ephemeral } from '../sync/backend';
+import type { NodeKind } from '../model/types';
+
+/** Gebäude, das gerade platziert wird (wie die Baupistole im Spiel). */
+export interface PlaceSpec { kind: NodeKind; building?: string; recipe?: string; item?: string; rate?: number; label?: string; rot: number }
 
 export type View = 'plan' | 'overview' | 'recipes' | 'world';
 
@@ -20,6 +24,11 @@ interface UIState {
   plannerPreset?: { item: string; rate: number };
   plannerAt?: { x: number; y: number };
   focusLine: string | null;
+  place: PlaceSpec | null;
+  /** Stufe für neue Bänder (1–6) und Rohre (1–2) */
+  beltTier: number;
+  pipeTier: number;
+  anim: boolean;
   setView(v: View): void;
   setFactory(id: string | null): void;
   select(ids: Iterable<string>, add?: boolean): void;
@@ -38,6 +47,10 @@ export const useUI = create<UIState>((set) => ({
   snap8: false,
   plannerOpen: false,
   focusLine: null,
+  place: null,
+  beltTier: Number(typeof localStorage !== 'undefined' && localStorage.getItem('sp.beltTier')) || 1,
+  pipeTier: Number(typeof localStorage !== 'undefined' && localStorage.getItem('sp.pipeTier')) || 1,
+  anim: typeof localStorage === 'undefined' || localStorage.getItem('sp.anim') !== '0',
   setView: (view) => set({ view }),
   setFactory: (factoryId) => set({ factoryId, selection: new Set() }),
   select: (ids, add) => set((s) => {

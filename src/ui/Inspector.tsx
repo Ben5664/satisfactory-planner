@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
 import { doc } from '../model/doc';
-import type { NodeEntity } from '../model/types';
+import type { EdgeEntity, NodeEntity, SettingsEntity } from '../model/types';
+import { SETTINGS_ID } from '../model/types';
 import { useUI } from '../state/ui';
 import { useDocRev } from './hooks';
-import { t } from '../i18n';
-import { BUILDINGS, RECIPES, fmt, itemName, itemColor, buildingName, shardsFor, recipeName } from '../game/data';
+import { t, issueText } from '../i18n';
+import { BUILDINGS, RECIPES, fmt, itemName, itemColor, buildingName, shardsFor, recipeName, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER } from '../game/data';
 import { factoryResult, groupStats, type GroupStats, type Rates } from '../game/calc';
+import type { Issue } from '../game/sim';
+import { nodeBuilding, ports } from '../game/geometry';
 import { Picker } from './Picker';
-import { extractorOptions, fuelOptions, generatorOptions, itemOptions, recipeOptions, resourceOptions } from './options';
+import { buildingRecipeOptions, extractorOptions, fuelOptions, itemOptions, resourceOptions } from './options';
 import { canvasRef } from './CanvasPane';
 import { createLineFromSelection } from './lineActions';
 
@@ -56,7 +59,6 @@ export function StatsBlock({ s }: { s: GroupStats }) {
         <div><small>{t('shards')}</small><b>{s.shards}</b></div>
         <div><small>{t('sloops')}</small><b>{s.sloops}</b></div>
       </div>
-      {s.bottleneck > 0 && <div className="warn">⚠ {s.bottleneck}× {t('bottleneck')}</div>}
       <RateList title={t('outputsLabel')} rates={s.outputs} />
       <RateList title={t('inputsLabel')} rates={s.inputs} />
       {Object.keys(s.raw).length > 0 && <RateList title={t('raw')} rates={s.raw} />}
@@ -66,42 +68,93 @@ export function StatsBlock({ s }: { s: GroupStats }) {
   );
 }
 
+/** Liste der Probleme; Klick wählt das betroffene Gebäude/Band aus und zeigt es. */
+export function IssueList({ issues, max = 30, factoryId }: { issues: Issue[]; max?: number; factoryId?: string }) {
+  if (!issues.length) return <div className="okmsg">✓ {t('noIssues')}</div>;
+  const show = (is: Issue) => {
+    const id = is.node || is.edge;
+    if (!id) return;
+    if (factoryId && useUI.getState().factoryId !== factoryId) useUI.getState().setFactory(factoryId);
+    useUI.getState().set({ view: 'plan' });
+    useUI.getState().select([is.edge && !is.node ? is.edge : id]);
+    const nodeIds = new Set<string>();
+    if (is.node) nodeIds.add(is.node);
+    else if (is.edge) { const e = doc.get<EdgeEntity>(is.edge); if (e) { nodeIds.add(e.from); nodeIds.add(e.to); } }
+    setTimeout(() => canvasRef.current?.fit(nodeIds), 60);
+  };
+  return (
+    <div className="issues">
+      {issues.slice(0, max).map((is, i) => (
+        <button key={i} className={'issue ' + (is.kind === 'unused' || is.kind === 'blocked' ? 'warn' : 'bad')} onClick={() => show(is)}>
+          {issueText(is, itemName, fmt)}
+        </button>
+      ))}
+      {issues.length > max && <div className="muted small">+{issues.length - max}</div>}
+    </div>
+  );
+}
+
 export function Inspector() {
   useDocRev();
   const sel = useUI((s) => s.selection);
   const factoryId = useUI((s) => s.factoryId);
   if (!factoryId) return <aside className="inspector" />;
   const nodes = doc.nodes(factoryId);
-  const selected = [...sel].map((id) => nodes.get(id)).filter(Boolean) as NodeEntity[];
-  if (selected.length === 1) return <aside className="inspector"><NodeEditor n={selected[0]} /></aside>;
-  if (selected.length > 1) {
-    const ids = new Set(selected.map((n) => n.id));
+  const edges = doc.edges(factoryId);
+  const selNodes = [...sel].map((id) => nodes.get(id)).filter(Boolean) as NodeEntity[];
+  const selEdges = [...sel].map((id) => edges.get(id)).filter(Boolean) as EdgeEntity[];
+  if (selNodes.length === 1 && !selEdges.length) return <aside className="inspector"><NodeEditor n={selNodes[0]} /></aside>;
+  if (selEdges.length === 1 && !selNodes.length) return <aside className="inspector"><EdgeEditor e={selEdges[0]} /></aside>;
+  if (selNodes.length + selEdges.length > 1) {
+    const ids = new Set(selNodes.map((n) => n.id));
     const s = groupStats(doc, factoryId, (n) => ids.has(n.id));
+    const fr = factoryResult(doc, factoryId);
+    const issues = [...ids].flatMap((id) => fr.nodes.get(id)?.issues || []);
     return (
       <aside className="inspector">
-        <h3>{selected.length} {t('selected')}</h3>
+        <h3>{selNodes.length} {t('buildings')} · {selEdges.length} {t('belts')}</h3>
         {!doc.readOnly && (
           <div className="field">
-            <label>{t('assignLine')}</label>
-            <LineSelect factoryId={factoryId} value={undefined} onChange={(lineId) => doc.commit(selected.map((n) => ({ t: 'put', e: { ...n, lineId } })))} />
+            {selNodes.length > 0 && <>
+              <label>{t('assignLine')}</label>
+              <LineSelect factoryId={factoryId} value={undefined} onChange={(lineId) => doc.commit(selNodes.map((n) => ({ t: 'put', e: { ...n, lineId } })))} />
+            </>}
+            {selEdges.length > 0 && <TierButtons onPick={(tier) => canvasRef.current?.setTier(tier)} current={undefined} fluid={false} />}
             <div className="btnrow">
-              <button onClick={() => createLineFromSelection(factoryId)}>{t('newLineFromSel')}</button>
-              <button onClick={() => canvasRef.current?.duplicate()}>{t('duplicate')}</button>
-              <button className="danger" onClick={() => { doc.deleteNodes(factoryId, ids); useUI.getState().select([]); }}>{t('delete')}</button>
+              {selNodes.length > 0 && <button onClick={() => createLineFromSelection(factoryId)}>{t('newLineFromSel')}</button>}
+              {selNodes.length > 0 && <button onClick={() => canvasRef.current?.duplicate()}>{t('duplicate')}</button>}
+              {selNodes.length > 0 && <button onClick={() => canvasRef.current?.rotate()}>{t('rotate')}</button>}
+              <button className="danger" onClick={() => canvasRef.current?.deleteSelection()}>{t('delete')}</button>
             </div>
           </div>
         )}
-        <StatsBlock s={s} />
+        {selNodes.length > 0 && <>
+          <h4>{t('issues')}</h4>
+          <IssueList issues={issues} max={12} />
+          <StatsBlock s={s} />
+        </>}
       </aside>
     );
   }
+  return <aside className="inspector"><FactoryPanel factoryId={factoryId} /></aside>;
+}
+
+function FactoryPanel({ factoryId }: { factoryId: string }) {
   const fac = doc.get(factoryId);
   const s = groupStats(doc, factoryId, () => true);
+  const fr = factoryResult(doc, factoryId);
+  const set = doc.settings();
+  const patchSettings = (p: Partial<SettingsEntity>) => doc.put({ ...set, ...p, id: SETTINGS_ID, type: 'settings' } as SettingsEntity);
   return (
-    <aside className="inspector">
+    <>
       <h3>{fac && 'name' in fac ? fac.name : ''}</h3>
+      <h4>{t('issues')} {fr.issues.length ? `(${fr.issues.length})` : ''}</h4>
+      <IssueList issues={fr.issues} />
+      <h4>{t('simulation')}</h4>
+      <label className="check"><input type="checkbox" disabled={doc.readOnly} checked={set.blockOut !== false} onChange={(e) => patchSettings({ blockOut: e.target.checked })} /> {t('blockOut')}</label>
+      <label className="check"><input type="checkbox" disabled={doc.readOnly} checked={!!set.extIn} onChange={(e) => patchSettings({ extIn: e.target.checked })} /> {t('extIn')}</label>
       <StatsBlock s={s} />
-    </aside>
+    </>
   );
 }
 
@@ -115,61 +168,107 @@ function LineSelect({ factoryId, value, onChange }: { factoryId: string; value: 
   );
 }
 
+function TierButtons({ current, fluid, onPick }: { current: number | undefined; fluid: boolean; onPick(t: number): void }) {
+  const tier = doc.settings().tier ?? MAX_TIER;
+  const max = fluid ? maxPipe(tier) : maxBelt(tier);
+  const caps = fluid ? PIPES : BELTS;
+  return (
+    <div className="seg tiers">
+      {caps.map((c, i) => (
+        <button key={i} disabled={doc.readOnly || i + 1 > max} className={current === i + 1 ? 'on' : ''} title={`${fmt(c)}/min${i + 1 > max ? ' · ' + t('locked') : ''}`} onClick={() => onPick(i + 1)}>
+          Mk.{i + 1}{i + 1 > max ? ' 🔒' : ''}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function EdgeEditor({ e }: { e: EdgeEntity }) {
+  const fr = factoryResult(doc, e.factoryId);
+  const s = fr.edges.get(e.id);
+  const nodes = doc.nodes(e.factoryId);
+  const a = nodes.get(e.from), b = nodes.get(e.to);
+  const fluid = !!s?.fluid;
+  return (
+    <div>
+      <h3>{fluid ? t('pipeLabel') : t('beltLabel')} Mk.{s?.tier ?? e.tier ?? '?'}</h3>
+      <div className="muted small">{a ? nodeLabel(a) : '?'} → {b ? nodeLabel(b) : '?'}</div>
+      <div className="field"><label>{t('tier')}</label>
+        <TierButtons current={e.tier} fluid={fluid} onPick={(tier) => doc.patch<EdgeEntity>(e.id, { tier })} />
+      </div>
+      {s && (
+        <div className="kpis">
+          <div><small>{t('throughput')}</small><b className={s.limit ? 'bad' : ''}>{fmt(s.flow)}/min</b></div>
+          <div><small>{t('capacity')}</small><b>{fmt(s.cap)}/min</b></div>
+        </div>
+      )}
+      {s && <RateList title={t('item')} rates={s.items} />}
+      {s?.limit && <div className="warn">⚠ {issueText({ kind: 'beltLimit', tier: s.tier, a: Math.min(s.offer, s.acc), b: s.cap }, itemName, fmt)}</div>}
+      {s?.bad && <div className="warn">⚠ {issueText({ kind: 'wrongItem', item: s.bad }, itemName, fmt)}</div>}
+      {!doc.readOnly && (
+        <div className="btnrow">
+          {!!e.mid && <button onClick={() => doc.patch<EdgeEntity>(e.id, { mid: 0 })}>↺ Route</button>}
+          <button className="danger" onClick={() => { doc.del([e.id]); useUI.getState().select([]); }}>{t('delete')}</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Purity({ n, p }: { n: NodeEntity; p(patch: Partial<NodeEntity>): void }) {
+  return (
+    <div className="field"><label>{t('purity')}</label>
+      <div className="seg">{(['impure', 'normal', 'pure'] as const).map((k) => (
+        <button key={k} disabled={doc.readOnly} className={(n.purity || 'normal') === k ? 'on' : ''} onClick={() => p({ purity: k })}>{t(k)}</button>
+      ))}</div>
+    </div>
+  );
+}
+
 function NodeEditor({ n }: { n: NodeEntity }) {
   const ro = doc.readOnly;
   const p = (patch: Partial<NodeEntity>) => doc.patch<NodeEntity>(n.id, patch);
-  const r = factoryResult(doc, n.factoryId).nodes.get(n.id);
-  const alts = new Set(doc.settings().alts);
-  const b = n.kind === 'machine' ? (n.recipe ? RECIPES[n.recipe]?.b : undefined) : n.building;
+  const fr = factoryResult(doc, n.factoryId);
+  const r = fr.nodes.get(n.id);
+  const set = doc.settings();
+  const alts = new Set(set.alts);
+  const b = nodeBuilding(n);
   const bdef = b ? BUILDINGS[b] : undefined;
-  const hasClock = n.kind === 'machine' || n.kind === 'extractor' || n.kind === 'generator';
+  const hasClock = n.kind === 'machine' || n.kind === 'extractor' || n.kind === 'pressurizer' || (n.kind === 'generator' && !!bdef?.fuel?.length);
   const edges = [...doc.edges(n.factoryId).values()].filter((e) => e.from === n.id || e.to === n.id);
   const nodes = doc.nodes(n.factoryId);
-  const flows = factoryResult(doc, n.factoryId).edges;
+  const title = n.kind === 'source' ? t('source') : n.kind === 'sink' ? t('sink') : n.kind === 'note' ? t('note') : buildingName(b || '');
+  const nPorts = ports(n).length;
 
   return (
     <div>
-      <h3>{t(n.kind)}</h3>
+      <h3>{title}</h3>
       {n.kind === 'machine' && (
         <div className="field"><label>{t('recipe')}</label>
-          <Picker disabled={ro} value={n.recipe} options={recipeOptions(alts, n.recipe)} onChange={(recipe) => p({ recipe })} />
-          {n.recipe && <RecipeLine id={n.recipe} />}
+          <Picker key={n.id} disabled={ro} value={n.recipe} placeholder={t('chooseRecipe')} autoFocus={!n.recipe && !ro && !useUI.getState().place}
+            options={buildingRecipeOptions(n.building || b || '', alts, set.tier ?? MAX_TIER, n.recipe)} onChange={(recipe) => p({ recipe })} />
+          {n.recipe && <RecipeLine id={n.recipe} clock={n.clock ?? 1} />}
         </div>
       )}
       {n.kind === 'extractor' && (
         <>
           <div className="field"><label>{t('building')}</label>
-            <Picker disabled={ro} value={n.building} options={extractorOptions()} onChange={(building) => p({ building, item: BUILDINGS[building].res?.includes(n.item!) ? n.item : BUILDINGS[building].res?.[0] })} />
+            <Picker disabled={ro} value={n.building} options={extractorOptions(set.tier ?? MAX_TIER)} onChange={(building) => p({ building, item: BUILDINGS[building].res?.includes(n.item!) ? n.item : BUILDINGS[building].res?.[0] })} />
           </div>
-          <div className="field"><label>{t('raw')}</label>
+          <div className="field"><label>{t('resource')}</label>
             <Picker disabled={ro} value={n.item} options={resourceOptions(n.building!)} onChange={(item) => p({ item })} />
           </div>
-          {!bdef?.noPurity && (
-            <div className="field"><label>{t('purity')}</label>
-              <div className="seg">{(['impure', 'normal', 'pure'] as const).map((k) => (
-                <button key={k} disabled={ro} className={(n.purity || 'normal') === k ? 'on' : ''} onClick={() => p({ purity: k })}>{t(k)}</button>
-              ))}</div>
-            </div>
-          )}
+          {!bdef?.noPurity && <Purity n={n} p={p} />}
         </>
       )}
       {n.kind === 'generator' && (
         <>
-          <div className="field"><label>{t('building')}</label>
-            <Picker disabled={ro} value={n.building} options={generatorOptions()} onChange={(building) => p({ building, item: BUILDINGS[building].fuel?.[0] })} />
-          </div>
           {!!bdef?.fuel?.length && (
             <div className="field"><label>{t('fuel')}</label>
               <Picker disabled={ro} value={n.item} options={fuelOptions(n.building!)} onChange={(item) => p({ item })} />
             </div>
           )}
-          {!bdef?.fuel?.length && (
-            <div className="field"><label>{t('purity')}</label>
-              <div className="seg">{(['impure', 'normal', 'pure'] as const).map((k) => (
-                <button key={k} disabled={ro} className={(n.purity || 'normal') === k ? 'on' : ''} onClick={() => p({ purity: k })}>{t(k)}</button>
-              ))}</div>
-            </div>
-          )}
+          {!bdef?.fuel?.length && <Purity n={n} p={p} />}
         </>
       )}
       {(n.kind === 'source' || n.kind === 'sink') && (
@@ -177,7 +276,7 @@ function NodeEditor({ n }: { n: NodeEntity }) {
           <div className="field"><label>{t('item')}</label>
             <Picker disabled={ro} value={n.item} options={itemOptions(true)} onChange={(item) => p({ item })} />
           </div>
-          <div className="field"><label>{n.kind === 'sink' ? t('sinkRate') : t('rate')}</label>
+          <div className="field"><label>{n.kind === 'sink' ? t('sinkRate') : `${t('rate')} (0 = ${t('unlimited')})`}</label>
             <NumberField disabled={ro} value={n.rate || 0} min={0} onCommit={(rate) => p({ rate })} />
           </div>
         </>
@@ -195,69 +294,78 @@ function NodeEditor({ n }: { n: NodeEntity }) {
       )}
       {hasClock && (
         <div className="grid2">
-          <div className="field"><label>{t('count')}</label>
-            <NumberField disabled={ro} value={n.count} min={0} step={1} onCommit={(v) => p({ count: Math.round(v) })} />
-          </div>
           <div className="field"><label>{t('clock')}</label>
-            <NumberField disabled={ro} value={+(n.clock * 100).toFixed(4)} min={1} max={250} onCommit={(v) => p({ clock: v / 100 })} suffix={shardsFor(n.clock) ? `${shardsFor(n.clock)} ◆` : undefined} />
+            <NumberField disabled={ro} value={+((n.clock ?? 1) * 100).toFixed(4)} min={1} max={250} onCommit={(v) => p({ clock: v / 100 })} suffix={shardsFor(n.clock ?? 1) ? `${shardsFor(n.clock ?? 1)} ◆` : undefined} />
           </div>
           {n.kind === 'machine' && bdef && bdef.sl > 0 && (
             <div className="field"><label>{t('sloops')} (max {bdef.sl})</label>
               <NumberField disabled={ro} value={n.sloops || 0} min={0} max={bdef.sl} step={1} onCommit={(v) => p({ sloops: Math.round(v) })} />
             </div>
           )}
-          <div className="field"><label>{t('perRow')}</label>
-            <NumberField disabled={ro} value={n.cols || 1} min={1} max={200} step={1} onCommit={(v) => p({ cols: Math.round(v) })} />
-          </div>
+          {(n.count ?? 1) > 1 && (
+            <div className="field"><label>{t('count')}</label>
+              <NumberField disabled={ro} value={n.count!} min={1} step={1} onCommit={(v) => p({ count: Math.round(v) })} />
+            </div>
+          )}
         </div>
       )}
-      <div className="field"><label>{t('line')}</label>
-        <LineSelect factoryId={n.factoryId} value={n.lineId ?? null} onChange={(lineId) => p({ lineId })} />
-      </div>
+      {n.kind !== 'note' && (
+        <div className="field"><label>{t('line')}</label>
+          <LineSelect factoryId={n.factoryId} value={n.lineId ?? null} onChange={(lineId) => p({ lineId })} />
+        </div>
+      )}
       {!ro && (
         <div className="btnrow">
-          {hasClock && <button onClick={() => canvasRef.current?.rotate()}>{t('rotate')}</button>}
+          {n.kind !== 'note' && <button onClick={() => canvasRef.current?.rotate()}>{t('rotate')}</button>}
           <button onClick={() => canvasRef.current?.duplicate()}>{t('duplicate')}</button>
-          <button className="danger" onClick={() => { doc.deleteNodes(n.factoryId, [n.id]); useUI.getState().select([]); }}>{t('delete')}</button>
+          <button className="danger" onClick={() => canvasRef.current?.deleteSelection()}>{t('delete')}</button>
         </div>
       )}
-      {r && (
+      {r && n.kind !== 'note' && (
         <>
+          {r.issues.length > 0 && <IssueList issues={r.issues} />}
           <div className="kpis">
-            {r.power > 0 && <div><small>{t('powerUse')}</small><b>{fmt(r.power)} MW</b></div>}
-            {r.gen > 0 && <div><small>{t('powerGen')}</small><b>{fmt(r.gen)} MW</b></div>}
-            {(n.kind === 'machine' || n.kind === 'generator') && <div><small>{t('efficiency')}</small><b className={r.eff < 0.999 ? 'bad' : ''}>{fmt(r.eff * 100, 1)}%</b></div>}
+            {r.powerMax > 0 && <div><small>{t('powerUse')}</small><b>{fmt(r.powerMax)} MW</b></div>}
+            {r.genMax > 0 && <div><small>{t('powerGen')}</small><b>{fmt(r.gen)} / {fmt(r.genMax)} MW</b></div>}
+            {(n.kind === 'machine' || n.kind === 'generator' || n.kind === 'extractor') && <div><small>{t('efficiency')}</small><b className={r.eff < 0.995 ? 'bad' : ''}>{fmt(r.eff * 100, 1)} %</b></div>}
           </div>
-          <IOTable title={t('inputsLabel')} nom={r.nomIn} act={r.got} ext={r.ext} kind="in" sink={n.kind === 'sink'} />
-          <IOTable title={t('outputsLabel')} nom={r.nomOut} act={r.out} sent={r.sent} kind="out" />
+          <IOTable title={t('inputsLabel')} nom={r.nomIn} act={r.in} ext={r.ext} kind="in" showAct={n.kind !== 'machine' && n.kind !== 'generator'} />
+          <IOTable title={t('outputsLabel')} nom={r.nomOut} act={r.out} kind="out" showAct={n.kind !== 'machine' && n.kind !== 'generator' && n.kind !== 'extractor'} />
         </>
       )}
-      <h4>{t('connections')}</h4>
-      {!edges.length && <div className="muted">–</div>}
-      {edges.map((e) => {
-        const other = nodes.get(e.from === n.id ? e.to : e.from);
-        return (
-          <div key={e.id} className="rate edge">
-            <i className="dot" style={{ background: itemColor(e.item) }} />
-            <span title={itemName(e.item)}>{e.from === n.id ? '→' : '←'} {other ? nodeLabel(other) : '?'}</span>
-            <b>{fmt(flows.get(e.id) || 0)}</b>
-            {!ro && <button className="x" title={t('delete')} onClick={() => doc.del([e.id])}>×</button>}
-          </div>
-        );
-      })}
+      {nPorts > 0 && (
+        <>
+          <h4>{t('connections')} ({edges.length}/{nPorts})</h4>
+          {edges.map((e) => {
+            const other = nodes.get(e.from === n.id ? e.to : e.from);
+            const s = fr.edges.get(e.id);
+            const it = s ? Object.keys(s.items)[0] : undefined;
+            return (
+              <div key={e.id} className={'rate edge' + (s?.limit ? ' bad' : '')} onClick={() => useUI.getState().select([e.id])}>
+                <i className="dot" style={{ background: it ? itemColor(it) : '#666' }} />
+                <span>{e.from === n.id ? '→' : '←'} {other ? nodeLabel(other) : '?'}</span>
+                <small className="muted">Mk.{s?.tier}</small>
+                <b>{fmt(s?.flow || 0)}</b>
+                {!ro && <button className="x" title={t('delete')} onClick={(ev) => { ev.stopPropagation(); doc.del([e.id]); }}>×</button>}
+              </div>
+            );
+          })}
+        </>
+      )}
     </div>
   );
 }
 
 function nodeLabel(n: NodeEntity) {
-  if (n.kind === 'machine') return n.recipe ? recipeName(n.recipe) : '?';
+  if (n.kind === 'machine') return n.recipe ? recipeName(n.recipe) : buildingName(n.building || '');
   if (n.kind === 'note') return n.label || t('note');
-  return (n.item ? itemName(n.item) : '?') + ` (${t(n.kind)})`;
+  if (n.kind === 'source' || n.kind === 'sink') return (n.item ? itemName(n.item) : '?') + ` (${t(n.kind)})`;
+  return buildingName(nodeBuilding(n) || '') + (n.item ? ` · ${itemName(n.item)}` : '');
 }
 
-function RecipeLine({ id }: { id: string }) {
+function RecipeLine({ id, clock }: { id: string; clock: number }) {
   const r = RECIPES[id];
-  const per = 60 / r.t;
+  const per = (60 / r.t) * clock;
   return (
     <div className="recipe-line">
       {r.in.map(([it, a]) => <span key={it}>{fmt(a * per)} {itemName(it)}</span>)}
@@ -268,23 +376,21 @@ function RecipeLine({ id }: { id: string }) {
   );
 }
 
-function IOTable({ title, nom, act, sent, ext, kind, sink }: { title: string; nom: Rates; act: Rates; sent?: Rates; ext?: Rates; kind: 'in' | 'out'; sink?: boolean }) {
-  const keys = new Set([...Object.keys(nom), ...(sink ? Object.keys(act) : [])]);
+function IOTable({ title, nom, act, ext, kind, showAct }: { title: string; nom: Rates; act: Rates; ext?: Rates; kind: 'in' | 'out'; showAct?: boolean }) {
+  const keys = new Set([...Object.keys(nom), ...(showAct ? Object.keys(act) : [])]);
   if (!keys.size) return null;
   return (
     <div className="ratelist">
       <h4>{title}</h4>
       {[...keys].map((it) => {
         const need = nom[it] || 0, got = act[it] || 0;
-        const short = kind === 'in' && need > 0 && got < need - 1e-6;
-        const over = kind === 'out' && sent && got - (sent[it] || 0) > 1e-6;
+        const short = need > 0 && got < need * 0.995 - 1e-6;
         return (
-          <div key={it} className={'rate' + (short ? ' bad' : '')}>
+          <div key={it} className={'rate' + (short && kind === 'in' ? ' bad' : '')}>
             <i className="dot" style={{ background: itemColor(it) }} />
             <span>{itemName(it)}</span>
-            <b>{fmt(got)}{kind === 'in' && need > 0 ? ` / ${fmt(need)}` : ''}</b>
+            <b>{fmt(got)}{need > 0 ? ` / ${fmt(need)}` : ''}</b>
             {ext?.[it] !== undefined && <small className="muted" title={t('extHint')}>{t('external')}</small>}
-            {over && <small className="warnc" title={t('overflow')}>+{fmt(got - (sent![it] || 0))}</small>}
           </div>
         );
       })}

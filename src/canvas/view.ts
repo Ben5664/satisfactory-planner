@@ -1,30 +1,44 @@
 import { doc } from '../model/doc';
-import type { EdgeEntity, NodeEntity } from '../model/types';
+import type { EdgeEntity, LineEntity, NodeEntity } from '../model/types';
 import { uid } from '../model/types';
-import { BUILDINGS, FOUNDATION, RECIPES, fmt, itemColor, itemName, recipeName, buildingName, BELTS, PIPES, ITEMS, getLang } from '../game/data';
-import { factoryResult, nominal } from '../game/calc';
-import { CARD_PAD, isVirtual, footprint, machineSlots, gridCols, machineOffset, nodeSize, snap, nodeBuilding } from '../game/geometry';
-import { useUI, remote, cameras, type Camera } from '../state/ui';
+import { BUILDINGS, FOUNDATION, RECIPES, fmt, itemColor, itemName, recipeName, buildingName, getLang, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER } from '../game/data';
+import { factoryResult } from '../game/calc';
+import type { SimResult } from '../game/sim';
+import { footprint, nodeBuilding, ports, portPos, route, snap, rotOf, frontDir, isLogistic, polyLength, type Route, type PortPos } from '../game/geometry';
+import { useUI, remote, cameras, type Camera, type PlaceSpec } from '../state/ui';
 import { sendEphemeral, peerColor, peerName } from '../sync/session';
 import { SESSION_ID } from '../sync/backend';
-import { t } from '../i18n';
+import { t, issueText } from '../i18n';
 
-const KIND_COLORS: Record<string, string> = {
-  machine: '#3a4150', extractor: '#3d4a3a', generator: '#4a4232', source: '#2f4656', sink: '#4a3346', note: '#3c3c3c',
-};
 const BUILDING_TINT: Record<string, string> = {
   Desc_SmelterMk1_C: '#5a4637', Desc_FoundryMk1_C: '#5f3f33', Desc_ConstructorMk1_C: '#3e4b5e', Desc_AssemblerMk1_C: '#45506b',
   Desc_ManufacturerMk1_C: '#56456b', Desc_OilRefinery_C: '#3f5a55', Desc_Packager_C: '#4a5a40', Desc_Blender_C: '#3f5a6b',
   Desc_HadronCollider_C: '#5e3e5a', Desc_Converter_C: '#5b5338', Desc_QuantumEncoder_C: '#62385a',
 };
+const KIND_TINT: Record<string, string> = {
+  extractor: '#4d4330', pressurizer: '#4d4330', generator: '#2f4a3a', splitter: '#454b55', merger: '#454b55', psplit: '#3b4c5c', pmerge: '#3b4c5c',
+  storage: '#3d4652', tank: '#3b4c5c', awesome: '#4b3a5a', source: '#2f4656', sink: '#4a3346', machine: '#3a4150',
+};
+const IN_COL = '#5fb0ff', OUT_COL = '#fa9549', SEL_COL = '#ffb46b', BAD_COL = '#ff6b6b', WARN_COL = '#f2c14e';
+const ZERO2: [number, number] = [0, 0];
+const CELL = 64;
+type RouteEntry = { a: NodeEntity; b: NodeEntity; mid: number; fp: number; tp: number; r: Route; bb: [number, number, number, number] };
+type NodeRec = { n: NodeEntity; b: Box };
+type EdgeRec = { e: EdgeEntity; c: RouteEntry };
+const cellKey = (cx: number, cy: number) => (cx + 32768) * 65536 + (cy + 32768);
 
 type Drag =
-  | { k: 'pan'; sx: number; sy: number; cx: number; cy: number }
+  | { k: 'pan'; sx: number; sy: number; cx: number; cy: number; click: boolean; ctx: boolean; node: string | null }
   | { k: 'move'; wx: number; wy: number; ids: string[]; dx: number; dy: number; moved: boolean }
   | { k: 'box'; wx: number; wy: number; ex: number; ey: number; add: boolean }
-  | { k: 'connect'; from: string; ex: number; ey: number };
+  | { k: 'connect'; node: string; port: number; ex: number; ey: number; target: { node: string; port: number } | null }
+  | { k: 'mid'; edge: string; axis: 'x' | 'y'; start: number; base: number; val: number };
 
 interface Box { x: number; y: number; w: number; h: number }
+interface Hover { node?: string; port?: { node: string; port: number }; edge?: string; handle?: string }
+
+/** Zwischenablage für Kopieren/Einfügen (innerhalb dieses Browsers). */
+let clipboard: { nodes: NodeEntity[]; edges: EdgeEntity[] } | null = null;
 
 export class FactoryCanvas {
   private ctx: CanvasRenderingContext2D;
@@ -35,11 +49,22 @@ export class FactoryCanvas {
   private dirty = true;
   private raf = 0;
   private drag: Drag | null = null;
-  private hover: string | null = null;
-  private hoverPort: string | null = null;
+  private hover: Hover = {};
+  private mouse = { x: 0, y: 0, sx: -1, sy: -1, inside: false };
   private spaceDown = false;
   private unsub: (() => void)[] = [];
   private ro: ResizeObserver;
+  /** Sichtbare Gebäude/Bänder des letzten Bilds (für Treffertests). */
+  private boxes = new Map<string, Box>();
+  private routes = new Map<string, Route>();
+  /** Zwischenspeicher je Objekt (Einträge sind unveränderlich, Änderungen erzeugen neue Objekte) */
+  private boxCache = new WeakMap<NodeEntity, Box>();
+  private routeCache = new WeakMap<EdgeEntity, RouteEntry>();
+  private portIdx: { fid: string; rev: number; m: Map<string, string> } | null = null;
+  private offMap = new Map<string, [number, number]>();
+  private sIdx: { fid: string; rev: number; nCells: Map<number, NodeRec[]>; eCells: Map<number, EdgeRec[]>; nodeRecs: NodeRec[]; edgeRecs: EdgeRec[]; byNode: Map<string, EdgeRec[]> } | null = null;
+  private linesIdx: { rev: number; fid: string; m: Map<string, LineEntity> } | null = null;
+  private animating = false;
   factoryId: string | null = null;
   onContext?: (x: number, y: number, wx: number, wy: number, nodeId: string | null) => void;
 
@@ -106,56 +131,169 @@ export class FactoryCanvas {
   toWorld(sx: number, sy: number) { return { x: sx / this.cam.z + this.cam.x, y: sy / this.cam.z + this.cam.y }; }
   toScreen(wx: number, wy: number) { return { x: (wx - this.cam.x) * this.cam.z, y: (wy - this.cam.y) * this.cam.z }; }
   center() { return this.toWorld(this.w / 2, this.h / 2); }
+  get zoom() { return this.cam.z; }
 
   fit(ids?: Set<string>) {
     if (!this.factoryId) return;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const n of doc.nodes(this.factoryId).values()) {
       if (ids && ids.size && !ids.has(n.id)) continue;
-      const [w, h] = nodeSize(n);
+      const [w, h] = footprint(n);
       x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x + w); y1 = Math.max(y1, n.y + h);
     }
     if (!isFinite(x0)) { this.cam = { x: -this.w / 8, y: -this.h / 8, z: 4 }; this.invalidate(); return; }
-    const pad = 24;
-    const z = Math.min(40, Math.max(0.02, Math.min((this.w - 2 * pad) / (x1 - x0 + 1), (this.h - 2 * pad) / (y1 - y0 + 1))));
+    // seitlich mehr Rand: Ein-/Ausgänge tragen ihre Beschriftung neben dem Symbol
+    const padX = Math.min(70, this.w * 0.08), padY = 36;
+    const z = Math.min(30, Math.max(0.02, Math.min((this.w - 2 * padX) / (x1 - x0 + 4), (this.h - 2 * padY) / (y1 - y0 + 4))));
     this.cam = { z, x: (x0 + x1) / 2 - this.w / 2 / z, y: (y0 + y1) / 2 - this.h / 2 / z };
     this.invalidate();
   }
 
   private offsetFor(id: string): [number, number] {
+    if (!this.offMap.size) return ZERO2;
+    return this.offMap.get(id) || ZERO2;
+  }
+
+  /** Verschiebungen (eigenes Ziehen, Ziehen anderer Nutzer) einmal je Bild sammeln. */
+  private buildOffsets() {
+    this.offMap.clear();
     const d = this.drag;
-    if (d && d.k === 'move' && d.moved && d.ids.includes(id)) return [d.dx, d.dy];
-    for (const r of remote.drags.values()) if (r.factoryId === this.factoryId && r.ids.includes(id)) return [r.dx, r.dy];
-    return [0, 0];
+    if (d && d.k === 'move' && d.moved) for (const id of d.ids) this.offMap.set(id, [d.dx, d.dy]);
+    for (const r of remote.drags.values()) if (r.factoryId === this.factoryId) for (const id of r.ids) if (!this.offMap.has(id)) this.offMap.set(id, [r.dx, r.dy]);
+  }
+
+  private boxOf(n: NodeEntity): Box {
+    let b = this.boxCache.get(n);
+    if (!b) { const [w, h] = footprint(n); b = { x: n.x, y: n.y, w, h }; this.boxCache.set(n, b); }
+    return b;
+  }
+
+  /** Verlauf eines Bands (zwischengespeichert, solange sich Kante und Endpunkte nicht ändern). */
+  private routeFor(e: EdgeEntity, a: NodeEntity, b: NodeEntity, mid: number) {
+    const [fp, tp] = this.edgePorts(e);
+    let c = this.routeCache.get(e);
+    if (!c || c.a !== a || c.b !== b || c.mid !== mid || c.fp !== fp || c.tp !== tp) {
+      const r0 = route(portPos(a, fp), portPos(b, tp), mid);
+      const q = r0.pts;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (let i = 0; i < q.length; i += 2) { x0 = Math.min(x0, q[i]); x1 = Math.max(x1, q[i]); y0 = Math.min(y0, q[i + 1]); y1 = Math.max(y1, q[i + 1]); }
+      c = { a, b, mid, fp, tp, r: r0, bb: [x0, y0, x1, y1] };
+      this.routeCache.set(e, c);
+    }
+    return c;
+  }
+
+  /** Rasterindex (64-m-Zellen) über Gebäude und Bänder – damit beim Zoomen nur der sichtbare Teil angefasst wird. */
+  private spatial() {
+    const fid = this.factoryId!;
+    const rev = doc.factoryRev.get(fid) || 0;
+    if (this.sIdx && this.sIdx.fid === fid && this.sIdx.rev === rev) return this.sIdx;
+    const nodes = doc.nodes(fid);
+    const nCells = new Map<number, NodeRec[]>(), eCells = new Map<number, EdgeRec[]>();
+    const byNode = new Map<string, EdgeRec[]>();
+    const nodeRecs: NodeRec[] = [], edgeRecs: EdgeRec[] = [];
+    const add = <T,>(m: Map<number, T[]>, v: T, x0: number, y0: number, x1: number, y1: number) => {
+      const cx0 = Math.floor(x0 / CELL), cy0 = Math.floor(y0 / CELL), cx1 = Math.floor(x1 / CELL), cy1 = Math.floor(y1 / CELL);
+      for (let cx = cx0; cx <= cx1; cx++) for (let cy = cy0; cy <= cy1; cy++) { const k = cellKey(cx, cy); const l = m.get(k); if (l) l.push(v); else m.set(k, [v]); }
+    };
+    for (const n of nodes.values()) { const b = this.boxOf(n); const r = { n, b }; nodeRecs.push(r); add(nCells, r, b.x, b.y, b.x + b.w, b.y + b.h); }
+    for (const e of doc.edges(fid).values()) {
+      const a = nodes.get(e.from), b = nodes.get(e.to);
+      if (!a || !b) continue;
+      const c = this.routeFor(e, a, b, e.mid || 0);
+      const r = { e, c };
+      edgeRecs.push(r);
+      add(eCells, r, c.bb[0], c.bb[1], c.bb[2], c.bb[3]);
+      for (const id of [e.from, e.to]) { const l = byNode.get(id); if (l) l.push(r); else byNode.set(id, [r]); }
+    }
+    this.sIdx = { fid, rev, nCells, eCells, nodeRecs, edgeRecs, byNode };
+    return this.sIdx;
+  }
+
+  /** Belegte Anschlüsse der Fabrik (Schlüssel "Knoten|o3" / "Knoten|i0" → Kante). */
+  private portMap(): Map<string, string> {
+    const fid = this.factoryId!;
+    const rev = doc.factoryRev.get(fid) || 0;
+    if (this.portIdx && this.portIdx.fid === fid && this.portIdx.rev === rev) return this.portIdx.m;
+    const m = new Map<string, string>();
+    for (const e of doc.edges(fid).values()) { const [fp, tp] = this.edgePorts(e); m.set(e.from + '|o' + fp, e.id); m.set(e.to + '|i' + tp, e.id); }
+    this.portIdx = { fid, rev, m };
+    return m;
+  }
+
+  /** Knoten mit aktueller Zieh-Verschiebung. */
+  private shifted(n: NodeEntity): NodeEntity {
+    const [dx, dy] = this.offsetFor(n.id);
+    return dx || dy ? { ...n, x: n.x + dx, y: n.y + dy } : n;
   }
 
   nodeBox(n: NodeEntity): Box {
-    const [w, h] = nodeSize(n);
-    const [ox, oy] = this.offsetFor(n.id);
-    return { x: n.x + ox, y: n.y + oy, w, h };
+    const [dx, dy] = this.offsetFor(n.id);
+    const b = this.boxOf(n);
+    return dx || dy ? { x: b.x + dx, y: b.y + dy, w: b.w, h: b.h } : b;
   }
 
-  private hit(wx: number, wy: number): NodeEntity | null {
+  // ---------- Treffer ----------
+  private hitNode(wx: number, wy: number): NodeEntity | null {
     if (!this.factoryId) return null;
-    let found: NodeEntity | null = null;
+    let best: NodeEntity | null = null, area = Infinity;
     for (const n of doc.nodes(this.factoryId).values()) {
       const b = this.nodeBox(n);
-      const head = this.cam.z >= HEADER_ZOOM && !isVirtual(n) ? HEADER_PX / this.cam.z : 0;
-      if (wx >= b.x && wx <= b.x + b.w && wy >= b.y - head && wy <= b.y + b.h) found = n;
+      if (wx >= b.x && wx <= b.x + b.w && wy >= b.y && wy <= b.y + b.h && b.w * b.h < area) { best = n; area = b.w * b.h; }
     }
-    return found;
+    return best;
   }
 
-  private portHit(wx: number, wy: number): string | null {
-    if (!this.factoryId || doc.readOnly) return null;
-    const r = Math.max(1.5, 8 / this.cam.z);
-    for (const n of doc.nodes(this.factoryId).values()) {
-      if (n.kind === 'sink' || n.kind === 'note') continue;
-      const b = this.nodeBox(n);
-      const px = b.x + b.w, py = b.y + b.h / 2;
-      if ((wx - px) ** 2 + (wy - py) ** 2 <= r * r) return n.id;
+  private hitPort(wx: number, wy: number): { node: string; port: number } | null {
+    if (!this.factoryId || this.cam.z < 0.9) return null;
+    const r = Math.max(1.3, 7 / this.cam.z);
+    let best: { node: string; port: number } | null = null, bd = r;
+    for (const n0 of doc.nodes(this.factoryId).values()) {
+      const b = this.nodeBox(n0);
+      if (wx < b.x - r || wx > b.x + b.w + r || wy < b.y - r || wy > b.y + b.h + r) continue;
+      const n = this.shifted(n0);
+      const ps = ports(n);
+      for (let i = 0; i < ps.length; i++) {
+        const p = portPos(n, i);
+        const d = Math.hypot(p.x - wx, p.y - wy);
+        if (d < bd) { bd = d; best = { node: n.id, port: i }; }
+      }
+    }
+    return best;
+  }
+
+  private hitEdge(wx: number, wy: number): string | null {
+    const tol = Math.max(0.9, 5 / this.cam.z);
+    let best: string | null = null, bd = tol;
+    for (const [id, r] of this.routes) {
+      const p = r.pts;
+      for (let i = 2; i < p.length; i += 2) {
+        const d = segDist(wx, wy, p[i - 2], p[i - 1], p[i], p[i + 1]);
+        if (d < bd) { bd = d; best = id; }
+      }
+    }
+    return best;
+  }
+
+  private hitHandle(wx: number, wy: number): string | null {
+    const sel = useUI.getState().selection;
+    const tol = Math.max(1.2, 8 / this.cam.z);
+    for (const id of sel) {
+      const r = this.routes.get(id);
+      if (r?.axis && Math.hypot(r.hx - wx, r.hy - wy) < tol) return id;
     }
     return null;
+  }
+
+  private portUsed(nodeId: string, port: number, out: boolean): string | null {
+    return this.portMap().get(nodeId + (out ? '|o' : '|i') + port) ?? null;
+  }
+
+  /** Anschlüsse einer Kante (alte Daten ohne Index: erster passender). */
+  private edgePorts(e: EdgeEntity): [number, number] {
+    if (e.fp !== undefined && e.tp !== undefined) return [e.fp, e.tp];
+    const r = factoryResult(doc, this.factoryId!).edges.get(e.id);
+    return [e.fp ?? r?.fp ?? 0, e.tp ?? r?.tp ?? 0];
   }
 
   // ---------- Eingabe ----------
@@ -164,26 +302,59 @@ export class FactoryCanvas {
     return { sx: e.clientX - r.left, sy: e.clientY - r.top };
   }
 
+  private snapStep() { return useUI.getState().snap8 ? FOUNDATION / 2 : 1; }
+
+  /** Gebäude, wie es an der Mausposition platziert würde. */
+  ghost(spec: PlaceSpec, wx: number, wy: number): NodeEntity {
+    const n: NodeEntity = {
+      id: '__ghost', type: 'node', factoryId: this.factoryId || '', v: 0, kind: spec.kind, building: spec.building, recipe: spec.recipe,
+      item: spec.item, rate: spec.rate, label: spec.label, clock: 1, sloops: 0, x: 0, y: 0, rot: spec.rot, purity: spec.kind === 'extractor' ? 'normal' : undefined,
+    };
+    const [w, h] = footprint(n);
+    const step = this.snapStep();
+    // Mittelpunkt einrasten (bei Fundament-Raster auf halbe Fundamente, wie im Spiel)
+    n.x = snap(wx, step) - w / 2; n.y = snap(wy, step) - h / 2;
+    if (step === 1) { n.x = Math.round(n.x); n.y = Math.round(n.y); }
+    return n;
+  }
+
   private onDown = (e: PointerEvent) => {
     if (!this.factoryId) return;
     this.canvas.focus();
     const { sx, sy } = this.local(e);
     const w = this.toWorld(sx, sy);
-    if (e.button === 1 || e.button === 2 || this.spaceDown) {
-      if (e.button === 2) {
-        const n = this.hit(w.x, w.y);
-        this.drag = { k: 'pan', sx, sy, cx: this.cam.x, cy: this.cam.y };
-        (this.drag as { ctx?: boolean }).ctx = true;
-        (this.drag as { node?: string | null }).node = n?.id ?? null;
-        return;
-      }
-      this.drag = { k: 'pan', sx, sy, cx: this.cam.x, cy: this.cam.y };
+    const ui = useUI.getState();
+    if (e.button === 2) {
+      if (ui.place) { ui.set({ place: null }); return; }
+      const n = this.hitNode(w.x, w.y);
+      this.drag = { k: 'pan', sx, sy, cx: this.cam.x, cy: this.cam.y, click: false, ctx: true, node: n?.id ?? null };
       return;
     }
-    const port = this.portHit(w.x, w.y);
-    if (port) { this.drag = { k: 'connect', from: port, ex: w.x, ey: w.y }; return; }
-    const n = this.hit(w.x, w.y);
-    const ui = useUI.getState();
+    if (e.button === 1 || this.spaceDown) { this.drag = { k: 'pan', sx, sy, cx: this.cam.x, cy: this.cam.y, click: false, ctx: false, node: null }; return; }
+    if (ui.place && !doc.readOnly) {
+      const g = this.ghost(ui.place, w.x, w.y);
+      const n: NodeEntity = { ...g, id: uid(), lineId: ui.focusLine };
+      doc.put(n);
+      ui.select([n.id]);
+      return;
+    }
+    const handle = this.hitHandle(w.x, w.y);
+    if (handle && !doc.readOnly) {
+      const r = this.routes.get(handle)!;
+      const ed = doc.get<EdgeEntity>(handle);
+      this.drag = { k: 'mid', edge: handle, axis: r.axis!, start: r.axis === 'x' ? w.x : w.y, base: ed?.mid || 0, val: ed?.mid || 0 };
+      return;
+    }
+    const port = doc.readOnly ? null : this.hitPort(w.x, w.y);
+    if (port) {
+      const n = doc.nodes(this.factoryId).get(port.node)!;
+      const p = ports(n)[port.port];
+      const used = this.portUsed(port.node, port.port, p.out);
+      if (used && !e.altKey) { ui.select([used], e.shiftKey); return; }
+      this.drag = { k: 'connect', node: port.node, port: port.port, ex: w.x, ey: w.y, target: null };
+      return;
+    }
+    const n = this.hitNode(w.x, w.y);
     if (n) {
       if (e.shiftKey || e.ctrlKey || e.metaKey) { ui.select([n.id], true); return; }
       if (!ui.selection.has(n.id)) ui.select([n.id]);
@@ -191,9 +362,10 @@ export class FactoryCanvas {
       if (!doc.readOnly) this.drag = { k: 'move', wx: w.x, wy: w.y, ids, dx: 0, dy: 0, moved: false };
       return;
     }
+    const edge = this.hitEdge(w.x, w.y);
+    if (edge) { ui.select([edge], e.shiftKey || e.ctrlKey || e.metaKey); return; }
     if (e.shiftKey) { this.drag = { k: 'box', wx: w.x, wy: w.y, ex: w.x, ey: w.y, add: true }; return; }
-    this.drag = { k: 'pan', sx, sy, cx: this.cam.x, cy: this.cam.y };
-    (this.drag as { click?: boolean }).click = true;
+    this.drag = { k: 'pan', sx, sy, cx: this.cam.x, cy: this.cam.y, click: true, ctx: false, node: null };
   };
 
   private onMove = (e: PointerEvent) => {
@@ -201,35 +373,75 @@ export class FactoryCanvas {
     const { sx, sy } = this.local(e);
     const w = this.toWorld(sx, sy);
     const inside = sx >= 0 && sy >= 0 && sx <= this.w && sy <= this.h;
+    this.mouse = { x: w.x, y: w.y, sx, sy, inside };
     if (inside) sendEphemeral({ t: 'cursor', sid: SESSION_ID, factoryId: this.factoryId, x: w.x, y: w.y });
     const d = this.drag;
+    const ui = useUI.getState();
     if (!d) {
       if (!inside) return;
-      const port = this.portHit(w.x, w.y);
-      const h = port ? null : this.hit(w.x, w.y)?.id ?? null;
-      if (h !== this.hover || port !== this.hoverPort) {
-        this.hover = h; this.hoverPort = port;
-        this.canvas.style.cursor = port ? 'crosshair' : h ? (doc.readOnly ? 'pointer' : 'move') : 'default';
-        this.invalidate();
-      }
+      if (ui.place) { this.invalidate(); return; }
+      const handle = this.hitHandle(w.x, w.y);
+      const port = handle ? null : this.hitPort(w.x, w.y);
+      const node = handle || port ? null : this.hitNode(w.x, w.y)?.id;
+      const edge = handle || port || node ? null : this.hitEdge(w.x, w.y);
+      const h: Hover = { handle: handle || undefined, port: port || undefined, node: node || undefined, edge: edge || undefined };
+      const changed = h.handle !== this.hover.handle || h.node !== this.hover.node || h.edge !== this.hover.edge ||
+        h.port?.node !== this.hover.port?.node || h.port?.port !== this.hover.port?.port;
+      this.hover = h;
+      this.canvas.style.cursor = handle ? (this.routes.get(handle)?.axis === 'x' ? 'ew-resize' : 'ns-resize') : port ? 'crosshair' : node ? (doc.readOnly ? 'pointer' : 'move') : edge ? 'pointer' : 'default';
+      if (changed || h.node || h.edge) this.invalidate();
       return;
     }
     if (d.k === 'pan') {
       this.cam.x = d.cx - (sx - d.sx) / this.cam.z;
       this.cam.y = d.cy - (sy - d.sy) / this.cam.z;
-      if (Math.abs(sx - d.sx) + Math.abs(sy - d.sy) > 4) { (d as { click?: boolean }).click = false; (d as { ctx?: boolean }).ctx = false; }
+      if (Math.abs(sx - d.sx) + Math.abs(sy - d.sy) > 4) { d.click = false; d.ctx = false; }
       this.invalidate();
     } else if (d.k === 'move') {
-      const step = useUI.getState().snap8 ? FOUNDATION : 1;
+      const step = ui.snap8 ? FOUNDATION / 2 : 1;
       d.dx = snap(w.x - d.wx, step); d.dy = snap(w.y - d.wy, step);
       if (!d.moved && Math.hypot(w.x - d.wx, w.y - d.wy) * this.cam.z > 3) d.moved = true;
       if (d.moved) sendEphemeral({ t: 'drag', sid: SESSION_ID, factoryId: this.factoryId, ids: d.ids, dx: d.dx, dy: d.dy });
       this.invalidate();
-    } else if (d.k === 'box' || d.k === 'connect') {
+    } else if (d.k === 'box') {
+      d.ex = w.x; d.ey = w.y; this.invalidate();
+    } else if (d.k === 'connect') {
       d.ex = w.x; d.ey = w.y;
+      d.target = this.connectTarget(d.node, d.port, w.x, w.y);
+      this.invalidate();
+    } else if (d.k === 'mid') {
+      const cur = d.axis === 'x' ? w.x : w.y;
+      d.val = Math.round(d.base + cur - d.start);
       this.invalidate();
     }
   };
+
+  /** Passender freier Anschluss unter dem Mauszeiger (Port oder Gebäude). */
+  private connectTarget(nodeId: string, port: number, wx: number, wy: number): { node: string; port: number } | null {
+    const nodes = doc.nodes(this.factoryId!);
+    const a = nodes.get(nodeId)!;
+    const pa = ports(a)[port];
+    const ok = (nid: string, i: number) => {
+      if (nid === nodeId) return false;
+      const p = ports(nodes.get(nid)!)[i];
+      return !!p && p.out !== pa.out && p.fluid === pa.fluid && !this.portUsed(nid, i, p.out);
+    };
+    const hp = this.hitPort(wx, wy);
+    if (hp && ok(hp.node, hp.port)) return hp;
+    const n = this.hitNode(wx, wy);
+    if (n && n.id !== nodeId) {
+      const sn = this.shifted(n);
+      let best = -1, bd = Infinity;
+      ports(n).forEach((_, i) => {
+        if (!ok(n.id, i)) return;
+        const p = portPos(sn, i);
+        const dd = Math.hypot(p.x - wx, p.y - wy);
+        if (dd < bd) { bd = dd; best = i; }
+      });
+      if (best >= 0) return { node: n.id, port: best };
+    }
+    return null;
+  }
 
   private onUp = (e: PointerEvent) => {
     const d = this.drag;
@@ -237,12 +449,12 @@ export class FactoryCanvas {
     if (!d || !this.factoryId) return;
     const { sx, sy } = this.local(e);
     const w = this.toWorld(sx, sy);
+    const ui = useUI.getState();
     if (d.k === 'pan') {
-      const dd = d as { click?: boolean; ctx?: boolean; node?: string | null };
-      if (dd.click) useUI.getState().select([]);
-      if (dd.ctx) {
-        if (dd.node && !useUI.getState().selection.has(dd.node)) useUI.getState().select([dd.node]);
-        this.onContext?.(e.clientX, e.clientY, w.x, w.y, dd.node ?? null);
+      if (d.click) ui.select([]);
+      if (d.ctx) {
+        if (d.node && !ui.selection.has(d.node)) ui.select([d.node]);
+        this.onContext?.(e.clientX, e.clientY, w.x, w.y, d.node);
       }
     } else if (d.k === 'move') {
       if (d.moved && (d.dx || d.dy)) {
@@ -258,42 +470,43 @@ export class FactoryCanvas {
         const b = this.nodeBox(n);
         if (b.x < x1 && b.x + b.w > x0 && b.y < y1 && b.y + b.h > y0) ids.push(n.id);
       }
-      useUI.getState().select(ids, d.add);
+      // Bänder, deren beide Enden ausgewählt sind, gehören dazu
+      const set = new Set(ids);
+      for (const e2 of doc.edges(this.factoryId).values()) if (set.has(e2.from) && set.has(e2.to)) ids.push(e2.id);
+      ui.select(ids, d.add);
     } else if (d.k === 'connect') {
-      const target = this.hit(w.x, w.y);
-      if (target && target.id !== d.from) this.connect(d.from, target.id);
+      const target = d.target ?? this.connectTarget(d.node, d.port, w.x, w.y);
+      if (target) this.connectPorts({ node: d.node, port: d.port }, target);
+    } else if (d.k === 'mid') {
+      if (d.val !== d.base) doc.patch<EdgeEntity>(d.edge, { mid: d.val });
     }
     this.invalidate();
   };
 
-  /** Verbindung zwischen zwei Knoten anlegen (passendes Item wird automatisch gewählt) */
-  connect(fromId: string, toId: string) {
-    const nodes = doc.nodes(this.factoryId!);
-    const a = nodes.get(fromId), b = nodes.get(toId);
-    if (!a || !b) return;
-    const outs = Object.keys(nominal(a).nomOut);
-    if (a.kind === 'source' && a.item) outs.push(a.item);
-    let ins = Object.keys(nominal(b).nomIn);
-    if (b.kind === 'sink') ins = b.item ? [b.item] : outs;
-    const existing = new Set([...doc.edges(this.factoryId!).values()].filter((e) => e.from === fromId && e.to === toId).map((e) => e.item));
-    const match = outs.filter((i) => ins.includes(i));
-    const item = match.find((i) => !existing.has(i));
-    if (!item) {
-      useUI.getState().setStatus(useUI.getState().status, match.length ? t('alreadyConnected') : t('noMatchingItem'));
-      return;
-    }
-    doc.batch(() => {
-      if (b.kind === 'sink' && !b.item) doc.patch(b.id, { item });
-      const e: EdgeEntity = { id: uid(), type: 'edge', factoryId: this.factoryId!, from: fromId, to: toId, item, v: 0 };
-      doc.put(e);
-    });
+  /** Band/Rohr zwischen zwei Anschlüssen anlegen (Richtung wird automatisch bestimmt). */
+  connectPorts(a: { node: string; port: number }, b: { node: string; port: number }) {
+    if (!this.factoryId || doc.readOnly) return;
+    const nodes = doc.nodes(this.factoryId);
+    const na = nodes.get(a.node), nb = nodes.get(b.node);
+    if (!na || !nb) return;
+    let pa = ports(na)[a.port], pb = ports(nb)[b.port];
+    if (!pa || !pb || pa.out === pb.out || pa.fluid !== pb.fluid) return;
+    if (!pa.out) { [a, b] = [b, a]; [pa, pb] = [pb, pa]; }
+    const ui = useUI.getState();
+    const tier = this.clampTier(pa.fluid ? ui.pipeTier : ui.beltTier, pa.fluid);
+    const e: EdgeEntity = { id: uid(), type: 'edge', factoryId: this.factoryId, from: a.node, fp: a.port, to: b.node, tp: b.port, tier, v: 0 };
+    doc.put(e);
+  }
+
+  private clampTier(tier: number, fluid: boolean) {
+    const max = fluid ? maxPipe(doc.settings().tier ?? MAX_TIER) : maxBelt(doc.settings().tier ?? MAX_TIER);
+    return Math.max(1, Math.min(tier, max));
   }
 
   private onWheel = (e: WheelEvent) => {
     e.preventDefault();
     const { sx, sy } = this.local(e);
     if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY) * 0.5 && e.deltaMode === 0 && Math.abs(e.deltaX) > 0) {
-      // Touchpad: zweifingrig verschieben
       this.cam.x += e.deltaX / this.cam.z; this.cam.y += e.deltaY / this.cam.z;
       this.invalidate();
       return;
@@ -308,9 +521,9 @@ export class FactoryCanvas {
   private onDbl = (e: MouseEvent) => {
     const { sx, sy } = this.local(e);
     const w = this.toWorld(sx, sy);
-    const n = this.hit(w.x, w.y);
+    const n = this.hitNode(w.x, w.y);
     if (n) this.fit(new Set([n.id]));
-    else this.onContext?.(e.clientX, e.clientY, w.x, w.y, null);
+    else if (!this.hitEdge(w.x, w.y)) this.onContext?.(e.clientX, e.clientY, w.x, w.y, null);
   };
 
   private onKey = (e: KeyboardEvent) => {
@@ -319,42 +532,98 @@ export class FactoryCanvas {
     if (!this.factoryId) return;
     const ui = useUI.getState();
     const mod = e.ctrlKey || e.metaKey;
+    const k = e.key.toLowerCase();
     if (e.code === 'Space') { this.spaceDown = true; this.canvas.style.cursor = 'grab'; return; }
-    if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) doc.redo(); else doc.undo(); return; }
-    if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); doc.redo(); return; }
-    if (mod && e.key.toLowerCase() === 'a') { e.preventDefault(); ui.select(doc.nodes(this.factoryId).keys()); return; }
-    if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); this.duplicate(); return; }
-    if (e.key === 'Delete' || e.key === 'Backspace') { if (ui.selection.size && !doc.readOnly) { doc.deleteNodes(this.factoryId, ui.selection); ui.select([]); } return; }
-    if (e.key === 'f' || e.key === 'F') { this.fit(ui.selection.size ? ui.selection : undefined); return; }
-    if (e.key === 'r' || e.key === 'R') { this.rotate(); return; }
-    if (e.key === 'Escape') { ui.select([]); return; }
+    if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) doc.redo(); else doc.undo(); return; }
+    if (mod && k === 'y') { e.preventDefault(); doc.redo(); return; }
+    if (mod && k === 'a') { e.preventDefault(); ui.select([...doc.nodes(this.factoryId).keys(), ...doc.edges(this.factoryId).keys()]); return; }
+    if (mod && k === 'd') { e.preventDefault(); this.duplicate(); return; }
+    if (mod && k === 'c') { this.copy(); return; }
+    if (mod && k === 'v') { e.preventDefault(); this.paste(this.mouse.inside ? this.mouse : this.center()); return; }
+    if (e.key === 'Delete' || e.key === 'Backspace') { this.deleteSelection(); return; }
+    if (k === 'f' && !mod) { this.fit(ui.selection.size ? ui.selection : undefined); return; }
+    if (k === 'r' && !mod) { if (ui.place) ui.set({ place: { ...ui.place, rot: (ui.place.rot + (e.shiftKey ? 3 : 1)) % 4 } }); else this.rotate(e.shiftKey ? 3 : 1); return; }
+    if (e.key === 'Escape') { if (ui.place) ui.set({ place: null }); else ui.select([]); return; }
+    if (/^[1-6]$/.test(e.key) && !mod) { this.setTier(Number(e.key)); return; }
   };
   private onKeyUp = (e: KeyboardEvent) => { if (e.code === 'Space') { this.spaceDown = false; this.canvas.style.cursor = 'default'; } };
 
-  rotate() {
+  /** Stufe der gewählten Bänder/Rohre setzen, sonst Standard für neue Bänder. */
+  setTier(tier: number) {
+    if (!this.factoryId) return;
+    const ui = useUI.getState();
+    const fr = factoryResult(doc, this.factoryId);
+    const edges = [...ui.selection].map((id) => doc.get<EdgeEntity>(id)).filter((e): e is EdgeEntity => e?.type === 'edge');
+    if (edges.length && !doc.readOnly) {
+      doc.commit(edges.map((e) => {
+        const fluid = !!fr.edges.get(e.id)?.fluid;
+        return { t: 'put' as const, e: { ...e, tier: this.clampTier(fluid ? Math.min(tier, 2) : tier, fluid) } };
+      }));
+      return;
+    }
+    const bt = this.clampTier(tier, false);
+    const pt = this.clampTier(Math.min(tier, 2), true);
+    localStorage.setItem('sp.beltTier', String(bt)); localStorage.setItem('sp.pipeTier', String(pt));
+    ui.set({ beltTier: bt, pipeTier: pt });
+  }
+
+  deleteSelection() {
+    const ui = useUI.getState();
+    if (!ui.selection.size || doc.readOnly || !this.factoryId) return;
+    const nodes = doc.nodes(this.factoryId);
+    const nodeIds = [...ui.selection].filter((id) => nodes.has(id));
+    const edgeIds = [...ui.selection].filter((id) => doc.get(id)?.type === 'edge');
+    doc.batch(() => { doc.deleteNodes(this.factoryId!, nodeIds); if (edgeIds.length) doc.del(edgeIds); });
+    ui.select([]);
+  }
+
+  rotate(steps = 1) {
     if (doc.readOnly || !this.factoryId) return;
     const nodes = doc.nodes(this.factoryId);
-    doc.commit([...useUI.getState().selection].map((id) => nodes.get(id)).filter(Boolean).map((n) => ({ t: 'put' as const, e: { ...n!, rot: n!.rot === 90 ? 0 : 90 } })));
+    const sel = [...useUI.getState().selection].map((id) => nodes.get(id)).filter((n): n is NodeEntity => !!n && n.kind !== 'note');
+    doc.commit(sel.map((n) => {
+      const [w, h] = footprint(n);
+      const cx = n.x + w / 2, cy = n.y + h / 2;
+      const m: NodeEntity = { ...n, rot: (rotOf(n) + steps) % 4 };
+      const [w2, h2] = footprint(m);
+      m.x = Math.round(cx - w2 / 2); m.y = Math.round(cy - h2 / 2);
+      return { t: 'put' as const, e: m };
+    }));
+  }
+
+  private selectionPack(): { nodes: NodeEntity[]; edges: EdgeEntity[] } | null {
+    if (!this.factoryId) return null;
+    const sel = useUI.getState().selection;
+    const nodes = [...doc.nodes(this.factoryId).values()].filter((n) => sel.has(n.id));
+    if (!nodes.length) return null;
+    const ids = new Set(nodes.map((n) => n.id));
+    const edges = [...doc.edges(this.factoryId).values()].filter((e) => ids.has(e.from) && ids.has(e.to));
+    return { nodes, edges };
+  }
+
+  copy() { const p = this.selectionPack(); if (p) clipboard = JSON.parse(JSON.stringify(p)); }
+
+  paste(at: { x: number; y: number }) {
+    if (!clipboard || doc.readOnly || !this.factoryId) return;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const n of clipboard.nodes) { const [w, h] = footprint(n); x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x + w); y1 = Math.max(y1, n.y + h); }
+    const dx = Math.round(at.x - (x0 + x1) / 2), dy = Math.round(at.y - (y0 + y1) / 2);
+    this.insertCopy(clipboard, dx, dy);
   }
 
   duplicate() {
-    if (doc.readOnly || !this.factoryId) return;
-    const sel = useUI.getState().selection;
-    const nodes = doc.nodes(this.factoryId);
+    const p = this.selectionPack();
+    if (!p || doc.readOnly) return;
+    let y0 = Infinity, y1 = -Infinity;
+    for (const n of p.nodes) { const [, h] = footprint(n); y0 = Math.min(y0, n.y); y1 = Math.max(y1, n.y + h); }
+    this.insertCopy(p, 0, Math.ceil((y1 - y0 + 2) / 2) * 2);
+  }
+
+  private insertCopy(p: { nodes: NodeEntity[]; edges: EdgeEntity[] }, dx: number, dy: number) {
     const map = new Map<string, string>();
     const ops: { t: 'put'; e: NodeEntity | EdgeEntity }[] = [];
-    let maxY = -Infinity, minY = Infinity;
-    for (const id of sel) { const n = nodes.get(id); if (n) { const b = this.nodeBox(n); maxY = Math.max(maxY, b.y + b.h); minY = Math.min(minY, b.y); } }
-    const dy = Math.ceil((maxY - minY + FOUNDATION) / FOUNDATION) * FOUNDATION;
-    for (const id of sel) {
-      const n = nodes.get(id);
-      if (!n) continue;
-      const nid = uid(); map.set(id, nid);
-      ops.push({ t: 'put', e: { ...n, id: nid, y: n.y + dy } });
-    }
-    for (const e of doc.edges(this.factoryId).values()) {
-      if (map.has(e.from) && map.has(e.to)) ops.push({ t: 'put', e: { ...e, id: uid(), from: map.get(e.from)!, to: map.get(e.to)! } });
-    }
+    for (const n of p.nodes) { const id = uid(); map.set(n.id, id); ops.push({ t: 'put', e: { ...n, id, factoryId: this.factoryId!, x: n.x + dx, y: n.y + dy } }); }
+    for (const e of p.edges) ops.push({ t: 'put', e: { ...e, id: uid(), factoryId: this.factoryId!, from: map.get(e.from)!, to: map.get(e.to)! } });
     doc.commit(ops);
     useUI.getState().select(map.values());
   }
@@ -367,204 +636,229 @@ export class FactoryCanvas {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.fillStyle = '#15171b';
     ctx.fillRect(0, 0, this.w, this.h);
+    this.boxes.clear(); this.routes.clear();
     if (!this.factoryId) return;
+    this.buildOffsets();
     this.drawGrid();
-    const view = { x0: this.cam.x, y0: this.cam.y - HEADER_PX / z, x1: this.cam.x + this.w / z, y1: this.cam.y + this.h / z };
-    const fr = factoryResult(doc, this.factoryId);
+    const ui = useUI.getState();
+    const pad = 2;
+    const view = { x0: this.cam.x - pad, y0: this.cam.y - pad, x1: this.cam.x + this.w / z + pad, y1: this.cam.y + this.h / z + pad };
+    const sim = factoryResult(doc, this.factoryId);
     const nodes = doc.nodes(this.factoryId);
-    const sel = useUI.getState().selection;
-    const focusLine = useUI.getState().focusLine;
-    const lines = new Map(doc.lines(this.factoryId).map((l) => [l.id, l]));
-    const boxes = new Map<string, Box>();
+    const sel = ui.selection;
+    const focusLine = ui.focusLine;
+    if (!this.linesIdx || this.linesIdx.rev !== doc.rev || this.linesIdx.fid !== this.factoryId) this.linesIdx = { rev: doc.rev, fid: this.factoryId, m: new Map(doc.lines(this.factoryId).map((l) => [l.id, l])) };
+    const lines = this.linesIdx.m;
+    // Kandidaten: bei kleinem Ausschnitt aus dem Rasterindex, sonst alles
+    const idx = this.spatial();
+    const cx0 = Math.floor(view.x0 / CELL), cy0 = Math.floor(view.y0 / CELL), cx1 = Math.floor(view.x1 / CELL), cy1 = Math.floor(view.y1 / CELL);
+    const useIdx = (cx1 - cx0 + 1) * (cy1 - cy0 + 1) < idx.nCells.size * 0.5;
+    let candNodes: Iterable<NodeRec> = idx.nodeRecs;
+    let candEdges: Iterable<EdgeRec> = idx.edgeRecs;
+    if (useIdx) {
+      const ns = new Set<NodeRec>(), es = new Set<EdgeRec>();
+      for (let cx = cx0; cx <= cx1; cx++) for (let cy = cy0; cy <= cy1; cy++) {
+        const k = cellKey(cx, cy);
+        const nl = idx.nCells.get(k); if (nl) for (const n of nl) ns.add(n);
+        const el = idx.eCells.get(k); if (el) for (const e of el) es.add(e);
+      }
+      // verschobene Gebäude und ihre Bänder, ausgewählte Bänder
+      if (this.offMap.size) for (const r of idx.nodeRecs) if (this.offMap.has(r.n.id)) { ns.add(r); for (const e of idx.byNode.get(r.n.id) || []) es.add(e); }
+      if (sel.size) for (const r of idx.edgeRecs) if (sel.has(r.e.id)) es.add(r);
+      candNodes = ns; candEdges = es;
+    }
     const visible: NodeEntity[] = [];
-    for (const n of nodes.values()) {
-      const b = this.nodeBox(n);
-      boxes.set(n.id, b);
-      if (b.x <= view.x1 && b.x + b.w >= view.x0 && b.y <= view.y1 && b.y + b.h >= view.y0) visible.push(n);
+    const shiftedCache = new Map<string, NodeEntity>();
+    const shifted = { get: (id: string): NodeEntity | undefined => {
+      const n0 = nodes.get(id);
+      if (!n0) return undefined;
+      if (!this.offMap.size || !this.offMap.has(id)) return n0;
+      let n = shiftedCache.get(id);
+      if (!n) { n = this.shifted(n0); shiftedCache.set(id, n); }
+      return n;
+    } };
+    const moving = this.offMap.size > 0;
+    for (const rec of candNodes) {
+      const n = moving && this.offMap.has(rec.n.id) ? shifted.get(rec.n.id)! : rec.n;
+      const b = n === rec.n ? rec.b : this.boxOf(n);
+      if (b.x <= view.x1 && b.x + b.w >= view.x0 && b.y <= view.y1 && b.y + b.h >= view.y0) { visible.push(n); this.boxes.set(n.id, b); }
     }
-    const showHeader = z >= HEADER_ZOOM;
 
-    // ---- Verbindungen (unter den Karten) ----
-    const groups = new Map<string, [number, number, number, number][]>();
-    const arrows: [number, number, string][] = [];
-    const labels: [number, number, string, string][] = [];
-    const curved = z > 0.35;
-    for (const e of doc.edges(this.factoryId).values()) {
-      const a = boxes.get(e.from), b = boxes.get(e.to);
-      if (!a || !b) continue;
-      const ax = a.x + a.w, ay = a.y + a.h / 2, bx = b.x, by = b.y + b.h / 2;
-      if (Math.max(ax, bx) < view.x0 || Math.min(ax, bx) > view.x1 || Math.max(ay, by) < view.y0 || Math.min(ay, by) > view.y1) continue;
-      const f = fr.edges.get(e.id) || 0;
-      const liq = ITEMS[e.item]?.liq;
-      const caps = liq ? PIPES : BELTS;
-      const tierIdx = caps.findIndex((c) => c >= f - 1e-6);
-      const width = Math.max(1, Math.min(5, z * 0.5)) * (tierIdx < 0 ? 1.8 : 1 + tierIdx * 0.12);
-      const col = itemColor(e.item);
-      const key = col + '|' + width.toFixed(1);
-      const p = this.toScreen(ax, ay), q = this.toScreen(bx, by);
-      (groups.get(key) || groups.set(key, []).get(key)!).push([p.x, p.y, q.x, q.y]);
-      if (z >= 1.2) arrows.push([q.x, q.y, col]);
-      if (z >= HEADER_ZOOM && Math.hypot(q.x - p.x, q.y - p.y) > 170) {
-        const tier = tierIdx < 0 ? '⚠' : liq ? `Mk.${tierIdx + 1}` : `Mk.${tierIdx + 1}`;
-        labels.push([(p.x + q.x) / 2, (p.y + q.y) / 2, `${fmt(f)}/min · ${tier}`, col]);
+    // ---- Bänder und Rohre ----
+    const now = performance.now() / 1000;
+    const anim = ui.anim && z >= 1.6;
+    let animNeeded = false;
+    const thin = z < 0.8;
+    const beltW = Math.max(thin ? 1 : 1.6, 1.0 * z), pipeW = Math.max(thin ? 1 : 2, 1.3 * z);
+    const bodies = new Map<string, number[][]>(); // Farbe|Breite -> Polylinien
+    const addBody = (key: string, pts: number[]) => { const l = bodies.get(key); if (l) l.push(pts); else bodies.set(key, [pts]); };
+    const dots = new Map<string, number[]>();
+    const labels: [number, number, string][] = [];
+    const handles: [number, number][] = [];
+    const dim = (n?: NodeEntity) => focusLine && n?.lineId !== focusLine;
+    const midDrag = this.drag?.k === 'mid' ? this.drag : null;
+    for (const rec of candEdges) {
+      const e = rec.e;
+      let c = rec.c;
+      if ((moving && (this.offMap.has(e.from) || this.offMap.has(e.to))) || (midDrag && midDrag.edge === e.id)) {
+        const a = shifted.get(e.from), b = shifted.get(e.to);
+        if (!a || !b) continue;
+        c = this.routeFor(e, a, b, midDrag && midDrag.edge === e.id ? midDrag.val : e.mid || 0);
       }
-    }
-    ctx.lineCap = 'round';
-    ctx.globalAlpha = focusLine ? 0.3 : 0.9;
-    for (const [key, segs] of groups) {
-      const [col, w] = key.split('|');
-      ctx.strokeStyle = col; ctx.lineWidth = +w;
-      ctx.beginPath();
-      for (const [px, py, qx, qy] of segs) {
-        ctx.moveTo(px, py);
-        if (curved) { const dx = Math.max(24, Math.abs(qx - px) * 0.5); ctx.bezierCurveTo(px + dx, py, qx - dx, qy, qx, qy); }
-        else ctx.lineTo(qx, qy);
+      const a = c.a, b = c.b;
+      const [bx0, by0, bx1, by1] = c.bb;
+      if (bx1 < view.x0 || bx0 > view.x1 || by1 < view.y0 || by0 > view.y1) continue;
+      const r = c.r;
+      this.routes.set(e.id, r);
+      // Winzige Bänder in der Übersicht weglassen (unsichtbar, kosten aber Zeit)
+      if ((bx1 - bx0) * z < 0.75 && (by1 - by0) * z < 0.75 && !sel.has(e.id)) continue;
+      const p = r.pts;
+      const s = sim.edges.get(e.id);
+      const fluid = !!s?.fluid;
+      const flow = s?.flow || 0;
+      const items = s?.items || {};
+      const main = dominantItem(items);
+      const col = main ? itemColor(main) : '#6b7480';
+      const scr: number[] = new Array(p.length);
+      const cx = this.cam.x, cy = this.cam.y;
+      for (let i = 0; i < p.length; i += 2) { scr[i] = (p[i] - cx) * z; scr[i + 1] = (p[i + 1] - cy) * z; }
+      const faded = dim(a) && dim(b);
+      const width = fluid ? pipeW : beltW;
+      if (sel.has(e.id)) addBody(`${SEL_COL}|${(width + 4).toFixed(1)}|1`, scr);
+      else if (s?.limit || s?.bad || (s && s.cap === 0)) addBody(`${BAD_COL}|${(width + 3).toFixed(1)}|1`, scr);
+      if (thin) addBody(`${col}|${width.toFixed(1)}|${faded ? 0.25 : 0.8}`, scr);
+      else {
+        addBody(`${fluid ? '#33414d' : '#2b3038'}|${width.toFixed(1)}|${faded ? 0.35 : 1}`, scr);
+        addBody(`${flow > 1e-6 ? col : '#59616b'}|${Math.max(1, width * (fluid ? 0.45 : 0.32)).toFixed(1)}|${faded ? 0.3 : flow > 1e-6 ? 0.9 : 0.5}`, scr);
       }
-      ctx.stroke();
-    }
-    for (const [x, y, col] of arrows) {
-      ctx.fillStyle = col;
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 7, y - 4); ctx.lineTo(x - 7, y + 4); ctx.closePath(); ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-
-    // ---- Karten ----
-    const coarse = new Map<string, number[]>();
-    const selCoarse: number[] = [];
-    for (const n of visible) {
-      const b = boxes.get(n.id)!;
-      const s = this.toScreen(b.x, b.y);
-      const sw = b.w * z, sh = b.h * z;
-      const r = fr.nodes.get(n.id);
-      const line = n.lineId ? lines.get(n.lineId) : undefined;
-      ctx.globalAlpha = focusLine && n.lineId !== focusLine ? 0.28 : 1;
-      const bad = !!r && (n.kind === 'machine' || n.kind === 'generator') && r.eff < 0.999;
-      const short = !!r && n.kind === 'sink' && n.rate! > 0 && (r.got[n.item!] || 0) < n.rate! - 1e-6;
-      const border = sel.has(n.id) ? '#ffffff' : bad || short ? '#ff5a5a' : line ? line.color : null;
-      if ((sw < 14 || sh < 14) && n.kind !== 'note') {
-        // Grobe Detailstufe: Rechtecke gesammelt zeichnen
-        const bld = nodeBuilding(n);
-        const col = border && border !== '#ffffff' ? border : n.kind === 'source' || n.kind === 'sink' ? (n.item ? itemColor(n.item) : '#8d96a1') : (bld && BUILDING_TINT[bld]) || KIND_COLORS[n.kind];
-        const key = col + '|' + ctx.globalAlpha;
-        (coarse.get(key) || coarse.set(key, []).get(key)!).push(s.x, s.y, Math.max(2, sw), Math.max(2, sh));
-        if (border === '#ffffff') selCoarse.push(s.x, s.y, sw, sh);
-        continue;
-      }
-      if (n.kind === 'note') this.drawNote(n, s.x, s.y, sw, sh, border);
-      else if (n.kind === 'source' || n.kind === 'sink') this.drawIO(n, s.x, s.y, sw, sh, border, r?.out[n.item!] ?? r?.got[n.item!] ?? 0, short);
-      else this.drawGroup(n, s.x, s.y, sw, sh, border, r?.eff ?? 1, !!line);
-      if (this.hover === n.id && !sel.has(n.id)) {
-        ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1;
-        rr(ctx, s.x - 3, s.y - 3, sw + 6, sh + 6, 6); ctx.stroke();
-      }
-      // Anschlüsse
-      if (z >= 0.8 && n.kind !== 'note' && sh > 10) {
-        const nm = r ? r.nomIn : {};
-        const hasIn = n.kind === 'sink' || Object.keys(nm).length > 0;
-        const hasOut = n.kind !== 'sink';
-        const pr = Math.min(5, Math.max(3, z * 0.8));
-        if (hasIn) { ctx.fillStyle = '#15171b'; ctx.strokeStyle = '#8d96a1'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(s.x, s.y + sh / 2, pr, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
-        if (hasOut && !doc.readOnly) {
-          const hot = this.hoverPort === n.id;
-          ctx.fillStyle = hot ? '#fa9549' : '#d8dde3';
-          ctx.beginPath(); ctx.arc(s.x + sw, s.y + sh / 2, hot ? pr + 2 : pr, 0, Math.PI * 2); ctx.fill();
+      if (anim && flow > 1e-6 && !faded) {
+        animNeeded = true;
+        const v = fluid ? 2 : 0.8 + (s!.tier || 1) * 0.5;
+        const spacing = Math.min(40, Math.max(fluid ? 2.5 : 0.9, (v * 60) / flow));
+        const len = polyLength(p);
+        const off = (now * v) % spacing;
+        const keys = Object.keys(items);
+        const total = flow;
+        let k = 0;
+        for (let dpos = off; dpos < len; dpos += spacing, k++) {
+          // Itemart bei gemischten Bändern anteilig
+          let it = main!;
+          if (keys.length > 1) { let u = (k * 0.6180339) % 1; for (const key of keys) { u -= items[key] / total; if (u <= 0) { it = key; break; } } }
+          const pt = pointAt(p, dpos);
+          const q = this.toScreen(pt[0], pt[1]);
+          const c = itemColor(it);
+          const arr = dots.get(c); if (arr) arr.push(q.x, q.y); else dots.set(c, [q.x, q.y]);
         }
       }
+      if ((z >= 16 || (z >= 1.5 && (sel.has(e.id) || this.hover.edge === e.id))) && s) {
+        const mid = this.toScreen(r.hx, r.hy);
+        labels.push([mid.x, mid.y, `Mk.${s.tier} · ${fmt(flow)}/${fmt(s.cap)}`]);
+      }
+      if (sel.has(e.id) && r.axis && !doc.readOnly) { const q = this.toScreen(r.hx, r.hy); handles.push([q.x, q.y]); }
     }
-    for (const [key, r] of coarse) {
-      const [col, a] = key.split('|');
-      ctx.globalAlpha = +a; ctx.fillStyle = col;
+    ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
+    // Reihenfolge: Markierungen (breit) zuerst, dann Körper, dann Mittelstreifen
+    const sorted = [...bodies.entries()].sort((a, b) => +b[0].split('|')[1] - +a[0].split('|')[1]);
+    for (const [key, polys] of sorted) {
+      const [col, w, alpha] = key.split('|');
+      ctx.strokeStyle = col; ctx.lineWidth = +w; ctx.globalAlpha = +alpha;
       ctx.beginPath();
-      for (let i = 0; i < r.length; i += 4) ctx.rect(r[i], r[i + 1], r[i + 2], r[i + 3]);
-      ctx.fill();
+      for (const s of polys) { ctx.moveTo(s[0], s[1]); for (let i = 2; i < s.length; i += 2) ctx.lineTo(s[i], s[i + 1]); }
+      ctx.stroke();
     }
     ctx.globalAlpha = 1;
-    if (selCoarse.length) {
-      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5;
-      for (let i = 0; i < selCoarse.length; i += 4) ctx.strokeRect(selCoarse[i] - 1, selCoarse[i + 1] - 1, selCoarse[i + 2] + 2, selCoarse[i + 3] + 2);
-    }
-
-    // ---- Beschriftungen ----
-    ctx.textBaseline = 'top';
-    for (const n of visible) {
-      if (n.kind === 'note' || n.kind === 'source' || n.kind === 'sink') continue;
-      const b = boxes.get(n.id)!;
-      const s = this.toScreen(b.x, b.y);
-      const sw = b.w * z, sh = b.h * z;
-      const r = fr.nodes.get(n.id);
-      const dim = focusLine && n.lineId !== focusLine;
-      const bad = !!r && r.eff < 0.999 && (n.kind === 'machine' || n.kind === 'generator');
-      const line = n.lineId ? lines.get(n.lineId) : undefined;
-      const force = (sel.size === 1 && sel.has(n.id)) || this.hover === n.id;
-      ctx.globalAlpha = dim ? 0.35 : 1;
-      if (showHeader || force) {
-        const maxW = Math.max(sw, Math.min(sw + GAP_X * z * 0.8, 260));
-        const title = this.title(n), sub = this.subtitle(n, r);
-        ctx.font = '600 12px system-ui, sans-serif';
-        const tt = clip(ctx, title, maxW - 10);
-        const tw = ctx.measureText(tt).width;
-        ctx.font = '11px system-ui, sans-serif';
-        const st = clip(ctx, sub, maxW - 10);
-        const w = Math.min(maxW, Math.max(tw, ctx.measureText(st).width) + 12);
-        const y = s.y - HEADER_PX;
-        ctx.fillStyle = force ? 'rgba(32,36,43,0.97)' : 'rgba(21,23,27,0.88)';
-        rr(ctx, s.x, y, w, HEADER_PX - 3, 4); ctx.fill();
-        if (line) { ctx.fillStyle = line.color; ctx.fillRect(s.x, y + 3, 3, HEADER_PX - 9); }
-        ctx.fillStyle = bad ? '#ff9a9a' : '#eef0f2';
-        ctx.font = '600 12px system-ui, sans-serif';
-        ctx.fillText(tt, s.x + 7, y + 3);
-        ctx.fillStyle = '#9aa3ad';
-        ctx.font = '11px system-ui, sans-serif';
-        ctx.fillText(st, s.x + 7, y + 17);
-      } else if (sw >= 40 && sh >= 14) {
-        // Weit herausgezoomt: Name mittig in der Karte
-        const fs = Math.max(10, Math.min(16, sh / 3));
-        ctx.font = `600 ${fs}px system-ui, sans-serif`;
-        const tt = clip(ctx, this.shortTitle(n), sw - 10);
-        const tw = ctx.measureText(tt).width;
-        ctx.fillStyle = 'rgba(15,17,20,0.78)';
-        rr(ctx, s.x + sw / 2 - tw / 2 - 5, s.y + sh / 2 - fs / 2 - 4, tw + 10, fs + 8, 4); ctx.fill();
-        ctx.fillStyle = bad ? '#ff9a9a' : '#eef0f2';
-        ctx.fillText(tt, s.x + sw / 2 - tw / 2, s.y + sh / 2 - fs / 2);
+    if (dots.size) {
+      const ds = Math.max(2, 0.55 * z);
+      for (const [c, arr] of dots) {
+        ctx.fillStyle = c;
+        ctx.beginPath();
+        for (let i = 0; i < arr.length; i += 2) ctx.rect(arr[i] - ds / 2, arr[i + 1] - ds / 2, ds, ds);
+        ctx.fill();
       }
     }
-    ctx.globalAlpha = 1;
 
-    // Beschriftungen der Verbindungen (nicht über Karten)
+    // ---- Gebäude ----
+    const coarse = new Map<string, number[]>();
+    const detailed: NodeEntity[] = [];
+    for (const n of visible) {
+      const b = this.boxOf(n);
+      const sw = b.w * z, sh = b.h * z;
+      if (Math.max(sw, sh) < 9 && n.kind !== 'note') {
+        const r = sim.nodes.get(n.id);
+        let col = tintOf(n);
+        if (r?.issues.length && (n.kind === 'machine' || n.kind === 'generator' || n.kind === 'extractor')) col = r.eff < 0.01 ? '#8a3a3a' : '#7d6630';
+        if (sel.has(n.id)) col = SEL_COL;
+        if (dim(n)) col = '#2a2d33';
+        const s = this.toScreen(b.x, b.y);
+        const arr = coarse.get(col); if (arr) arr.push(s.x, s.y, Math.max(1, sw), Math.max(1, sh)); else coarse.set(col, [s.x, s.y, Math.max(1, sw), Math.max(1, sh)]);
+      } else detailed.push(n);
+    }
+    for (const [col, arr] of coarse) {
+      ctx.fillStyle = col; ctx.beginPath();
+      for (let i = 0; i < arr.length; i += 4) ctx.rect(arr[i], arr[i + 1], arr[i + 2], arr[i + 3]);
+      ctx.fill();
+    }
+    for (const n of detailed) this.drawNode(n, sim, sel.has(n.id), this.hover.node === n.id, dim(n), lines.get(n.lineId || '')?.color);
+
+    // Griffe und Beschriftungen der Bänder
     ctx.font = '11px system-ui, sans-serif';
     ctx.textBaseline = 'middle';
-    for (const [x, y, text, col] of labels) {
-      const w = this.toWorld(x, y);
-      if (visible.some((n) => { const b = boxes.get(n.id)!; return w.x >= b.x - 4 && w.x <= b.x + b.w + 4 && w.y >= b.y - HEADER_PX / z && w.y <= b.y + b.h + 2; })) continue;
+    for (const [x, y, text] of labels) {
       const tw = ctx.measureText(text).width;
-      ctx.fillStyle = 'rgba(21,23,27,0.92)';
-      rr(ctx, x - tw / 2 - 6, y - 9, tw + 12, 18, 9); ctx.fill();
-      ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.stroke();
-      ctx.fillStyle = '#dfe3e8';
-      ctx.fillText(text, x - tw / 2, y);
+      ctx.fillStyle = 'rgba(21,23,27,0.88)';
+      rr(ctx, x - tw / 2 - 5, y - 8, tw + 10, 16, 8); ctx.fill();
+      ctx.fillStyle = '#dfe3e8'; ctx.fillText(text, x - tw / 2, y);
+    }
+    for (const [x, y] of handles) {
+      ctx.fillStyle = SEL_COL; ctx.strokeStyle = '#111'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     }
 
-    // Laufende Aktionen
+    // ---- Laufende Aktionen ----
     const d = this.drag;
     if (d?.k === 'box') {
       const p = this.toScreen(d.wx, d.wy), q = this.toScreen(d.ex, d.ey);
-      ctx.fillStyle = 'rgba(250,149,73,0.1)'; ctx.strokeStyle = '#fa9549'; ctx.lineWidth = 1;
+      ctx.fillStyle = 'rgba(250,149,73,0.1)'; ctx.strokeStyle = OUT_COL; ctx.lineWidth = 1;
       ctx.fillRect(p.x, p.y, q.x - p.x, q.y - p.y); ctx.strokeRect(p.x, p.y, q.x - p.x, q.y - p.y);
     } else if (d?.k === 'connect') {
-      const a = boxes.get(d.from);
+      const a = shifted.get(d.node);
       if (a) {
-        const p = this.toScreen(a.x + a.w, a.y + a.h / 2), q = this.toScreen(d.ex, d.ey);
-        ctx.strokeStyle = '#fa9549'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
-        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke(); ctx.setLineDash([]);
+        const pa = portPos(a, d.port);
+        const fluid = ports(a)[d.port]?.fluid;
+        let pts: number[];
+        if (d.target) {
+          const tb = shifted.get(d.target.node)!;
+          const pb = portPos(tb, d.target.port);
+          pts = ports(a)[d.port].out ? route(pa, pb).pts : route(pb, pa).pts;
+        } else pts = [pa.x, pa.y, d.ex, d.ey];
+        ctx.strokeStyle = d.target ? '#7ad37a' : OUT_COL; ctx.lineWidth = fluid ? pipeW : beltW; ctx.setLineDash(d.target ? [] : [6, 4]);
+        ctx.globalAlpha = 0.8;
+        ctx.beginPath();
+        for (let i = 0; i < pts.length; i += 2) { const q = this.toScreen(pts[i], pts[i + 1]); if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); }
+        ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+        const tier = this.clampTier(fluid ? ui.pipeTier : ui.beltTier, !!fluid);
+        const q = this.toScreen(d.ex, d.ey);
+        this.tag(q.x + 12, q.y + 14, `${fluid ? t('pipeLabel') : t('beltLabel')} Mk.${tier} · ${fmt((fluid ? PIPES : BELTS)[tier - 1])}/min`);
       }
     }
+    if (ui.place && this.mouse.inside && !doc.readOnly) {
+      const g = this.ghost(ui.place, this.mouse.x, this.mouse.y);
+      const [gw, gh] = footprint(g);
+      let overlap = false;
+      for (const b of this.boxes.values()) if (b.x < g.x + gw - 0.01 && b.x + b.w > g.x + 0.01 && b.y < g.y + gh - 0.01 && b.y + b.h > g.y + 0.01) { overlap = true; break; }
+      ctx.globalAlpha = 0.6;
+      this.drawNode(g, sim, false, false, false, undefined, overlap ? BAD_COL : '#7ad37a');
+      ctx.globalAlpha = 1;
+      const q = this.toScreen(g.x + gw, g.y);
+      this.tag(q.x + 8, q.y + 8, `${placeName(ui.place)} · ${gw}×${gh} m`);
+    }
 
-    // Mauszeiger anderer Nutzer
-    const now = Date.now();
+    // ---- Mauszeiger anderer Nutzer ----
+    const nowMs = Date.now();
     ctx.font = '600 11px system-ui, sans-serif';
     ctx.textBaseline = 'top';
     for (const [sid, c] of remote.cursors) {
-      if (c.factoryId !== this.factoryId || now - c.t > 15000) continue;
+      if (c.factoryId !== this.factoryId || nowMs - c.t > 15000) continue;
       const p = this.toScreen(c.x, c.y);
       const col = peerColor(sid);
       ctx.fillStyle = col;
@@ -574,180 +868,252 @@ export class FactoryCanvas {
       ctx.fillStyle = '#111'; ctx.fillText(name, p.x + 15, p.y + 16);
     }
 
+    this.drawTooltip(sim, shifted);
     this.drawScale();
+
+    // Animation weiterlaufen lassen
+    if (animNeeded && !document.hidden) {
+      if (!this.animating) this.animating = true;
+      this.invalidate();
+    } else this.animating = false;
   }
 
-  private drawGroup(n: NodeEntity, sx: number, sy: number, sw: number, sh: number, border: string | null, eff: number, inLine: boolean) {
+  private tag(x: number, y: number, text: string) {
+    const ctx = this.ctx;
+    ctx.font = '600 11px system-ui, sans-serif'; ctx.textBaseline = 'middle';
+    const tw = ctx.measureText(text).width;
+    ctx.fillStyle = 'rgba(15,17,20,0.92)'; rr(ctx, x, y - 9, tw + 12, 18, 9); ctx.fill();
+    ctx.fillStyle = '#eef0f2'; ctx.fillText(text, x + 6, y);
+  }
+
+  private drawNode(n: NodeEntity, sim: SimResult, selected: boolean, hovered: boolean, faded: boolean | null | '' | undefined, lineColor?: string, ghostColor?: string) {
     const ctx = this.ctx, z = this.cam.z;
-    const bld = nodeBuilding(n);
-    const tint = (bld && BUILDING_TINT[bld]) || KIND_COLORS[n.kind];
-    if (sw < 14 || sh < 14) {
-      // Grobe Detailstufe: ein Rechteck pro Gruppe
-      ctx.fillStyle = border && border !== '#ffffff' ? border : tint;
-      ctx.fillRect(sx, sy, Math.max(2, sw), Math.max(2, sh));
-      if (border === '#ffffff') { ctx.strokeStyle = border; ctx.lineWidth = 1.5; ctx.strokeRect(sx - 1, sy - 1, sw + 2, sh + 2); }
-      return;
+    const [bw, bh] = footprint(n);
+    const s = this.toScreen(n.x, n.y);
+    const sw = bw * z, sh = bh * z;
+    const r = sim.nodes.get(n.id);
+    if (faded) ctx.globalAlpha = 0.3;
+    if (n.kind === 'note') { this.drawNote(n, s.x, s.y, sw, sh, selected); ctx.globalAlpha = 1; return; }
+    const prod = n.kind === 'machine' || n.kind === 'generator' || n.kind === 'extractor';
+    const issues = r?.issues || [];
+    const status = !prod ? null : !issues.length ? 'ok' : (r?.eff ?? 0) < 0.01 ? 'bad' : 'warn';
+    const rad = Math.min(sw, sh) * (isLogistic(n) ? 0.2 : 0.08);
+
+    // Linienfarbe als Rahmen außen
+    if (lineColor && !ghostColor) {
+      ctx.strokeStyle = lineColor; ctx.lineWidth = Math.max(2, 0.5 * z); ctx.globalAlpha = (faded ? 0.3 : 1) * 0.85;
+      rr(ctx, s.x - Math.max(2, 0.6 * z), s.y - Math.max(2, 0.6 * z), sw + 2 * Math.max(2, 0.6 * z), sh + 2 * Math.max(2, 0.6 * z), rad + 3); ctx.stroke();
+      ctx.globalAlpha = faded ? 0.3 : 1;
     }
-    const rad = Math.min(8, Math.max(2, z * 0.8));
-    ctx.fillStyle = '#1e2228';
-    rr(ctx, sx, sy, sw, sh, rad); ctx.fill();
-    ctx.lineWidth = border === '#ffffff' ? 2.5 : border ? 2 : 1;
-    ctx.strokeStyle = border || '#3a404b';
-    ctx.stroke();
-    const [fw, fl] = footprint(n);
-    const count = machineSlots(n);
-    const cols = gridCols(n);
-    const mw = fw * z, ml = fl * z;
-    if (mw < 2.5 || ml < 2.5) {
-      ctx.fillStyle = tint;
-      ctx.fillRect(sx + CARD_PAD * z, sy + CARD_PAD * z, sw - 2 * CARD_PAD * z, sh - 2 * CARD_PAD * z);
-    } else {
-      const mrad = Math.min(5, mw * 0.08);
-      ctx.fillStyle = tint;
+
+    if (n.kind === 'source' || n.kind === 'sink') { this.drawIO(n, s.x, s.y, sw, sh, r, selected || hovered, ghostColor); ctx.globalAlpha = 1; return; }
+
+    ctx.fillStyle = tintOf(n);
+    rr(ctx, s.x, s.y, sw, sh, rad); ctx.fill();
+    // Rahmen
+    ctx.lineWidth = selected ? 2.5 : 1.5;
+    ctx.strokeStyle = ghostColor || (selected ? SEL_COL : status === 'bad' ? BAD_COL : status === 'warn' ? WARN_COL : hovered ? '#9aa4b0' : 'rgba(255,255,255,0.18)');
+    rr(ctx, s.x, s.y, sw, sh, rad); ctx.stroke();
+
+    const small = Math.min(sw, sh);
+    // Vorderseite (Ausgang) als Pfeil
+    if (small >= 16 && !isLogistic(n)) {
+      const [dx, dy] = frontDir(n);
+      const cx = s.x + sw / 2 + dx * (sw / 2 - Math.min(6, sw * 0.12)), cy = s.y + sh / 2 + dy * (sh / 2 - Math.min(6, sh * 0.12));
+      const a = Math.min(5, small * 0.12);
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.beginPath(); ctx.moveTo(cx + dx * a, cy + dy * a); ctx.lineTo(cx - dx * a - dy * a, cy - dy * a + dx * a); ctx.lineTo(cx - dx * a + dy * a, cy - dy * a - dx * a); ctx.closePath(); ctx.fill();
+    }
+
+    // Symbol für Splitter/Merger/Kreuzungen
+    if (isLogistic(n) && small >= 10 && n.kind !== 'storage' && n.kind !== 'tank') {
+      ctx.strokeStyle = n.kind === 'psplit' || n.kind === 'pmerge' ? '#9fd1ff' : '#e3e6ea'; ctx.lineWidth = Math.max(1, small * 0.08);
+      const cx = s.x + sw / 2, cy = s.y + sh / 2, a = small * 0.3;
+      const [dx, dy] = frontDir(n);
       ctx.beginPath();
-      for (let i = 0; i < count; i++) {
-        const [ox, oy] = machineOffset(i, fw, fl, cols);
-        const px = sx + ox * z, py = sy + oy * z;
-        if (mw >= 8) ctx.roundRect(px, py, mw, ml, mrad); else ctx.rect(px, py, mw, ml);
+      if (n.kind === 'splitter' || n.kind === 'psplit') { ctx.moveTo(cx - dx * a, cy - dy * a); ctx.lineTo(cx, cy); ctx.lineTo(cx + dx * a, cy + dy * a); ctx.moveTo(cx, cy); ctx.lineTo(cx - dy * a, cy + dx * a); ctx.moveTo(cx, cy); ctx.lineTo(cx + dy * a, cy - dx * a); }
+      else { ctx.moveTo(cx - dx * a, cy - dy * a); ctx.lineTo(cx + dx * a, cy + dy * a); ctx.moveTo(cx - dy * a, cy + dx * a); ctx.lineTo(cx, cy); ctx.moveTo(cx + dy * a, cy - dx * a); ctx.lineTo(cx, cy); }
+      ctx.stroke();
+    }
+
+    // Texte
+    if (small >= 26 && !isLogistic(n) || (n.kind === 'storage' || n.kind === 'tank') && small >= 30) {
+      const code = shortCode(nodeBuilding(n) || n.kind);
+      const title = this.shortTitle(n);
+      const fs = Math.max(9, Math.min(14, small / 5.5));
+      ctx.textBaseline = 'top';
+      ctx.font = `700 ${Math.round(fs * 0.85)}px system-ui, sans-serif`;
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.fillText(clip(ctx, code, sw - 8), s.x + 5, s.y + 4);
+      if (title) {
+        ctx.font = `600 ${Math.round(fs)}px system-ui, sans-serif`;
+        ctx.fillStyle = '#eef0f2';
+        const lines = wrap(ctx, title, sw - 10).slice(0, Math.max(1, Math.floor((sh - fs * 2.6) / (fs * 1.15))));
+        lines.forEach((l, i) => ctx.fillText(clip(ctx, l, sw - 10), s.x + 5, s.y + 6 + fs * 0.95 + i * fs * 1.15));
       }
-      ctx.fill();
-      if (mw >= 10) {
-        // heller Streifen oben = Vorderseite
-        ctx.fillStyle = 'rgba(255,255,255,0.16)';
-        ctx.beginPath();
-        for (let i = 0; i < count; i++) {
-          const [ox, oy] = machineOffset(i, fw, fl, cols);
-          ctx.rect(sx + ox * z + mrad, sy + oy * z + 1, mw - 2 * mrad, Math.max(2, ml * 0.06));
-        }
-        ctx.fill();
-      }
-      if (mw >= 28 && ml >= 22 && bld) {
-        const code = shortCode(bld);
-        const fs = Math.min(18, mw / 3.2);
-        ctx.font = `700 ${fs}px system-ui, sans-serif`;
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = 'rgba(255,255,255,0.38)';
-        const tw = ctx.measureText(code).width;
-        for (let i = 0; i < count; i++) {
-          const [ox, oy] = machineOffset(i, fw, fl, cols);
-          ctx.fillText(code, sx + ox * z + mw / 2 - tw / 2, sy + oy * z + ml / 2);
-        }
-        if (n.sloops && mw >= 40) {
-          ctx.fillStyle = '#c79bff';
-          ctx.font = `600 ${Math.min(12, fs * 0.7)}px system-ui, sans-serif`;
-          for (let i = 0; i < count; i++) {
-            const [ox, oy] = machineOffset(i, fw, fl, cols);
-            ctx.fillText('◆'.repeat(n.sloops), sx + ox * z + 4, sy + oy * z + ml - 8);
-          }
-        }
+      if (r && prod && sh >= 40) {
+        const pct = n.kind === 'generator' && r.genMax ? `${fmt(r.gen)} MW` : `${Math.round(r.eff * 100)} %`;
+        const clock = (n.clock ?? 1) !== 1 ? ` · ⏱${Math.round((n.clock ?? 1) * 1000) / 10} %` : '';
+        ctx.font = `${Math.round(fs * 0.8)}px system-ui, sans-serif`;
+        ctx.fillStyle = status === 'ok' ? '#9fe29f' : status === 'bad' ? '#ff9a9a' : '#ffd98a';
+        ctx.fillText(clip(ctx, pct + clock, sw - 10), s.x + 5, s.y + sh - fs * 0.8 - 8);
       }
     }
-    if (eff < 0.999 && sw >= 46 && sh >= 18) {
-      const txt = `⚠ ${fmt(eff * 100, 0)}%`;
-      ctx.font = '600 11px system-ui, sans-serif';
-      ctx.textBaseline = 'middle';
-      const tw = ctx.measureText(txt).width;
-      ctx.fillStyle = '#ff5a5a';
-      rr(ctx, sx + sw - tw - 14, sy + 4, tw + 10, 17, 8); ctx.fill();
-      ctx.fillStyle = '#fff'; ctx.fillText(txt, sx + sw - tw - 9, sy + 13);
+    // Auslastungsbalken unten
+    if (r && prod && sw >= 18) {
+      const bhh = Math.max(2, Math.min(4, sh * 0.06));
+      ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(s.x + 2, s.y + sh - bhh - 2, sw - 4, bhh);
+      ctx.fillStyle = status === 'ok' ? '#7ad37a' : status === 'bad' ? BAD_COL : WARN_COL;
+      ctx.fillRect(s.x + 2, s.y + sh - bhh - 2, (sw - 4) * Math.max(0, Math.min(1, n.kind === 'generator' && r.genMax ? r.gen / r.genMax : r.eff)), bhh);
     }
-    void inLine;
+    if (n.sloops && sw >= 24) { ctx.fillStyle = '#d9a8ff'; ctx.font = `${Math.max(9, Math.min(13, small / 5))}px system-ui`; ctx.textBaseline = 'top'; ctx.fillText('◆'.repeat(Math.min(4, n.sloops)), s.x + sw - 6 - Math.min(4, n.sloops) * 9, s.y + 4); }
+
+    this.drawPorts(n, ghostColor);
   }
 
-  private drawIO(n: NodeEntity, sx: number, sy: number, sw: number, sh: number, border: string | null, rate: number, short: boolean) {
+  private drawPorts(n: NodeEntity, ghostColor?: string) {
+    const z = this.cam.z;
+    if (z < 1.4) return;
     const ctx = this.ctx;
-    const col = n.item ? itemColor(n.item) : '#8d96a1';
-    const tip = Math.min(sh / 2, sw * 0.25);
-    ctx.beginPath();
-    if (n.kind === 'source') {
-      ctx.moveTo(sx, sy); ctx.lineTo(sx + sw - tip, sy); ctx.lineTo(sx + sw, sy + sh / 2); ctx.lineTo(sx + sw - tip, sy + sh); ctx.lineTo(sx, sy + sh);
-    } else {
-      ctx.moveTo(sx, sy); ctx.lineTo(sx + sw, sy); ctx.lineTo(sx + sw, sy + sh); ctx.lineTo(sx, sy + sh); ctx.lineTo(sx + tip, sy + sh / 2);
-    }
-    ctx.closePath();
-    ctx.fillStyle = '#1e2228'; ctx.fill();
-    ctx.globalAlpha *= 0.28; ctx.fillStyle = col; ctx.fill(); ctx.globalAlpha /= 0.28;
-    ctx.lineWidth = border === '#ffffff' ? 2.5 : 1.5;
-    ctx.strokeStyle = border || col; ctx.stroke();
-    if (sw < 44 || sh < 18) return;
-    const tag = n.label === 'raw' ? t('raw') : n.label === 'input' ? t('input') : n.label === 'target' ? t('target') : n.label === 'surplus' ? t('surplus') : n.label || (n.kind === 'source' ? t('source') : t('sink'));
-    const pad = n.kind === 'sink' ? tip + 4 : 6;
-    const maxW = sw - pad - (n.kind === 'source' ? tip : 6);
-    ctx.textBaseline = 'top';
-    const big = sh >= 46;
-    let y = sy + (big ? 6 : Math.max(2, sh / 2 - 13));
-    if (big) { ctx.font = '10px system-ui, sans-serif'; ctx.fillStyle = '#aab2bb'; ctx.fillText(clip(ctx, tag.toUpperCase(), maxW), sx + pad, y); y += 13; }
-    ctx.font = '600 12px system-ui, sans-serif'; ctx.fillStyle = '#eef0f2';
-    ctx.fillText(clip(ctx, n.item ? itemName(n.item) : '?', maxW), sx + pad, y); y += 15;
-    if (sh >= 30) {
-      ctx.font = '11px system-ui, sans-serif'; ctx.fillStyle = short ? '#ff9a9a' : '#c4cad1';
-      const txt = n.kind === 'sink' && n.rate ? `${fmt(rate)} / ${fmt(n.rate)}/min` : `${fmt(n.kind === 'sink' ? rate : n.rate || 0)}/min`;
-      ctx.fillText(clip(ctx, txt, maxW), sx + pad, y);
+    const ps = ports(n);
+    const [fw, fh] = footprint(n);
+    const size = Math.max(4, Math.min(1.3 * z, 0.42 * Math.min(fw, fh) * z, 14));
+    const pm = this.factoryId && n.id !== '__ghost' ? this.portMap() : null;
+    for (let i = 0; i < ps.length; i++) {
+      const p = ps[i];
+      const pp = portPos(n, i);
+      const q = this.toScreen(pp.x, pp.y);
+      const used = !!pm && pm.has(n.id + (p.out ? '|o' : '|i') + i);
+      const col = ghostColor || (p.out ? OUT_COL : IN_COL);
+      const hovered = this.hover.port?.node === n.id && this.hover.port.port === i;
+      const target = this.drag?.k === 'connect' && this.drag.target?.node === n.id && this.drag.target.port === i;
+      ctx.fillStyle = used ? col : '#15171b';
+      ctx.strokeStyle = target ? '#7ad37a' : col; ctx.lineWidth = hovered || target ? 2.5 : 1.5;
+      const sz = hovered || target ? size * 1.3 : size;
+      ctx.beginPath();
+      if (p.fluid) ctx.arc(q.x, q.y, sz / 2, 0, Math.PI * 2);
+      else ctx.rect(q.x - sz / 2, q.y - sz / 2, sz, sz);
+      ctx.fill(); ctx.stroke();
     }
   }
 
-  private drawNote(n: NodeEntity, sx: number, sy: number, sw: number, sh: number, border: string | null) {
+  private drawIO(n: NodeEntity, x: number, y: number, w: number, h: number, r: { in: Record<string, number>; out: Record<string, number>; issues: unknown[] } | undefined, hl: boolean, ghostColor?: string) {
     const ctx = this.ctx;
-    ctx.fillStyle = '#3a3420';
-    rr(ctx, sx, sy, sw, sh, Math.min(6, sw * 0.05)); ctx.fill();
-    ctx.lineWidth = border === '#ffffff' ? 2.5 : 1;
-    ctx.strokeStyle = border || '#6d6235'; ctx.stroke();
-    if (sw < 40 || sh < 16) return;
-    const fs = Math.max(11, Math.min(15, sh / 5));
-    ctx.font = `${fs}px system-ui, sans-serif`;
-    ctx.fillStyle = n.label ? '#f1e7c4' : 'rgba(241,231,196,0.45)';
-    ctx.textBaseline = 'top';
-    const lines = wrap(ctx, n.label || t('note') + '…', sw - 12);
-    const maxLines = Math.max(1, Math.floor((sh - 8) / (fs + 3)));
-    lines.slice(0, maxLines).forEach((l, i) => ctx.fillText(i === maxLines - 1 && lines.length > maxLines ? clip(ctx, l + '…', sw - 12) : l, sx + 6, sy + 6 + i * (fs + 3)));
+    const col = n.item ? itemColor(n.item) : '#8892a0';
+    const [dx] = frontDir(n);
+    ctx.fillStyle = '#20242b';
+    rr(ctx, x, y, w, h, Math.min(w, h) * 0.25); ctx.fill();
+    ctx.strokeStyle = ghostColor || (hl ? SEL_COL : r?.issues.length ? WARN_COL : col); ctx.lineWidth = hl ? 2.5 : 2;
+    rr(ctx, x, y, w, h, Math.min(w, h) * 0.25); ctx.stroke();
+    // Pfeil
+    const cx = x + w / 2, cy = y + h / 2, a = Math.min(w, h) * 0.28;
+    const dir = (n.kind === 'source' ? 1 : 1) * (dx || 1);
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.moveTo(cx + dir * a, cy); ctx.lineTo(cx - dir * a * 0.6, cy - a * 0.8); ctx.lineTo(cx - dir * a * 0.6, cy + a * 0.8); ctx.closePath(); ctx.fill();
+    // Beschriftung daneben
+    if (this.cam.z >= 2 && n.id !== '__ghost') {
+      const rate = n.kind === 'source' ? Object.values(r?.out || {}).reduce((s, v) => s + v, 0) : Object.values(r?.in || {}).reduce((s, v) => s + v, 0);
+      const tag = n.label === 'raw' ? t('raw') : n.label === 'surplus' ? t('surplus') : n.kind === 'source' ? t('source') : t('sink');
+      const text = `${tag}: ${n.item ? itemName(n.item) : '–'} · ${fmt(rate)}${n.rate ? '/' + fmt(n.rate) : ''}/min`;
+      ctx.font = '600 11px system-ui, sans-serif'; ctx.textBaseline = 'middle';
+      const tw = ctx.measureText(text).width;
+      const tx = n.kind === 'source' ? x - tw - 14 : x + w + 6;
+      ctx.fillStyle = 'rgba(15,17,20,0.85)'; rr(ctx, tx, cy - 9, tw + 8, 18, 6); ctx.fill();
+      ctx.fillStyle = '#dfe3e8'; ctx.fillText(text, tx + 4, cy);
+    }
+  }
+
+  private drawNote(n: NodeEntity, x: number, y: number, w: number, h: number, selected: boolean) {
+    const ctx = this.ctx;
+    ctx.fillStyle = '#4a4630';
+    rr(ctx, x, y, w, h, 4); ctx.fill();
+    ctx.strokeStyle = selected ? SEL_COL : '#7a7350'; ctx.lineWidth = selected ? 2.5 : 1;
+    rr(ctx, x, y, w, h, 4); ctx.stroke();
+    if (w < 30) return;
+    const fs = Math.max(9, Math.min(16, h / 6));
+    ctx.font = `${fs}px system-ui, sans-serif`; ctx.textBaseline = 'top';
+    const text = n.label || '';
+    ctx.fillStyle = text ? '#f1ecd0' : 'rgba(241,236,208,0.4)';
+    const lines = wrap(ctx, text || t('note') + '…', w - 12);
+    lines.slice(0, Math.max(1, Math.floor((h - 10) / (fs * 1.25)))).forEach((l, i) => ctx.fillText(clip(ctx, l, w - 12), x + 6, y + 6 + i * fs * 1.25));
+  }
+
+  private drawTooltip(sim: SimResult, shifted: { get(id: string): NodeEntity | undefined }) {
+    if (this.drag || !this.mouse.inside || useUI.getState().place) return;
+    const lines: string[] = [];
+    let accent = '#dfe3e8';
+    if (this.hover.node) {
+      const n = shifted.get(this.hover.node);
+      const r = sim.nodes.get(this.hover.node);
+      if (!n || !r || n.kind === 'note') return;
+      lines.push(this.title(n));
+      if (n.kind === 'machine' && n.recipe) lines.push(recipeName(n.recipe));
+      if (n.kind === 'machine' || n.kind === 'extractor') lines.push(`${t('efficiency')}: ${Math.round(r.eff * 100)} % · ${t('clock')} ${Math.round((n.clock ?? 1) * 1000) / 10}`);
+      if (n.kind === 'generator') lines.push(`${fmt(r.gen)} / ${fmt(r.genMax)} MW`);
+      for (const [it, v] of Object.entries(r.out)) if (v > 1e-6) lines.push(`→ ${itemName(it)}: ${fmt(v)}/min`);
+      for (const [it, v] of Object.entries(r.in)) if (v > 1e-6) lines.push(`← ${itemName(it)}: ${fmt(v)}/min`);
+      for (const is of r.issues.slice(0, 3)) lines.push('⚠ ' + issueText(is, itemName, fmt));
+      if (r.issues.length) accent = r.eff < 0.01 ? BAD_COL : WARN_COL;
+    } else if (this.hover.edge) {
+      const s = sim.edges.get(this.hover.edge);
+      if (!s) return;
+      lines.push(`${s.fluid ? t('pipeLabel') : t('beltLabel')} Mk.${s.tier} · ${fmt(s.flow)} / ${fmt(s.cap)} /min`);
+      for (const [it, v] of Object.entries(s.items)) lines.push(`${itemName(it)}: ${fmt(v)}/min`);
+      if (s.limit) { lines.push('⚠ ' + issueText({ kind: 'beltLimit', tier: s.tier, a: Math.min(s.offer, s.acc), b: s.cap }, itemName, fmt)); accent = BAD_COL; }
+      if (s.bad) { lines.push('⚠ ' + issueText({ kind: 'wrongItem', item: s.bad }, itemName, fmt)); accent = BAD_COL; }
+    } else if (this.hover.port) {
+      const n = shifted.get(this.hover.port.node);
+      const p = n && ports(n)[this.hover.port.port];
+      if (!p) return;
+      lines.push(`${p.out ? t('outputsLabel') : t('inputsLabel')} · ${p.fluid ? t('pipeLabel') : t('beltLabel')}`);
+    } else return;
+    const ctx = this.ctx;
+    ctx.font = '12px system-ui, sans-serif'; ctx.textBaseline = 'top';
+    const w = Math.min(360, Math.max(...lines.map((l) => ctx.measureText(l).width)) + 16);
+    const h = lines.length * 17 + 10;
+    let x = this.mouse.sx + 16, y = this.mouse.sy + 16;
+    if (x + w > this.w - 4) x = this.mouse.sx - w - 12;
+    if (y + h > this.h - 4) y = this.mouse.sy - h - 12;
+    ctx.fillStyle = 'rgba(18,20,24,0.96)'; rr(ctx, x, y, w, h, 6); ctx.fill();
+    ctx.strokeStyle = accent; ctx.lineWidth = 1; rr(ctx, x, y, w, h, 6); ctx.stroke();
+    lines.forEach((l, i) => {
+      ctx.font = i === 0 ? '600 12px system-ui, sans-serif' : '12px system-ui, sans-serif';
+      ctx.fillStyle = l.startsWith('⚠') ? '#ffcf8a' : i === 0 ? '#ffffff' : '#c9ced6';
+      ctx.fillText(clip(ctx, l, w - 16), x + 8, y + 6 + i * 17);
+    });
   }
 
   private title(n: NodeEntity) {
     switch (n.kind) {
-      case 'machine': return n.recipe ? recipeName(n.recipe) : t('noRecipe');
-      case 'extractor': return `${n.item ? itemName(n.item) : '?'} · ${buildingName(n.building || '')}${BUILDINGS[n.building || '']?.noPurity ? '' : ' · ' + t(n.purity || 'normal')}`;
-      case 'generator': return `${buildingName(n.building || '')}${n.item ? ' · ' + itemName(n.item) : ''}`;
-      default: return n.label || '';
+      case 'machine': return n.recipe ? itemName(RECIPES[n.recipe].out[0][0]) + ' · ' + buildingName(RECIPES[n.recipe].b) : buildingName(n.building || '');
+      case 'extractor': return buildingName(n.building || '') + (n.item ? ' · ' + itemName(n.item) : '');
+      case 'source': case 'sink': return (n.item ? itemName(n.item) : '–') + ' · ' + (n.kind === 'source' ? t('source') : t('sink'));
+      default: return buildingName(nodeBuilding(n) || '');
     }
   }
 
   private shortTitle(n: NodeEntity) {
-    if (n.kind === 'machine' && n.recipe) return itemName(RECIPES[n.recipe].out[0][0]);
-    if (n.kind === 'extractor') return n.item ? itemName(n.item) : '?';
-    return buildingName(n.building || '');
-  }
-
-  private subtitle(n: NodeEntity, r: { out: Record<string, number>; gen: number; eff: number } | undefined) {
-    const effTxt = r && r.eff < 0.999 ? ` · ⚠ ${fmt(r.eff * 100, 0)}%` : '';
-    const b = nodeBuilding(n);
-    const bn = b && n.kind === 'machine' ? buildingName(b) + ' · ' : '';
-    const sl = n.sloops ? ` · ${n.sloops}◆` : '';
-    let rate = '';
-    if (n.kind === 'generator') rate = ` → ${fmt(r?.gen || 0)} MW`;
-    else {
-      const main = n.kind === 'machine' && n.recipe ? RECIPES[n.recipe]?.out[0][0] : n.item;
-      if (main && r) rate = ` → ${fmt(r.out[main] || 0)}/min`;
-    }
-    return `${bn}${n.count}× ${fmt(n.clock * 100, 2)}%${sl}${rate}${effTxt}`;
+    if (n.kind === 'machine') return n.recipe ? itemName(RECIPES[n.recipe].out[0][0]) : t('chooseRecipe');
+    if (n.kind === 'extractor') return n.item ? itemName(n.item) : '';
+    if (n.kind === 'generator') return n.item ? itemName(n.item) : buildingName(n.building || '');
+    return buildingName(nodeBuilding(n) || '');
   }
 
   private drawGrid() {
     const ctx = this.ctx, { z, x, y } = this.cam;
     const F = FOUNDATION;
     // Karomuster: jedes zweite Fundament (8 m) leicht heller, wie Fundamente im Spiel
-    if (F * z >= 12) {
-      ctx.fillStyle = 'rgba(255,255,255,0.022)';
+    if (F * z >= 10) {
+      ctx.fillStyle = 'rgba(255,255,255,0.025)';
       ctx.beginPath();
       const fx0 = Math.floor(x / F), fy0 = Math.floor(y / F);
       const fx1 = Math.ceil((x + this.w / z) / F), fy1 = Math.ceil((y + this.h / z) / F);
       for (let gy = fy0; gy <= fy1; gy++) {
-        for (let gx = fx0 + (((fx0 + gy) % 2) + 2) % 2; gx <= fx1; gx += 2) {
-          ctx.rect((gx * F - x) * z, (gy * F - y) * z, F * z, F * z);
-        }
+        for (let gx = fx0 + (((fx0 + gy) % 2) + 2) % 2; gx <= fx1; gx += 2) ctx.rect((gx * F - x) * z, (gy * F - y) * z, F * z, F * z);
       }
       ctx.fill();
     }
-    const levels: [number, string, number][] = [[1, 'rgba(255,255,255,0.03)', 9], [F, 'rgba(255,255,255,0.07)', 7], [F * 8, 'rgba(255,255,255,0.12)', 6], [F * 64, 'rgba(255,255,255,0.18)', 6]];
+    const levels: [number, string, number][] = [[1, 'rgba(255,255,255,0.03)', 8], [F, 'rgba(255,255,255,0.08)', 7], [F * 8, 'rgba(255,255,255,0.13)', 6], [F * 64, 'rgba(255,255,255,0.18)', 6]];
     ctx.lineWidth = 1;
     for (const [step, col, minPx] of levels) {
       if (step * z < minPx) continue;
@@ -773,25 +1139,55 @@ export class FactoryCanvas {
   }
 }
 
-/** Höhe der Kopfzeile über einer Gruppe (px) und Zoom, ab dem sie gezeigt wird */
-const HEADER_PX = 36;
-const HEADER_ZOOM = 1.5;
-/** Spaltenabstand des Auto-Layouts (m) */
-const GAP_X = 32;
-
 const SHORT: Record<string, string> = {
   Desc_SmelterMk1_C: 'SCH', Desc_FoundryMk1_C: 'GIE', Desc_ConstructorMk1_C: 'KON', Desc_AssemblerMk1_C: 'FAB', Desc_ManufacturerMk1_C: 'MAN',
   Desc_OilRefinery_C: 'RAF', Desc_Packager_C: 'UMF', Desc_Blender_C: 'MIX', Desc_HadronCollider_C: 'TB', Desc_Converter_C: 'KNV', Desc_QuantumEncoder_C: 'QK',
-  Desc_MinerMk1_C: 'M1', Desc_MinerMk2_C: 'M2', Desc_MinerMk3_C: 'M3', Desc_OilPump_C: 'ÖL', Desc_WaterPump_C: 'H₂O', Desc_FrackingSmasher_C: 'DR',
-  Desc_GeneratorCoal_C: 'KG', Desc_GeneratorFuel_C: 'TG', Desc_GeneratorNuclear_C: 'AKW', Desc_GeneratorBiomass_Automated_C: 'BIO', Desc_GeneratorGeoThermal_C: 'GEO',
+  Desc_MinerMk1_C: 'MINER 1', Desc_MinerMk2_C: 'MINER 2', Desc_MinerMk3_C: 'MINER 3', Desc_OilPump_C: 'ÖL', Desc_WaterPump_C: 'WASSER', Desc_FrackingSmasher_C: 'KOMPR.',
+  Desc_FrackingExtractor_C: 'QUELLE', Desc_GeneratorCoal_C: 'KOHLE', Desc_GeneratorFuel_C: 'TREIBST.', Desc_GeneratorNuclear_C: 'AKW', Desc_GeneratorBiomass_Automated_C: 'BIO',
+  Desc_GeneratorGeoThermal_C: 'GEO', Desc_ResourceSink_C: 'SINK', Desc_StorageContainerMk1_C: 'LAGER', Desc_PipeStorageTank_C: 'TANK',
 };
 const SHORT_EN: Record<string, string> = {
   Desc_SmelterMk1_C: 'SME', Desc_FoundryMk1_C: 'FDY', Desc_ConstructorMk1_C: 'CON', Desc_AssemblerMk1_C: 'ASM', Desc_ManufacturerMk1_C: 'MFG',
   Desc_OilRefinery_C: 'REF', Desc_Packager_C: 'PKG', Desc_Blender_C: 'BLD', Desc_HadronCollider_C: 'PA', Desc_Converter_C: 'CNV', Desc_QuantumEncoder_C: 'QE',
-  Desc_OilPump_C: 'OIL', Desc_FrackingSmasher_C: 'WELL', Desc_GeneratorCoal_C: 'COAL', Desc_GeneratorFuel_C: 'FUEL', Desc_GeneratorNuclear_C: 'NUC', Desc_GeneratorGeoThermal_C: 'GEO',
+  Desc_OilPump_C: 'OIL', Desc_WaterPump_C: 'WATER', Desc_FrackingSmasher_C: 'PRESS.', Desc_FrackingExtractor_C: 'WELL', Desc_GeneratorCoal_C: 'COAL',
+  Desc_GeneratorFuel_C: 'FUEL', Desc_GeneratorNuclear_C: 'NUC', Desc_StorageContainerMk1_C: 'STORAGE',
 };
 function shortCode(b: string) {
-  return (getLang() === 'en' ? SHORT_EN[b] : undefined) || SHORT[b] || buildingName(b).slice(0, 3).toUpperCase();
+  return (getLang() === 'en' ? SHORT_EN[b] : undefined) || SHORT[b] || (BUILDINGS[b] ? buildingName(b).slice(0, 4).toUpperCase() : b.toUpperCase());
+}
+
+function tintOf(n: NodeEntity) {
+  if (n.kind === 'machine') return BUILDING_TINT[nodeBuilding(n) || ''] || KIND_TINT.machine;
+  return KIND_TINT[n.kind] || '#3a4150';
+}
+
+function placeName(p: PlaceSpec) {
+  if (p.kind === 'source') return t('source');
+  if (p.kind === 'sink') return t('sink');
+  if (p.kind === 'note') return t('note');
+  return buildingName(p.building || '');
+}
+
+function dominantItem(items: Record<string, number>) {
+  let best: string | undefined, bv = 0;
+  for (const it in items) if (items[it] > bv) { bv = items[it]; best = it; }
+  return best;
+}
+
+function pointAt(p: number[], d: number): [number, number] {
+  for (let i = 2; i < p.length; i += 2) {
+    const len = Math.abs(p[i] - p[i - 2]) + Math.abs(p[i + 1] - p[i - 1]);
+    if (d <= len) { const f = len ? d / len : 0; return [p[i - 2] + (p[i] - p[i - 2]) * f, p[i - 1] + (p[i + 1] - p[i - 1]) * f]; }
+    d -= len;
+  }
+  return [p[p.length - 2], p[p.length - 1]];
+}
+
+function segDist(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
+  const dx = bx - ax, dy = by - ay;
+  const l2 = dx * dx + dy * dy;
+  const tt = l2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2)) : 0;
+  return Math.hypot(px - (ax + tt * dx), py - (ay + tt * dy));
 }
 
 function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
@@ -819,16 +1215,18 @@ function clip(ctx: CanvasRenderingContext2D, s: string, w: number) {
   return s.slice(0, lo) + '…';
 }
 
-export function addNodeAt(factoryId: string, partial: Partial<NodeEntity>, wx: number, wy: number): NodeEntity {
-  const step = useUI.getState().snap8 ? FOUNDATION : 1;
+/** Gebäude sofort an einer Weltposition platzieren (Kontextmenü). */
+export function placeAt(factoryId: string, spec: PlaceSpec, wx: number, wy: number): NodeEntity | null {
+  if (doc.readOnly) return null;
   const n: NodeEntity = {
-    id: uid(), type: 'node', factoryId, kind: 'machine', count: 1, clock: 1, sloops: 0, cols: 4, x: 0, y: 0, v: 0, lineId: useUI.getState().focusLine, ...partial,
+    id: uid(), type: 'node', factoryId, v: 0, kind: spec.kind, building: spec.building, recipe: spec.recipe, item: spec.item, rate: spec.rate, label: spec.label,
+    clock: 1, sloops: 0, x: 0, y: 0, rot: spec.rot, purity: spec.kind === 'extractor' ? 'normal' : undefined, lineId: useUI.getState().focusLine,
   };
-  const [w, h] = nodeSize(n);
-  n.x = snap(wx - w / 2, step); n.y = snap(wy - h / 2, step);
+  const [w, h] = footprint(n);
+  n.x = Math.round(wx - w / 2); n.y = Math.round(wy - h / 2);
   doc.put(n);
   useUI.getState().select([n.id]);
   return n;
 }
 
-export const isBuilding = (id: string) => !!BUILDINGS[id];
+export type { PortPos };

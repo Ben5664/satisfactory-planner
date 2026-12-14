@@ -6,6 +6,8 @@ import { t } from '../i18n';
 import { groupStats, mergeRates, type GroupStats, type Rates } from '../game/calc';
 import { fmt, itemName, itemColor, buildingName } from '../game/data';
 import { canvasRef } from './CanvasPane';
+import { factoryResult } from '../game/calc';
+import { IssueList } from './Inspector';
 
 function Chips({ rates, max = 4 }: { rates: Rates; max?: number }) {
   const e = Object.entries(rates).filter(([, v]) => v > 1e-3).sort((a, b) => b[1] - a[1]);
@@ -29,12 +31,12 @@ export function Overview() {
     const factories = doc.factories();
     const rows: { id: string; name: string; color: string; factoryId: string; factory: string; s: GroupStats }[] = [];
     const facStats: { id: string; name: string; s: GroupStats }[] = [];
-    const world = { power: 0, gen: 0, shards: 0, sloops: 0, raw: {} as Rates, inputs: {} as Rates, outputs: {} as Rates, machines: {} as Record<string, number>, lines: 0, bottleneck: 0 };
+    const world = { power: 0, gen: 0, shards: 0, sloops: 0, raw: {} as Rates, inputs: {} as Rates, outputs: {} as Rates, produced: {} as Rates, consumed: {} as Rates, machines: {} as Record<string, number>, lines: 0, bottleneck: 0 };
     for (const f of factories) {
       const fs = groupStats(doc, f.id, () => true);
       facStats.push({ id: f.id, name: f.name, s: fs });
       world.power += fs.power; world.gen += fs.gen; world.shards += fs.shards; world.sloops += fs.sloops; world.bottleneck += fs.bottleneck;
-      mergeRates(world.raw, fs.raw); mergeRates(world.outputs, fs.outputs); mergeRates(world.inputs, fs.inputs);
+      mergeRates(world.raw, fs.raw); mergeRates(world.outputs, fs.outputs); mergeRates(world.inputs, fs.inputs); mergeRates(world.produced, fs.produced); mergeRates(world.consumed, fs.consumed);
       for (const [b, c] of Object.entries(fs.machines)) world.machines[b] = (world.machines[b] || 0) + c;
       // Linien gesammelt in einem Durchlauf
       const byLine = new Map<string, Set<string>>();
@@ -119,6 +121,37 @@ export function Overview() {
                 <td>{f.s.bottleneck ? <span className="pill bad">⚠ {f.s.bottleneck}</span> : <span className="pill good">{t('ok')}</span>}</td>
               </tr>
             ))}
+          </tbody>
+        </table>
+      </section>
+
+      <section>
+        <h2>{t('issues')}</h2>
+        {data.facStats.every((f) => !factoryResult(doc, f.id).issues.length) && <div className="okmsg">✓ {t('noIssues')}</div>}
+        {data.facStats.filter((f) => factoryResult(doc, f.id).issues.length).map((f) => (
+          <div key={f.id} className="ov-issues">
+            <h4>{f.name} <small className="muted">({factoryResult(doc, f.id).issues.length})</small></h4>
+            <IssueList issues={factoryResult(doc, f.id).issues} max={8} factoryId={f.id} />
+          </div>
+        ))}
+      </section>
+
+      <section>
+        <h2>{t('itemBalance')}</h2>
+        <table className="tbl big">
+          <thead><tr><th>{t('item')}</th><th className="num">{t('raw')} / {t('inputsLabel')}</th><th className="num">{t('produced')}</th><th className="num">{t('consumed')}</th><th className="num">{t('outputsLabel')}</th></tr></thead>
+          <tbody>
+            {[...new Set([...Object.keys(w.produced), ...Object.keys(w.consumed), ...Object.keys(w.inputs), ...Object.keys(w.outputs)])]
+              .sort((a, b) => itemName(a).localeCompare(itemName(b)))
+              .map((it) => (
+                <tr key={it}>
+                  <td><i className="dot" style={{ background: itemColor(it) }} /> {itemName(it)}</td>
+                  <td className="num">{fmt((w.raw[it] || 0) + (w.inputs[it] || 0))}</td>
+                  <td className="num">{fmt(w.produced[it] || 0)}</td>
+                  <td className="num">{fmt(w.consumed[it] || 0)}</td>
+                  <td className="num">{fmt(w.outputs[it] || 0)}</td>
+                </tr>
+              ))}
           </tbody>
         </table>
       </section>

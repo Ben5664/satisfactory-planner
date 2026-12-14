@@ -3,7 +3,7 @@ import { doc } from '../model/doc';
 import { SETTINGS_ID } from '../model/types';
 import { useDocRev } from './hooks';
 import { t } from '../i18n';
-import { RECIPES, buildingName, recipeName, itemName, fmt } from '../game/data';
+import { RECIPES, BUILDINGS, buildingName, recipeName, itemName, fmt, MAX_TIER, maxBelt, maxPipe } from '../game/data';
 
 const ALT_IDS = Object.keys(RECIPES).filter((id) => RECIPES[id].alt);
 
@@ -23,10 +23,27 @@ export function Recipes() {
     }).sort((a, b) => itemName(RECIPES[a].out[0][0]).localeCompare(itemName(RECIPES[b].out[0][0])) || recipeName(a).localeCompare(recipeName(b)));
   }, [q]);
 
+  const tier = settings.tier ?? MAX_TIER;
+  const byTier: string[][] = Array.from({ length: MAX_TIER + 1 }, () => []);
+  for (const [id, b] of Object.entries(BUILDINGS)) if (b.k !== 'logistic' || b.u > 0) byTier[Math.min(MAX_TIER, b.u ?? 0)].push(id);
   return (
     <div className="recipes-view">
+      <section className="progress-box">
+        <h2>{t('progress')}</h2>
+        <div className="seg tiers">
+          {Array.from({ length: MAX_TIER + 1 }, (_, i) => (
+            <button key={i} disabled={ro} className={i === tier ? 'on' : ''} onClick={() => doc.put({ ...settings, id: SETTINGS_ID, type: 'settings', tier: i })}>{i}</button>
+          ))}
+        </div>
+        <div className="muted small">{t('tierInfo').replace('{b}', String(maxBelt(tier))).replace('{p}', String(maxPipe(tier)))}</div>
+        <div className="tier-list">
+          {byTier.map((ids, i) => ids.length ? (
+            <div key={i} className={i > tier ? 'locked' : ''}><b>{t('tier')} {i}</b> {ids.map((id) => buildingName(id)).join(' · ')}</div>
+          ) : null)}
+        </div>
+      </section>
       <header className="ov-head">
-        <h2>{t('recipes')} <small className="muted">{alts.size} / {ALT_IDS.length}</small></h2>
+        <h2>{t('altRecipes')} <small className="muted">{alts.size} / {ALT_IDS.length}</small></h2>
         <input placeholder={t('search')} value={q} onChange={(e) => setQ(e.target.value)} />
         {!ro && <button onClick={() => save(new Set([...alts, ...list]))}>{t('unlockAll')}</button>}
         {!ro && <button onClick={() => { const n = new Set(alts); list.forEach((id) => n.delete(id)); save(n); }}>{t('lockAll')}</button>}

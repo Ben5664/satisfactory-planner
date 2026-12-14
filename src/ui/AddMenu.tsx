@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { addNodeAt } from '../canvas/view';
+import { placeAt } from '../canvas/view';
 import { canvasRef } from './CanvasPane';
 import { doc } from '../model/doc';
 import { useUI } from '../state/ui';
@@ -7,12 +7,14 @@ import { t } from '../i18n';
 import { Picker } from './Picker';
 import { itemOptions, recipeOptions } from './options';
 import { createLineFromSelection } from './lineActions';
+import { CATALOG } from '../game/catalog';
+import { RECIPES, MAX_TIER } from '../game/data';
 
 export function AddMenu({ x, y, wx, wy, node, factoryId, onClose }: {
   x: number; y: number; wx: number; wy: number; node: string | null; factoryId: string; onClose(): void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [mode, setMode] = useState<'root' | 'machine' | 'source' | 'sink'>('root');
+  const [mode, setMode] = useState<'root' | 'building' | 'recipe' | 'source' | 'sink'>('root');
   useEffect(() => {
     const h = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) onClose(); };
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -22,42 +24,50 @@ export function AddMenu({ x, y, wx, wy, node, factoryId, onClose }: {
   }, [onClose]);
   const ro = doc.readOnly;
   const sel = useUI.getState().selection;
-  const style = { left: Math.min(x, window.innerWidth - 300), top: Math.min(y, window.innerHeight - 340) };
-  const alts = new Set(doc.settings().alts);
+  const style = { left: Math.min(x, window.innerWidth - 320), top: Math.min(y, window.innerHeight - 360) };
+  const set = doc.settings();
+  const tier = set.tier ?? MAX_TIER;
+  const alts = new Set(set.alts);
   const act = (f: () => void) => () => { f(); onClose(); };
+  const buildingOpts = CATALOG.filter((e) => e.u <= tier).map((e) => ({ value: e.key, label: e.label(), sub: e.icon }));
 
   if (ro) return null;
   return (
     <div className="ctx-menu" style={style} ref={ref}>
       {node && sel.size > 0 && mode === 'root' && (
         <>
-          <button onClick={act(() => canvasRef.current?.duplicate())}>{t('duplicate')}</button>
           <button onClick={act(() => canvasRef.current?.rotate())}>{t('rotate')}</button>
+          <button onClick={act(() => canvasRef.current?.duplicate())}>{t('duplicate')}</button>
+          <button onClick={act(() => canvasRef.current?.copy())}>{t('copy')}</button>
           <button onClick={act(() => createLineFromSelection(factoryId))}>{t('newLineFromSel')}</button>
-          <button className="danger" onClick={act(() => { doc.deleteNodes(factoryId, sel); useUI.getState().select([]); })}>{t('delete')} ({sel.size})</button>
+          <button className="danger" onClick={act(() => canvasRef.current?.deleteSelection())}>{t('delete')} ({sel.size})</button>
           <hr />
         </>
       )}
       {mode === 'root' && (
         <>
           <div className="ctx-title">{t('addHere')}</div>
-          <button onClick={() => setMode('machine')}>⚙ {t('machine')}…</button>
-          <button onClick={act(() => addNodeAt(factoryId, { kind: 'extractor', building: 'Desc_MinerMk2_C', item: 'Desc_OreIron_C', purity: 'normal', cols: 4 }, wx, wy))}>⛏ {t('extractor')}</button>
-          <button onClick={act(() => addNodeAt(factoryId, { kind: 'generator', building: 'Desc_GeneratorCoal_C', item: 'Desc_Coal_C', cols: 4 }, wx, wy))}>⚡ {t('generator')}</button>
+          <button onClick={() => setMode('building')}>▣ {t('building')}…</button>
+          <button onClick={() => setMode('recipe')}>⚙ {t('recipe')}…</button>
           <button onClick={() => setMode('source')}>⇥ {t('source')}…</button>
           <button onClick={() => setMode('sink')}>⇤ {t('sink')}…</button>
-          <button onClick={act(() => addNodeAt(factoryId, { kind: 'note' }, wx, wy))}>✎ {t('note')}</button>
+          <button onClick={act(() => placeAt(factoryId, { kind: 'note', rot: 0 }, wx, wy))}>✎ {t('note')}</button>
+          <button onClick={act(() => canvasRef.current?.paste({ x: wx, y: wy }))}>⎘ {t('paste')}</button>
           <hr />
           <button onClick={act(() => useUI.getState().set({ plannerOpen: true, plannerPreset: undefined, plannerAt: { x: wx, y: wy } }))}>✨ {t('planHere')}</button>
         </>
       )}
-      {mode === 'machine' && (
-        <Picker autoFocus value={undefined} options={recipeOptions(alts)} placeholder={t('recipe')}
-          onChange={(r) => { addNodeAt(factoryId, { kind: 'machine', recipe: r }, wx, wy); onClose(); }} />
+      {mode === 'building' && (
+        <Picker autoFocus value={undefined} options={buildingOpts} placeholder={t('building')}
+          onChange={(k) => { const e = CATALOG.find((c) => c.key === k)!; placeAt(factoryId, { ...e.spec, rot: 0 }, wx, wy); onClose(); }} />
+      )}
+      {mode === 'recipe' && (
+        <Picker autoFocus value={undefined} options={recipeOptions(alts, tier)} placeholder={t('recipe')}
+          onChange={(r) => { placeAt(factoryId, { kind: 'machine', recipe: r, building: RECIPES[r].b, rot: 0 }, wx, wy); onClose(); }} />
       )}
       {(mode === 'source' || mode === 'sink') && (
         <Picker autoFocus value={undefined} options={itemOptions(true)} placeholder={t('item')}
-          onChange={(item) => { addNodeAt(factoryId, { kind: mode, item, rate: mode === 'source' ? 60 : 0, label: mode === 'source' ? 'input' : undefined }, wx, wy); onClose(); }} />
+          onChange={(item) => { placeAt(factoryId, { kind: mode, item, rate: mode === 'source' ? 60 : 0, label: mode === 'source' ? 'input' : 'target', rot: 0 }, wx, wy); onClose(); }} />
       )}
     </div>
   );

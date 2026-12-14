@@ -33,6 +33,7 @@ export function TopBar() {
           <button title={t('redo') + ' (Strg+Y)'} disabled={doc.readOnly} onClick={() => doc.redo()}>↷</button>
           <button title={t('fit')} onClick={() => canvasRef.current?.fit()}>⤢</button>
           <label className="check" title={t('snap8')}><input type="checkbox" checked={ui.snap8} onChange={(e) => ui.set({ snap8: e.target.checked })} /> 8 m</label>
+          <label className="check" title={t('animation')}><input type="checkbox" checked={ui.anim} onChange={(e) => { localStorage.setItem('sp.anim', e.target.checked ? '1' : '0'); ui.set({ anim: e.target.checked }); }} /> ▶</label>
         </div>
       )}
       <div className="grow" />

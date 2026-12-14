@@ -1,4 +1,4 @@
-import { CRAFTABLE_ITEMS, ITEMS, RECIPES, BUILDINGS, itemName, recipeName, buildingName, itemColor, GENERATORS, EXTRACTORS, getLang } from '../game/data';
+import { CRAFTABLE_ITEMS, ITEMS, RECIPES, BUILDINGS, itemName, recipeName, buildingName, itemColor, EXTRACTORS, getLang, recipeUnlocked } from '../game/data';
 import type { Option } from './Picker';
 
 const cache = new Map<string, Option[]>();
@@ -13,18 +13,27 @@ export function itemOptions(all = false): Option[] {
   return cache.get(k)!;
 }
 
-export function recipeOptions(alts: Set<string>, current?: string): Option[] {
+/** Alle Rezepte (für das Kontextmenü), gesperrte ausgeblendet. */
+export function recipeOptions(alts: Set<string>, tier = 9, current?: string): Option[] {
   return Object.entries(RECIPES)
-    .filter(([id, r]) => !r.alt || alts.has(id) || id === current)
-    .map(([id, r]) => ({ value: id, label: recipeName(id), sub: buildingName(r.b) + (r.alt && !alts.has(id) ? ' 🔒' : '') }))
+    .filter(([id]) => recipeUnlocked(id, tier, alts) || id === current)
+    .map(([id, r]) => ({ value: id, label: recipeName(id), sub: buildingName(r.b) + (r.alt ? ' · Alt' : ''), color: itemColor(r.out[0][0]) }))
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
-export function generatorOptions(): Option[] {
-  return GENERATORS.map((id) => ({ value: id, label: buildingName(id) }));
+/** Rezepte, die ein bestimmtes Gebäude verarbeiten kann – wie die Rezeptauswahl im Spiel. */
+export function buildingRecipeOptions(building: string, alts: Set<string>, tier: number, current?: string): Option[] {
+  return Object.entries(RECIPES)
+    .filter(([id, r]) => (!building || r.b === building) && (recipeUnlocked(id, tier, alts) || id === current))
+    .map(([id, r]) => ({
+      value: id, label: recipeName(id), color: itemColor(r.out[0][0]),
+      sub: (r.alt ? 'Alt · ' : '') + r.in.map(([it, a]) => `${+(a * 60 / r.t).toFixed(2)} ${itemName(it)}`).join(' + ') + ' → ' + r.out.map(([it, a]) => `${+(a * 60 / r.t).toFixed(2)} ${itemName(it)}`).join(' + '),
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label));
 }
-export function extractorOptions(): Option[] {
-  return EXTRACTORS.map((id) => ({ value: id, label: buildingName(id) }));
+
+export function extractorOptions(tier = 9): Option[] {
+  return EXTRACTORS.filter((id) => (BUILDINGS[id].u ?? 0) <= tier).map((id) => ({ value: id, label: buildingName(id) }));
 }
 export function resourceOptions(building: string): Option[] {
   return (BUILDINGS[building]?.res || []).map((id) => ({ value: id, label: itemName(id), color: itemColor(id) }));

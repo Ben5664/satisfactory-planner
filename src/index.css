@@ -158,3 +158,31 @@ h4 { font-size: 12px; color: var(--muted); margin: 12px 0 4px; text-transform: u
 .panel form input { margin-bottom: 6px; }
 .world-view { max-width: 720px; }
 .code { margin: 6px 0; } .code code { background: #111; padding: 2px 6px; border-radius: 4px; }
+
+/* Palette nach Kategorien */
+.palette-sec { display: flex; flex-direction: column; gap: 6px; }
+.palette-sec .cat-head { background: none; border: none; padding: 4px 0; text-align: left; font-weight: 600; color: var(--muted, #9aa4b0); text-transform: uppercase; font-size: 11px; letter-spacing: .04em; }
+.palette { grid-template-columns: 1fr; gap: 3px; }
+.palette button { display: flex; align-items: center; gap: 6px; padding: 4px 6px; font-size: 12px; }
+.palette button .ico { width: 16px; text-align: center; opacity: .8; }
+.palette button .lbl { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette button.on { background: var(--accent); color: #1b1206; border-color: var(--accent); }
+.palette button:disabled { opacity: .4; }
+.palette button small { font-size: 10px; opacity: .8; }
+.tierpick { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: center; font-size: 11px; }
+.seg.mini button { padding: 2px 7px; font-size: 11px; }
+.seg button:disabled { opacity: .35; }
+.seg.tiers { flex-wrap: wrap; }
+.place-hint { padding: 4px 0; }
+/* Probleme */
+.issues { display: flex; flex-direction: column; gap: 3px; margin: 4px 0 8px; }
+.issue { text-align: left; font-size: 12px; padding: 4px 8px; border-radius: 6px; background: rgba(255,107,107,.1); border: 1px solid rgba(255,107,107,.35); color: #ffd0d0; }
+.issue.warn { background: rgba(242,193,78,.08); border-color: rgba(242,193,78,.35); color: #ffe6b0; }
+.issue:hover { filter: brightness(1.2); }
+.okmsg { color: #9fe29f; font-size: 12px; margin: 4px 0 8px; }
+.ov-issues { margin-bottom: 10px; }
+.rate.edge { cursor: pointer; }
+/* Fortschritt */
+.progress-box { margin-bottom: 18px; }
+.tier-list { margin-top: 8px; font-size: 12px; display: flex; flex-direction: column; gap: 3px; }
+.tier-list .locked { opacity: .45; }

@@ -61,7 +61,12 @@ export class LocalBackend implements Backend {
   private flush() {
     if (!this.doc || !this.worldId) return;
     clearTimeout(this.saveTimer);
-    localStorage.setItem('sp.world.' + this.worldId, JSON.stringify(this.doc.snapshot()));
+    try {
+      localStorage.setItem('sp.world.' + this.worldId, JSON.stringify(this.doc.snapshot()));
+    } catch {
+      // Browser-Speicher voll (sehr große Welt im lokalen Modus)
+      this.h?.onStatus('error', 'Browser-Speicher voll – diese Welt ist für den lokalen Modus zu groß. Bitte eine Online-Welt nutzen.');
+    }
   }
 
   sendOps(ops: Op[]) {

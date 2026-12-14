@@ -1,8 +1,7 @@
-import { RECIPES, FOUNDATION } from './data';
-import { nominal } from './calc';
-import { nodeSize } from './geometry';
+import { BUILDINGS, ITEMS, RECIPES, BELTS, PIPES } from './data';
+import { ports, footprint } from './geometry';
 import type { PlanResult } from './solver';
-import type { EdgeEntity, LineEntity, NodeEntity } from '../model/types';
+import type { EdgeEntity, LineEntity, NodeEntity, NodeKind } from '../model/types';
 import { uid } from '../model/types';
 
 export interface BuildOptions {
@@ -12,103 +11,469 @@ export interface BuildOptions {
   originX: number;
   originY: number;
   targets: { item: string; rate: number }[];
-  mineAsSource: boolean;
+  /** Höchste nutzbare Band- und Rohrstufe (1-basiert) */
+  beltMax: number;
+  pipeMax: number;
 }
 
-/** Maschinen pro Reihe: bei großen Gruppen eher quadratisch */
-export const autoCols = (count: number) => Math.min(count, Math.max(8, Math.ceil(Math.sqrt(count * 1.4))));
+/** Höchstens so viele Maschinen untereinander in einer Reihe. */
+const MAX_ROW = 16;
+const LANE = 4; // Abstand der Verteiler-Spuren (m)
+const MACHINE_GAP = 2;
+const EPS = 1e-6;
 
-/** Wandelt ein Optimierungsergebnis in Knoten und Verbindungen um. */
-export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeEntity[]; edges: EdgeEntity[] } {
-  const nodes: NodeEntity[] = [];
-  const base = { type: 'node' as const, factoryId: o.factoryId, v: 0, x: 0, y: 0, lineId: o.lineId, sloops: 0 };
-  for (const r of plan.recipes) {
-    const machines = Math.max(1, Math.ceil(r.machines / o.maxClock - 1e-6));
-    const clock = Math.round((r.machines / machines) * 1e6) / 1e6;
-    nodes.push({ ...base, id: uid(), kind: 'machine', recipe: r.recipe, count: machines, clock, cols: autoCols(machines) });
-  }
-  for (const [item, rate] of Object.entries(plan.mined)) {
-    nodes.push({ ...base, id: uid(), kind: 'source', item, rate: round(rate), count: 1, clock: 1, cols: 1, label: 'raw' });
-  }
-  for (const [item, rate] of Object.entries(plan.inputsUsed)) {
-    nodes.push({ ...base, id: uid(), kind: 'source', item, rate: round(rate), count: 1, clock: 1, cols: 1, label: 'input' });
-  }
-  for (const t of o.targets) {
-    if (t.item && t.rate > 0) nodes.push({ ...base, id: uid(), kind: 'sink', item: t.item, rate: t.rate, count: 1, clock: 1, cols: 1, label: 'target' });
-  }
-  for (const item of Object.keys(plan.surplus)) {
-    nodes.push({ ...base, id: uid(), kind: 'sink', item, rate: 0, count: 1, clock: 1, cols: 1, label: 'surplus' });
-  }
-  const edges = connectAll(nodes, o.factoryId);
-  layoutColumns(nodes, edges, o.originX, o.originY);
-  return { nodes, edges };
-}
-
+const isLiq = (item: string) => !!ITEMS[item]?.liq;
 const round = (v: number) => Math.round(v * 1e4) / 1e4;
 
-/** Verbindet jeden Erzeuger eines Items mit jedem Verbraucher. */
-export function connectAll(nodes: NodeEntity[], factoryId: string): EdgeEntity[] {
-  const prod = new Map<string, NodeEntity[]>(), cons = new Map<string, NodeEntity[]>();
-  for (const n of nodes) {
-    const nm = nominal(n);
-    for (const it in nm.nomOut) (prod.get(it) || prod.set(it, []).get(it)!).push(n);
-    const ins = n.kind === 'sink' && n.item ? { [n.item]: 1 } : nm.nomIn;
-    for (const it in ins) (cons.get(it) || cons.set(it, []).get(it)!).push(n);
-  }
+export function tierFor(rate: number, fluid: boolean, max: number): number {
+  const caps = fluid ? PIPES : BELTS;
+  for (let t = 1; t <= max; t++) if (caps[t - 1] >= rate - 1e-6) return t;
+  return max;
+}
+
+interface End { node: NodeEntity; port: number }
+interface IO { item: string; per: number; port: number; fluid: boolean } // per = pro Maschine bei 100 %
+interface Row { m: number; clock: number; busOf: number[]; y: number; ins: (End | null)[]; outs: (End | null)[] }
+interface Group {
+  recipe: string; b: string; total: number;
+  inItems: IO[]; outItems: IO[]; primary: number;
+  rows: Row[]; depth: number; order: number; l: number; w: number;
+  x: number; y: number; width: number; height: number;
+}
+interface ConsRef { g: Group; row: Row; j: number; rate: number; depth: number; order: number }
+interface Bus { cons: ConsRef[]; demand: number; sink?: string; ins: { end: End; rate: number }[] }
+interface Unit { g: Group; row: Row; j: number }
+
+/**
+ * Baut aus einem Optimierungsergebnis eine echte Anlage: einzelne Maschinen,
+ * Splitter-Ketten an den Eingängen, Merger-Ketten an den Ausgängen und Sammelbänder
+ * dazwischen – mit der kleinsten Bandstufe, die den Durchsatz schafft.
+ *
+ * Splitter teilen im Spiel gleichmäßig. Damit kein Sammelband zu wenig bekommt, liefert jede
+ * Maschinenreihe genau einem Sammelband zu; die Taktrate der Reihe ist so gewählt, dass die
+ * Menge exakt passt. Nur bei Nebenprodukten und Kreisläufen wird auf Verteiler zurückgegriffen.
+ */
+export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeEntity[]; edges: EdgeEntity[] } {
+  const nodes: NodeEntity[] = [];
   const edges: EdgeEntity[] = [];
-  for (const [it, ps] of prod) {
-    const cs = cons.get(it) || [];
-    // Zielsenken vor Überschuss-Senken bevorzugt: Überschuss nur bekommen, was übrig ist (rate 0 = Rest)
-    for (const p of ps) for (const c of cs) if (p !== c) edges.push({ id: uid(), type: 'edge', factoryId, from: p.id, to: c.id, item: it, v: 0 });
-  }
-  return edges;
-}
+  const cmax = (fluid: boolean) => (fluid ? PIPES[o.pipeMax - 1] : BELTS[o.beltMax - 1]);
+  const mk = (kind: NodeKind, p: Partial<NodeEntity>): NodeEntity => {
+    const n: NodeEntity = { id: uid(), type: 'node', factoryId: o.factoryId, v: 0, kind, x: 0, y: 0, clock: 1, sloops: 0, lineId: o.lineId, ...p };
+    nodes.push(n);
+    return n;
+  };
+  const link = (a: End, b: End, rate: number, fluid: boolean) => {
+    edges.push({ id: uid(), type: 'edge', factoryId: o.factoryId, v: 0, from: a.node.id, fp: a.port, to: b.node.id, tp: b.port, tier: tierFor(rate, fluid, fluid ? o.pipeMax : o.beltMax) });
+  };
 
-/** Spaltenlayout: Rohstoffe links, Ziele rechts. */
-export function layoutColumns(nodes: NodeEntity[], edges: EdgeEntity[], ox: number, oy: number) {
-  const outs = new Map<string, string[]>();
-  for (const e of edges) (outs.get(e.from) || outs.set(e.from, []).get(e.from)!).push(e.to);
-  const depth = new Map<string, number>();
-  for (const n of nodes) depth.set(n.id, 0);
-  // Längster Weg zu einer Senke (rückwärts), mit Begrenzung gegen Zyklen
-  for (let i = 0; i < nodes.length; i++) {
-    let changed = false;
-    for (const n of nodes) {
-      let d = 0;
-      for (const t of outs.get(n.id) || []) d = Math.max(d, (depth.get(t) || 0) + 1);
-      if (n.kind === 'sink') d = 0;
-      if (d !== depth.get(n.id) && d <= nodes.length) { depth.set(n.id, d); changed = true; }
+  // ---------- A) Rezeptgruppen und Mengenaufteilung ----------
+  const groups: Group[] = [];
+  for (const pr of plan.recipes) {
+    const r = RECIPES[pr.recipe];
+    if (!r || !(pr.machines > 1e-9)) continue;
+    const cpm = 60 / r.t;
+    const probe = { kind: 'machine', recipe: pr.recipe } as NodeEntity;
+    const ps = ports(probe);
+    const takePort = (out: boolean, fluid: boolean, used: Set<number>) => {
+      for (let i = 0; i < ps.length; i++) if (ps[i].out === out && ps[i].fluid === fluid && !used.has(i)) { used.add(i); return i; }
+      return -1;
+    };
+    const ui = new Set<number>(), uo = new Set<number>();
+    const io = (used: Set<number>, out: boolean) => ([item, a]: [string, number]) => ({ item, per: a * cpm, port: takePort(out, isLiq(item), used), fluid: isLiq(item) });
+    const [l, w] = footprint(probe);
+    groups.push({
+      recipe: pr.recipe, b: r.b, total: pr.machines,
+      inItems: r.in.map(io(ui, false)), outItems: r.out.map(io(uo, true)), primary: 0,
+      rows: [], depth: 1, order: groups.length, l, w, x: 0, y: 0, width: 0, height: 0,
+    });
+  }
+
+  const producers = new Map<string, { g: Group; j: number }[]>();
+  const consumers = new Map<string, Group[]>();
+  for (const g of groups) {
+    g.outItems.forEach((it, j) => (producers.get(it.item) || producers.set(it.item, []).get(it.item)!).push({ g, j }));
+    for (const it of g.inItems) (consumers.get(it.item) || consumers.set(it.item, []).get(it.item)!).push(g);
+  }
+
+  // Tiefe (längster Weg ab Rohstoffen)
+  const state = new Map<Group, number>();
+  const depthOf = (g: Group): number => {
+    const s = state.get(g);
+    if (s === -1) return 0;
+    if (s !== undefined) return s;
+    state.set(g, -1);
+    let d = 1;
+    for (const it of g.inItems) for (const p of producers.get(it.item) || []) if (p.g !== g) d = Math.max(d, depthOf(p.g) + 1);
+    state.set(g, d);
+    return d;
+  };
+  for (const g of groups) g.depth = depthOf(g);
+  const maxDepth = Math.max(1, ...groups.map((g) => g.depth));
+
+  // Ausgänge (Ziel + Überschuss) und Rohstoffquellen
+  const sinkSpecs = new Map<string, { label: string; rate: number }[]>();
+  const addSink = (item: string, label: string, rate: number) => { if (rate > EPS) (sinkSpecs.get(item) || sinkSpecs.set(item, []).get(item)!).push({ label, rate }); };
+  for (const t of o.targets) if (t.item && t.rate > 0) addSink(t.item, 'target', t.rate);
+  for (const [item, rate] of Object.entries(plan.surplus)) addSink(item, 'surplus', rate);
+  const srcSpecs = new Map<string, { label: string; rate: number }[]>();
+  const addSrc = (item: string, label: string, rate: number) => { if (rate > EPS) (srcSpecs.get(item) || srcSpecs.set(item, []).get(item)!).push({ label, rate }); };
+  for (const [item, rate] of Object.entries(plan.mined)) addSrc(item, 'raw', rate);
+  for (const [item, rate] of Object.entries(plan.inputsUsed)) addSrc(item, 'input', rate);
+
+  // Hauptprodukt je Gruppe: das erste Produkt, das gebraucht wird
+  for (const g of groups) {
+    const j = g.outItems.findIndex((it) => consumers.has(it.item) || sinkSpecs.has(it.item));
+    g.primary = Math.max(0, j);
+  }
+
+  const rowsFor = (g: Group, x: number, bus: number): Row[] => {
+    if (!(x > 1e-5)) return [];
+    const n = Math.max(1, Math.ceil(x / o.maxClock - EPS));
+    const clock = Math.round((x / n) * 1e7) / 1e7;
+    let per = MAX_ROW;
+    for (const it of [...g.inItems, ...g.outItems]) per = Math.min(per, Math.max(1, Math.floor(cmax(it.fluid) / (it.per * clock) + 1e-9)));
+    const L = Math.ceil(n / per);
+    const rows: Row[] = [];
+    for (let i = 0; i < L; i++) {
+      const busOf = g.outItems.map(() => -1);
+      busOf[g.primary] = bus;
+      rows.push({ m: Math.floor(n / L) + (i < n % L ? 1 : 0), clock, busOf, y: 0, ins: [], outs: [] });
     }
-    if (!changed) break;
-  }
-  // Quellen ganz nach links
-  let maxD = 0;
-  for (const d of depth.values()) maxD = Math.max(maxD, d);
-  for (const n of nodes) if (n.kind === 'source') depth.set(n.id, maxD);
+    return rows;
+  };
 
-  const cols = new Map<number, NodeEntity[]>();
-  for (const n of nodes) { const d = depth.get(n.id)!; (cols.get(d) || cols.set(d, []).get(d)!).push(n); }
-  const order = [...cols.keys()].sort((a, b) => b - a);
-  let x = ox;
-  const GAP_X = FOUNDATION * 4, GAP_Y = FOUNDATION * 3;
-  for (const d of order) {
-    const list = cols.get(d)!.sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
-    let y = oy, maxW = 0;
-    for (const n of list) {
-      const [w, h] = nodeSize(n);
-      n.x = x; n.y = y;
-      y += Math.ceil((h + GAP_Y) / FOUNDATION) * FOUNDATION;
-      maxW = Math.max(maxW, w);
+  const consByRow = new Map<Row, { bus: Bus; ref: ConsRef }[]>();
+  /** Verbraucher eines Items zu Sammelbändern bündeln (je höchstens eine volle Bandstufe). */
+  const busesFor = (item: string): Bus[] => {
+    const C = cmax(isLiq(item));
+    const cons: ConsRef[] = [];
+    for (const g of consumers.get(item) || []) {
+      const j = g.inItems.findIndex((it) => it.item === item);
+      if (g.inItems[j].port < 0) continue;
+      g.rows.forEach((row, r) => cons.push({ g, row, j, rate: g.inItems[j].per * row.clock * row.m, depth: g.depth, order: g.order * 1000 + r }));
     }
-    x += Math.ceil((maxW + GAP_X) / FOUNDATION) * FOUNDATION;
-  }
-}
+    cons.sort((a, b) => a.depth - b.depth || a.order - b.order);
+    const buses: Bus[] = [];
+    for (const c of cons) {
+      let last = buses[buses.length - 1];
+      if (last && last.demand + c.rate <= C + EPS) { last.cons.push(c); last.demand += c.rate; }
+      else buses.push((last = { cons: [c], demand: c.rate, ins: [] }));
+      (consByRow.get(c.row) || consByRow.set(c.row, []).get(c.row)!).push({ bus: last, ref: c });
+    }
+    return buses;
+  };
 
-const sortKey = (n: NodeEntity) =>
-  n.kind + (n.recipe ? RECIPES[n.recipe]?.b + RECIPES[n.recipe]?.n : n.item || '');
+  /** Reihe an einer Maschinengrenze teilen (vor dem Bauen); Verbraucher-Bezüge werden mitgeteilt. */
+  const fanRows = new Set<Row>();
+  const splitRow = (g: Group, row: Row, k: number): Row => {
+    const nr: Row = { m: k, clock: row.clock, busOf: [...row.busOf], y: 0, ins: [], outs: [] };
+    row.m -= k;
+    g.rows.splice(g.rows.indexOf(row) + 1, 0, nr);
+    for (const { bus, ref } of consByRow.get(row) || []) {
+      const per = g.inItems[ref.j].per * row.clock;
+      ref.rate = per * row.m;
+      const nref: ConsRef = { ...ref, row: nr, rate: per * k };
+      bus.cons.splice(bus.cons.indexOf(ref) + 1, 0, nref);
+      (consByRow.get(nr) || consByRow.set(nr, []).get(nr)!).push({ bus, ref: nref });
+    }
+    return nr;
+  };
+
+  // Zuteilung der Erzeuger zu den Sammelbändern. Feste Reihen (Nebenprodukte, schon festgelegte
+  // Gruppen) kommen ungeteilt oder an Maschinengrenzen geteilt auf ein Band. Den Rest füllen frei
+  // teilbare Erzeuger exakt auf: Rohstoffquellen und Gruppen, deren Taktrate noch wählbar ist.
+  // Was übrig bleibt, geht an die Ausgänge (Ziel/Überschuss).
+  const busMap = new Map<string, Bus[]>();
+  const alloc = new Map<Group, { bus: number; amt: number }[]>();
+  const srcAlloc = new Map<string, { label: string; bus: number; amt: number }[]>();
+  const fanout = new Map<string, { u: Unit; rate: number; parts: { bus: number; amt: number }[] }[]>();
+  const processed = new Set<Group>();
+  const unitRate = (u: Unit) => u.g.outItems[u.j].per * u.row.clock * u.row.m;
+  const allocate = (item: string) => {
+    const buses = busesFor(item);
+    busMap.set(item, buses);
+    const left = buses.map((b) => b.demand);
+    const argmax = () => { let bi = 0; for (let i = 1; i < left.length; i++) if (left[i] > left[bi]) bi = i; return bi; };
+    const fixed: Unit[] = [];
+    const free: { g?: Group; label?: string; amt: number }[] = [];
+    for (const s of srcSpecs.get(item) || []) free.push({ label: s.label, amt: s.rate });
+    const ps = [...(producers.get(item) || [])].sort((a, b) => a.g.depth - b.g.depth || a.g.order - b.g.order);
+    for (const p of ps) {
+      if (processed.has(p.g)) for (const row of p.g.rows) fixed.push({ g: p.g, row, j: p.j });
+      else free.push({ g: p.g, amt: p.g.total * p.g.outItems[p.j].per });
+    }
+    const putRow = (u: Unit, bi: number) => { u.row.busOf[u.j] = bi; left[bi] -= unitRate(u); };
+    // 1) feste Reihen ungeteilt aufs Band mit dem größten offenen Bedarf
+    let rest: Unit[] = [];
+    for (const u of fixed.sort((a, b) => unitRate(b) - unitRate(a))) {
+      const bi = left.length ? argmax() : -1;
+      if (bi >= 0 && left[bi] >= unitRate(u) - EPS) putRow(u, bi); else rest.push(u);
+    }
+    // 2) übrige feste Reihen an Maschinengrenzen teilen, um offene Lücken zu füllen
+    const rest2: Unit[] = [];
+    for (const u of rest) {
+      const q = u.g.outItems[u.j].per * u.row.clock;
+      let done = false;
+      while (!done && left.length && !fanRows.has(u.row)) {
+        const bi = argmax();
+        const k = Math.min(u.row.m, Math.floor((left[bi] + EPS) / q));
+        if (k <= 0) break;
+        if (k === u.row.m) { putRow(u, bi); done = true; } else putRow({ ...u, row: splitRow(u.g, u.row, k) }, bi);
+      }
+      if (!done) rest2.push(u);
+    }
+    rest = rest2;
+    // 3) teilbare Erzeuger füllen exakt auf (Reste unter 0,001/min sind Rundung)
+    const spare: typeof free = [];
+    let bi = 0;
+    const put = (f: (typeof free)[number], bus: number, amt: number) => {
+      if (f.g) (alloc.get(f.g) || alloc.set(f.g, []).get(f.g)!).push({ bus, amt });
+      else (srcAlloc.get(item) || srcAlloc.set(item, []).get(item)!).push({ label: f.label!, bus, amt });
+    };
+    for (const f of free) {
+      let have = f.amt;
+      while (have > 1e-3 && bi < left.length) {
+        const amt = Math.min(have, left[bi]);
+        if (amt > 1e-3) put(f, bi, amt);
+        left[bi] -= amt; have -= amt;
+        if (left[bi] <= 1e-3) bi++;
+      }
+      if (have > 1e-3) spare.push({ ...f, amt: have });
+    }
+    // 4) Ausgänge: Reste auf eigene Sammelbänder bis zur Bandgrenze
+    const sinks = sinkSpecs.get(item);
+    if (sinks?.length) {
+      const C = cmax(isLiq(item));
+      const label = sinks.some((x) => x.label === 'target') ? 'target' : 'surplus';
+      const first = buses.length;
+      const sinkBus = (need: number) => {
+        for (let i = first; i < buses.length; i++) if (buses[i].demand + need <= C + EPS) return i;
+        buses.push({ cons: [], demand: 0, sink: label, ins: [] });
+        left.push(0);
+        return buses.length - 1;
+      };
+      for (const u of rest) { const r = unitRate(u); const i = sinkBus(r); u.row.busOf[u.j] = i; buses[i].demand += r; }
+      rest = [];
+      for (const f of spare) {
+        let have = f.amt;
+        while (have > 1e-3) {
+          const i = sinkBus(Math.min(have, 1e-3 * 2));
+          const amt = Math.min(have, C - buses[i].demand);
+          put(f, i, amt); buses[i].demand += amt; have -= amt;
+        }
+      }
+    } else {
+      for (const f of spare) put(f, Math.max(0, buses.length - 1), f.amt);
+    }
+    // 5) Notlösung: feste Reihen, die nirgends passen, per Splitter aufteilen
+    if (rest.length && buses.length) {
+      const fan = fanout.get(item) || fanout.set(item, []).get(item)!;
+      for (const u of rest) {
+        const parts: { bus: number; amt: number }[] = [];
+        let have = unitRate(u);
+        for (let i = 0; i < left.length && have > EPS; i++) {
+          const amt = Math.min(have, left[i]);
+          if (amt > EPS) { parts.push({ bus: i, amt }); left[i] -= amt; have -= amt; }
+        }
+        if (have > EPS) parts.push({ bus: buses.length - 1, amt: have });
+        if (parts.length === 1) u.row.busOf[u.j] = parts[0].bus;
+        else { fan.push({ u, rate: unitRate(u), parts }); fanRows.add(u.row); u.row.busOf[u.j] = -2; }
+      }
+    }
+  };
+  const ready = (item: string, self: Group) =>
+    (consumers.get(item) || []).every((c) => c !== self && processed.has(c)) &&
+    (producers.get(item) || []).every((p) => p.j === p.g.primary || processed.has(p.g));
+  for (const g of [...groups].sort((a, b) => b.depth - a.depth || a.order - b.order)) {
+    const main = g.outItems[g.primary];
+    if (main && !busMap.has(main.item) && ready(main.item, g)) allocate(main.item);
+    const al = alloc.get(g);
+    g.rows = al?.length ? al.flatMap((a) => rowsFor(g, a.amt / main.per, a.bus)) : rowsFor(g, g.total, -1);
+    processed.add(g);
+  }
+  // Übrige Items (Nebenprodukte, Kreisläufe, reine Rohstoffe) – alle Reihen stehen jetzt fest
+  for (const item of new Set<string>([...consumers.keys(), ...sinkSpecs.keys(), ...producers.keys()])) if (!busMap.has(item)) allocate(item);
+
+  // ---------- B) Gebäude platzieren ----------
+  for (const g of groups) {
+    const nIn = g.inItems.length, nOut = g.outItems.length;
+    const pitch = g.w + MACHINE_GAP;
+    g.width = (nIn ? nIn * LANE + 2 : 0) + g.l + (nOut ? nOut * LANE + 2 : 0);
+    g.height = g.rows.reduce((s, r) => s + r.m * pitch + 6, 0);
+  }
+  const columns: Group[][] = [];
+  for (let d = 1; d <= maxDepth; d++) columns.push(groups.filter((g) => g.depth === d));
+  const colX: number[] = [];
+  const chanW = 16; // Platz für Sammelbänder vor jeder Spalte
+  let x = o.originX;
+  colX[0] = x;
+  x += 6 + chanW;
+  for (let c = 0; c < columns.length; c++) {
+    colX[c + 1] = x;
+    x += Math.max(8, ...columns[c].map((g) => g.width)) + chanW;
+  }
+  colX[maxDepth + 1] = x;
+
+  for (let c = 0; c < columns.length; c++) {
+    let y = o.originY;
+    for (const g of columns[c]) {
+      g.x = colX[c + 1]; g.y = y;
+      buildGroup(g);
+      y += g.height + 10;
+    }
+  }
+
+  function buildGroup(g: Group) {
+    const nIn = g.inItems.length;
+    const mx = g.x + (nIn ? nIn * LANE + 2 : 0);
+    const pitch = g.w + MACHINE_GAP;
+    let y = g.y;
+    for (const row of g.rows) {
+      const m = row.m;
+      row.y = y;
+      const ms: NodeEntity[] = [];
+      for (let k = 0; k < m; k++) ms.push(mk('machine', { recipe: g.recipe, building: g.b, clock: row.clock, x: mx, y: y + k * pitch, rot: 0 }));
+      // Eingänge: Splitter-Ketten links
+      g.inItems.forEach((it, j) => {
+        row.ins[j] = null;
+        if (it.port < 0) return;
+        const per = it.per * row.clock;
+        if (m === 1) { row.ins[j] = { node: ms[0], port: it.port }; return; }
+        const lx = g.x + j * LANE;
+        const sp: NodeEntity[] = [];
+        for (let k = 0; k < m - 1; k++) sp.push(mk(it.fluid ? 'psplit' : 'splitter', { x: lx, y: Math.round(portY(ms[k], it.port) - 1), rot: 1 }));
+        for (let k = 0; k < m - 1; k++) {
+          link({ node: sp[k], port: 2 }, { node: ms[k], port: it.port }, per, it.fluid);
+          const next: End = k < m - 2 ? { node: sp[k + 1], port: 0 } : { node: ms[m - 1], port: it.port };
+          link({ node: sp[k], port: 1 }, next, per * (m - k - 1), it.fluid);
+        }
+        row.ins[j] = { node: sp[0], port: 0 };
+      });
+      // Ausgänge: Merger-Ketten rechts
+      g.outItems.forEach((it, j) => {
+        row.outs[j] = null;
+        if (it.port < 0) return;
+        const per = it.per * row.clock;
+        if (m === 1) { row.outs[j] = { node: ms[0], port: it.port }; return; }
+        const lx = mx + g.l + 2 + j * LANE;
+        const mg: NodeEntity[] = [];
+        for (let k = 1; k < m; k++) mg.push(mk(it.fluid ? 'pmerge' : 'merger', { x: lx, y: Math.round(portY(ms[k], it.port) - 1), rot: 1 }));
+        link({ node: ms[0], port: it.port }, { node: mg[0], port: 0 }, per, it.fluid);
+        for (let k = 1; k < m; k++) {
+          link({ node: ms[k], port: it.port }, { node: mg[k - 1], port: 2 }, per, it.fluid);
+          if (k < m - 1) link({ node: mg[k - 1], port: 3 }, { node: mg[k], port: 0 }, per * (k + 1), it.fluid);
+        }
+        row.outs[j] = { node: mg[m - 2], port: 3 };
+      });
+      y += m * pitch + 6;
+    }
+  }
+
+  // ---------- C) Sammelbänder je Item ----------
+  let srcY = o.originY, sinkY = o.originY;
+  const newSource = (item: string, label: string, rate: number): End => {
+    const n = mk('source', { item, rate: round(rate), label, x: colX[0], y: srcY });
+    srcY += 8;
+    return { node: n, port: 0 };
+  };
+  const chanCount = new Map<number, number>();
+  for (const [item, buses] of busMap) {
+    const fluid = isLiq(item);
+    for (const p of producers.get(item) || []) for (const row of p.g.rows) {
+      const end = row.outs[p.j], b = row.busOf[p.j];
+      if (end && b >= 0 && buses[b]) buses[b].ins.push({ end, rate: p.g.outItems[p.j].per * row.clock * row.m });
+    }
+    for (const s of srcAlloc.get(item) || []) buses[s.bus]?.ins.push({ end: newSource(item, s.label, s.amt), rate: s.amt });
+    for (const f of fanout.get(item) || []) {
+      const end = f.u.row.outs[f.u.j];
+      if (!end) continue;
+      const n = end.node;
+      const [fx] = footprint(n);
+      const outsE = splitChain(end, f.parts.length, n.x + fx + 3, n.y + 2, fluid, f.rate, 0);
+      f.parts.forEach((p, i) => buses[p.bus]?.ins.push({ end: outsE[i], rate: p.amt }));
+    }
+    for (const bus of buses) buildBus(item, bus, fluid);
+  }
+
+  function buildBus(item: string, bus: Bus, fluid: boolean) {
+    if (!bus.ins.length) return;
+    let cons: { end: End; rate: number; depth: number }[];
+    if (bus.sink) {
+      const n = mk('sink', { item, rate: bus.sink === 'target' ? round(bus.demand) : 0, label: bus.sink, x: colX[maxDepth + 1], y: sinkY });
+      sinkY += 8;
+      cons = [{ end: { node: n, port: 0 }, rate: bus.demand, depth: maxDepth + 1 }];
+    } else {
+      cons = [];
+      for (const c of bus.cons) { const end = c.row.ins[c.j]; if (end) cons.push({ end, rate: c.rate, depth: c.depth }); }
+    }
+    if (!cons.length) return;
+    const col = Math.min(...cons.map((c) => c.depth));
+    const slot = chanCount.get(col) || 0;
+    chanCount.set(col, slot + 1);
+    const bx = colX[col] - chanW + 2 + (slot % 3) * LANE + Math.floor(slot / 3) * 0.5;
+    const by = Math.round(Math.min(...cons.map((c) => c.end.node.y), ...bus.ins.map((i) => i.end.node.y)));
+    const total = bus.ins.reduce((s, i) => s + i.rate, 0);
+    if (bus.ins.length === 1 && cons.length === 1) { link(bus.ins[0].end, cons[0].end, total, fluid); return; }
+    let trunk: End;
+    let yy = by;
+    if (bus.ins.length === 1) trunk = bus.ins[0].end;
+    else {
+      const r = mergeChain(bus.ins, bx, yy, fluid, total);
+      trunk = r.end; yy = r.y + 3;
+    }
+    if (cons.length === 1) { link(trunk, cons[0].end, total, fluid); return; }
+    const outsE = splitChain(trunk, cons.length, bx, yy, fluid, total, 1);
+    cons.forEach((c, i) => link(outsE[i], c.end, c.rate, fluid));
+  }
+
+  /** Splitter-Kette (senkrecht, Drehung 1): liefert k Ausgänge. */
+  function splitChain(input: End, k: number, x0: number, y0: number, fluid: boolean, rate: number, rot: number): End[] {
+    const res: End[] = [];
+    let prev = input;
+    let y = y0;
+    const t = Math.max(1, Math.ceil((k - 1) / 2));
+    for (let i = 0; i < t; i++) {
+      const s = mk(fluid ? 'psplit' : 'splitter', { x: Math.round(x0), y: Math.round(y), rot });
+      link(prev, { node: s, port: 0 }, rate, fluid);
+      const sides = rot === 1 ? [2, 3] : [3, 2];
+      for (const p of sides) if (res.length < k - (i === t - 1 ? 1 : 0)) res.push({ node: s, port: p });
+      prev = { node: s, port: 1 };
+      y += 4;
+    }
+    if (res.length < k) res.push(prev);
+    return res.slice(0, k);
+  }
+
+  /** Merger-Kette (senkrecht): nimmt alle Eingänge auf und liefert den Sammelstrang. */
+  function mergeChain(ins: { end: End; rate: number }[], x0: number, y0: number, fluid: boolean, rate: number): { end: End; y: number } {
+    let y = y0;
+    let idx = 0;
+    let prev: End | null = null;
+    while (idx < ins.length) {
+      const m = mk(fluid ? 'pmerge' : 'merger', { x: Math.round(x0), y: Math.round(y), rot: 1 });
+      if (prev) link(prev, { node: m, port: 0 }, rate, fluid);
+      else { link(ins[idx].end, { node: m, port: 0 }, ins[idx].rate, fluid); idx++; }
+      for (const p of [2, 1]) if (idx < ins.length) { link(ins[idx].end, { node: m, port: p }, ins[idx].rate, fluid); idx++; }
+      prev = { node: m, port: 3 };
+      y += 4;
+    }
+    return { end: prev!, y: y - 4 };
+  }
+
+  function portY(n: NodeEntity, port: number) {
+    const p = ports(n)[port];
+    const [, fy] = footprint(n);
+    return n.y + (p ? p.t * fy : fy / 2);
+  }
+
+  return { nodes, edges };
+}
 
 export function newLine(factoryId: string, name: string, color: string): LineEntity {
   return { id: uid(), type: 'line', factoryId, name, color, v: 0 };
 }
 
 export const LINE_COLORS = ['#fa9549', '#5fb0ff', '#7ad37a', '#e66a9a', '#c79bff', '#ffd35c', '#4fd1c5', '#ff7b6b', '#9aa7ff', '#b5e35c'];
+
+/** Für Tests/Fallback: Gebäude-Grundfläche eines Rezepts. */
+export const recipeFootprint = (recipe: string) => { const b = BUILDINGS[RECIPES[recipe]?.b]; return b ? [b.l, b.w] : [8, 8]; };

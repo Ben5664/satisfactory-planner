@@ -1,0 +1,620 @@
+import { BUILDINGS, ITEMS, PURITY, RECIPES, BELTS, PIPES, machinePower, shardsFor } from './data';
+import { nodeBuilding, ports, type PortDef } from './geometry';
+import type { EdgeEntity, NodeEntity } from '../model/types';
+
+/**
+ * Durchsatz-Simulation einer Fabrik im eingeschwungenen Zustand.
+ *
+ * Jede Verbindung (Band/Rohr) hat ein Angebot (was oben herauskommen will), eine Aufnahme
+ * (was unten angenommen wird) und eine Kapazität (Mk-Stufe). Der Fluss ist das Minimum.
+ * Gebäude rechnen vorwärts ihre Angebote und rückwärts ihre Aufnahme aus (Rückstau).
+ * Splitter verteilen gleichmäßig mit Überlauf, Merger nehmen gleichmäßig mit Rückstau auf –
+ * wie im Spiel. Iteriert wird bis zum Fixpunkt.
+ */
+
+export type Rates = Record<string, number>;
+
+export type IssueKind =
+  | 'noRecipe' | 'noInput' | 'starved' | 'beltIn' | 'beltOut' | 'blocked' | 'unconnectedOut'
+  | 'wrongItem' | 'portType' | 'beltLimit' | 'target' | 'noFuel' | 'unused';
+
+export interface Issue { kind: IssueKind; node?: string; edge?: string; item?: string; a?: number; b?: number; tier?: number }
+
+export interface NodeSim {
+  eff: number;
+  nomIn: Rates; nomOut: Rates;
+  in: Rates; out: Rates;
+  /** Unverbundene Eingänge, die als extern versorgt gelten */
+  ext?: Rates;
+  power: number; powerMax: number; gen: number; genMax: number;
+  shards: number; sloops: number;
+  issues: Issue[];
+}
+
+export interface EdgeSim {
+  flow: number; cap: number; offer: number; acc: number;
+  items: Rates; fluid: boolean; tier: number;
+  /** Band ist der Engpass (oben wollen mehr rein, unten würden mehr nehmen) */
+  limit: boolean;
+  bad?: string;
+  fp: number; tp: number;
+}
+
+export interface SimResult {
+  nodes: Map<string, NodeSim>;
+  edges: Map<string, EdgeSim>;
+  power: number; powerMax: number; gen: number;
+  issues: Issue[];
+  iterations: number;
+}
+
+export interface SimOptions { blockOut: boolean; extIn: boolean; maxIt?: number }
+
+const INF = Number.POSITIVE_INFINITY;
+const EPS = 1e-9;
+
+/** Wasserstand: wie viel bekommt ein unbegrenzter Teilnehmer, wenn sich total mit den anderen (je Obergrenze) teilt. */
+export function fairShare(total: number, others: number[]): number {
+  if (!(total > 0)) return 0;
+  if (total === INF) return INF;
+  const s = others.length > 1 ? [...others].sort((a, b) => a - b) : others;
+  let rem = total, k = s.length + 1;
+  for (const o of s) {
+    if (o * k >= rem) break;
+    rem -= o; k--;
+  }
+  return rem / k;
+}
+
+const T_MACHINE = 1, T_EXTRACT = 2, T_GEN = 3, T_SOURCE = 4, T_SPLIT = 5, T_MERGE = 6, T_STORE = 7, T_SINK = 8, T_AWESOME = 9, T_NONE = 0;
+
+interface Info {
+  n: NodeEntity;
+  t: number;
+  ports: PortDef[];
+  ins: number[]; // Kanten rein
+  outs: number[]; // Kanten raus
+  outByPort: Map<number, number[]>;
+  need: Rates; // pro Minute bei 100 %
+  needKeys: string[];
+  prod: { item: string; rate: number; port: number; mix: Rates }[];
+  rate: number; // Quelle / Senke / Extraktor
+  item?: string;
+  genMax: number;
+  powerMax: number;
+  esup: number; eout: number; eff: number;
+  extItems?: Set<string>;
+  mixConst?: Rates;
+}
+
+export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, EdgeEntity>, opt: SimOptions): SimResult {
+  const infos: Info[] = [];
+  const index = new Map<string, number>();
+  for (const n of nodeMap.values()) {
+    if (n.kind === 'note') continue;
+    index.set(n.id, infos.length);
+    infos.push(makeInfo(n));
+  }
+
+  // Kanten
+  const E: EdgeEntity[] = [];
+  const from: number[] = [], to: number[] = [], fpA: number[] = [], tpA: number[] = [];
+  const cap: number[] = [], fluidA: boolean[] = [], tierA: number[] = [];
+  const edgeIssues: Issue[] = [];
+  const usedIn = new Map<number, Set<number>>(), usedOut = new Map<number, Set<number>>();
+  for (const e of edgeMap.values()) {
+    const a = index.get(e.from), b = index.get(e.to);
+    if (a === undefined || b === undefined) continue;
+    const A = infos[a], B = infos[b];
+    const fp = e.fp ?? firstPort(A.ports, true, usedOut.get(a));
+    const tp = e.tp ?? firstPort(B.ports, false, usedIn.get(b));
+    (usedOut.get(a) || usedOut.set(a, new Set()).get(a)!).add(fp);
+    (usedIn.get(b) || usedIn.set(b, new Set()).get(b)!).add(tp);
+    const pa = A.ports[fp], pb = B.ports[tp];
+    const fluid = pa ? pa.fluid : !!pb?.fluid;
+    const tier = e.tier ?? (fluid ? 2 : 6);
+    let c = fluid ? PIPES[Math.min(Math.max(tier, 1), 2) - 1] : BELTS[Math.min(Math.max(tier, 1), 6) - 1];
+    if (!pa || !pb || !pa.out || pb.out || pa.fluid !== pb.fluid) {
+      c = 0;
+      edgeIssues.push({ kind: 'portType', edge: e.id, node: e.to, item: pa?.fluid ? 'pipe' : 'belt' });
+    }
+    const k = E.length;
+    E.push(e); from.push(a); to.push(b); fpA.push(fp); tpA.push(tp); cap.push(c); fluidA.push(fluid); tierA.push(tier);
+    A.outs.push(k);
+    const lst = A.outByPort.get(fp); if (lst) lst.push(k); else A.outByPort.set(fp, [k]);
+    B.ins.push(k);
+  }
+  const M = E.length;
+  const offer = new Float64Array(M);
+  const acc = new Float64Array(M);
+  for (let k = 0; k < M; k++) acc[k] = cap[k];
+  const mix: (Rates | null)[] = new Array(M).fill(null);
+  const wrong: (string | undefined)[] = new Array(M).fill(undefined);
+
+  // Externe Eingänge (Option): benötigte Items ohne passende Zuleitung
+  if (opt.extIn) {
+    for (const I of infos) {
+      if ((I.t !== T_MACHINE && I.t !== T_GEN) || !I.needKeys.length) continue;
+      if (I.ins.length === 0) { I.extItems = new Set(I.needKeys); continue; }
+    }
+  }
+
+  const supply = (k: number) => Math.min(offer[k], cap[k]);
+  const accept = (k: number) => Math.min(acc[k], cap[k]);
+
+  // Reihenfolge: topologisch (Kahn), Kreise in Indexreihenfolge anhängen
+  const order: number[] = [];
+  {
+    const NN = infos.length;
+    const indeg = new Int32Array(NN);
+    for (let k = 0; k < M; k++) indeg[to[k]]++;
+    const q: number[] = [];
+    for (let i = 0; i < NN; i++) if (!indeg[i]) q.push(i);
+    const seen = new Uint8Array(NN);
+    let head = 0, scan = 0;
+    while (order.length < NN) {
+      if (head >= q.length) { while (scan < NN && seen[scan]) scan++; if (scan >= NN) break; q.push(scan); }
+      const i = q[head++];
+      if (seen[i]) continue;
+      seen[i] = 1; order.push(i);
+      for (const k of infos[i].outs) if (--indeg[to[k]] <= 0 && !seen[to[k]]) q.push(to[k]);
+    }
+  }
+
+  // Optimistischer Start: jede Verbindung trägt anfangs, was sie tragen könnte. So findet die
+  // Iteration den Zustand mit vollem Durchsatz auch bei Kreisläufen (z. B. Wasser-Rückführung),
+  // statt in einem gegenseitigen Stau hängenzubleiben.
+  {
+    const types: (Set<string> | null)[] = new Array(M).fill(null);
+    for (const I of infos) {
+      if (I.t === T_MACHINE || I.t === T_GEN) {
+        for (const p of I.prod) for (const k of I.outByPort.get(p.port) || []) types[k] = new Set([p.item]);
+      } else if ((I.t === T_EXTRACT || I.t === T_SOURCE) && I.item) {
+        for (const k of I.outs) types[k] = new Set([I.item]);
+      }
+    }
+    for (let pass = 0; pass < 50; pass++) {
+      let changed = false;
+      for (const i of order) {
+        const I = infos[i];
+        if (I.t !== T_SPLIT && I.t !== T_MERGE && I.t !== T_STORE) continue;
+        let u: Set<string> | null = null;
+        for (const k of I.ins) if (types[k]) { if (!u) u = new Set(types[k]); else for (const it of types[k]!) u.add(it); }
+        if (!u) continue;
+        for (const k of I.outs) if (!types[k] || types[k]!.size < u.size) { types[k] = u; changed = true; }
+      }
+      if (!changed) break;
+    }
+    for (let k = 0; k < M; k++) {
+      const t = types[k];
+      if (!t || !cap[k]) continue;
+      const m: Rates = {};
+      for (const it of t) m[it] = 1 / t.size;
+      mix[k] = m;
+      offer[k] = cap[k];
+    }
+  }
+
+  let delta = 0;
+  let nominal = false;
+  // Dämpfung gegen Pendeln (Splitter/Merger/Maschinen beeinflussen sich gegenseitig)
+  let damp = 1;
+  // Nur Gebäude neu rechnen, deren Umgebung sich geändert hat (große Fabriken!)
+  const NN = infos.length;
+  const dirtyF = new Uint8Array(NN).fill(1), dirtyB = new Uint8Array(NN).fill(1);
+  const isMergeLike = new Uint8Array(NN);
+  for (let i = 0; i < NN; i++) isMergeLike[i] = infos[i].t === T_MERGE || infos[i].t === T_STORE ? 1 : 0;
+  const TOL = 1e-7;
+  const touchDown = (k: number) => { dirtyF[to[k]] = 1; dirtyB[to[k]] = 1; };
+  const setOffer = (k: number, v: number) => {
+    const o = offer[k];
+    if (damp < 1 && isFinite(o) && isFinite(v)) v = o + (v - o) * damp;
+    const d = o === v ? 0 : (o === INF || v === INF ? 1e6 : Math.abs(o - v));
+    if (d > delta) delta = d;
+    offer[k] = v;
+    if (d > TOL * (1 + Math.abs(v))) touchDown(k);
+  };
+  const setAcc = (k: number, v: number) => {
+    const o = acc[k];
+    if (damp < 1 && isFinite(o) && isFinite(v)) v = o + (v - o) * damp;
+    const d = o === v ? 0 : (o === INF || v === INF ? 1e6 : Math.abs(o - v));
+    if (d > delta) delta = d;
+    acc[k] = v;
+    if (d > TOL * (1 + (isFinite(v) ? Math.abs(v) : 0))) {
+      dirtyF[from[k]] = 1; dirtyB[from[k]] = 1;
+      if (isMergeLike[to[k]]) dirtyF[to[k]] = 1;
+    }
+  };
+  const setMix = (k: number, m: Rates | null) => {
+    const o = mix[k];
+    if (o === m) return;
+    mix[k] = m;
+    if (!o || !m) { touchDown(k); return; }
+    let n = 0;
+    for (const it in m) { n++; if (!(it in o) || Math.abs(o[it] - m[it]) > 1e-9) { touchDown(k); return; } }
+    for (const _ in o) n--;
+    if (n !== 0) touchDown(k);
+  };
+
+  /** Angebot je Item an den Eingängen eines Gebäudes. */
+  const supplyByItem = (I: Info): Rates => {
+    const S: Rates = {};
+    for (const k of I.ins) {
+      const m = mix[k]; if (!m) continue;
+      const s = supply(k);
+      for (const it in m) S[it] = (S[it] || 0) + s * m[it];
+    }
+    return S;
+  };
+
+  const portAccept = (I: Info, port: number): number => {
+    const lst = I.outByPort.get(port);
+    if (!lst || !lst.length) return opt.blockOut ? 0 : INF;
+    let s = 0; for (const k of lst) s += accept(k);
+    return s;
+  };
+
+  const forward = (i: number) => {
+    const I = infos[i];
+    switch (I.t) {
+      case T_MACHINE: case T_GEN: {
+        const S = supplyByItem(I);
+        let esup = I.needKeys.length ? 1 : (I.t === T_GEN ? 0 : 1);
+        if (!nominal) for (const it of I.needKeys) {
+          const s = I.extItems?.has(it) ? I.need[it] : (S[it] || 0);
+          esup = Math.min(esup, s / I.need[it]);
+        }
+        let eout = 1;
+        for (const p of I.prod) eout = Math.min(eout, portAccept(I, p.port) / p.rate);
+        if (!I.prod.length && I.t === T_MACHINE && !I.needKeys.length) esup = 0;
+        I.esup = esup; I.eout = eout;
+        I.eff = Math.max(0, Math.min(1, esup, eout));
+        // Angebot = was die Maschine liefern könnte, wenn unten alles abgenommen würde.
+        // Bei mehreren Ausgängen stoppt ein gestauter Ausgang auch die anderen.
+        const e1 = Math.max(0, Math.min(1, esup));
+        for (const p of I.prod) {
+          const lst = I.outByPort.get(p.port);
+          if (!lst) continue;
+          let e = e1;
+          if (I.prod.length > 1 && !nominal) for (const q of I.prod) if (q !== p) e = Math.min(e, portAccept(I, q.port) / q.rate);
+          for (const k of lst) { setOffer(k, e * p.rate / lst.length); setMix(k, I.mixConst && I.prod.length === 1 ? I.mixConst : p.mix); }
+        }
+        break;
+      }
+      case T_EXTRACT: case T_SOURCE: {
+        const r = I.rate > 0 ? I.rate : INF;
+        for (const k of I.outs) { setOffer(k, r === INF ? cap[k] : r / I.outs.length); setMix(k, I.mixConst!); }
+        break;
+      }
+      case T_SPLIT: {
+        let X = 0; const m: Rates = {};
+        for (const k of I.ins) { const s = supply(k); X += s; addMix(m, mix[k], s); }
+        const mm = normMix(m, I.ins.map((k) => mix[k]));
+        const a = I.outs.map(accept);
+        for (let j = 0; j < I.outs.length; j++) {
+          const others = a.filter((_, q) => q !== j);
+          setOffer(I.outs[j], fairShare(X, others));
+          setMix(I.outs[j], mm);
+        }
+        break;
+      }
+      case T_MERGE: case T_STORE: {
+        let X = 0; const m: Rates = {}; let wsum = 0;
+        for (const k of I.ins) { const s = supply(k); X += s; const w = Math.min(s, accept(k)); wsum += w; addMix(m, mix[k], w); }
+        if (wsum < EPS) for (const k of I.ins) addMix(m, mix[k], supply(k));
+        const mm = normMix(m, I.ins.map((k) => mix[k]));
+        for (const k of I.outs) { setOffer(k, X / I.outs.length); setMix(k, mm); }
+        break;
+      }
+    }
+  };
+
+  const backward = (i: number) => {
+    const I = infos[i];
+    switch (I.t) {
+      case T_MACHINE: case T_GEN: {
+        if (!I.ins.length) break;
+        const S = supplyByItem(I);
+        const ratio: Rates = {};
+        for (const it of I.needKeys) ratio[it] = I.extItems?.has(it) || nominal ? 1 : (S[it] || 0) / I.need[it];
+        for (const k of I.ins) {
+          const m = mix[k];
+          if (!m) { setAcc(k, cap[k]); continue; }
+          let a = INF; wrong[k] = undefined;
+          for (const it in m) {
+            const p = m[it]; if (p < 1e-9) continue;
+            const need = I.need[it];
+            if (!need) { a = 0; if (I.needKeys.length) wrong[k] = it; break; }
+            let lim = nominal ? 1 : Math.min(1, I.eout);
+            for (const o of I.needKeys) if (o !== it) lim = Math.min(lim, ratio[o]);
+            const total = need * Math.max(0, lim);
+            const others: number[] = [];
+            for (const k2 of I.ins) if (k2 !== k) { const m2 = mix[k2]; if (m2 && m2[it]) others.push(supply(k2) * m2[it]); }
+            a = Math.min(a, fairShare(total, others) / p);
+          }
+          setAcc(k, a);
+        }
+        break;
+      }
+      case T_SPLIT: {
+        let A = 0; for (const k of I.outs) A += accept(k);
+        for (const k of I.ins) setAcc(k, I.ins.length > 1 ? fairShare(A, I.ins.filter((x) => x !== k).map(supply)) : A);
+        break;
+      }
+      case T_MERGE: case T_STORE: {
+        if (!I.outs.length) {
+          for (const k of I.ins) setAcc(k, I.t === T_STORE ? INF : 0);
+          break;
+        }
+        let A = 0; for (const k of I.outs) A += accept(k);
+        for (const k of I.ins) {
+          const others: number[] = [];
+          for (const k2 of I.ins) if (k2 !== k) others.push(supply(k2));
+          setAcc(k, fairShare(A, others));
+        }
+        break;
+      }
+      case T_SINK: {
+        // Ausgänge nehmen alles auf; eine Zielmenge ist nur eine Vorgabe zur Kontrolle
+        for (const k of I.ins) setAcc(k, INF);
+        break;
+      }
+      case T_AWESOME: {
+        for (const k of I.ins) {
+          const m = mix[k]; let bad: string | undefined;
+          if (m) for (const it in m) if (m[it] > 1e-9 && (ITEMS[it]?.liq || !(ITEMS[it]?.sink > 0))) { bad = it; break; }
+          wrong[k] = bad;
+          setAcc(k, bad ? 0 : INF);
+        }
+        break;
+      }
+    }
+  };
+
+  // Startzustand: alle Maschinen laufen nominal (100 %). Stimmt die Anlage, ist das bereits der
+  // Fixpunkt; sonst sinkt die Iteration von dort auf den tatsächlich erreichbaren Durchsatz.
+  nominal = true;
+  for (let q = order.length - 1; q >= 0; q--) backward(order[q]);
+  for (const i of order) forward(i);
+  for (let q = order.length - 1; q >= 0; q--) backward(order[q]);
+  nominal = false;
+  dirtyF.fill(1); dirtyB.fill(1);
+
+  let iterations = 0;
+  const MAX_IT = opt.maxIt ?? 300;
+  for (; iterations < MAX_IT; iterations++) {
+    delta = 0;
+    damp = iterations < 12 ? 1 : iterations < 200 ? 0.5 : 0.25;
+    let work = 0;
+    for (const i of order) if (dirtyF[i]) { dirtyF[i] = 0; forward(i); work++; }
+    for (let q = order.length - 1; q >= 0; q--) { const i = order[q]; if (dirtyB[i]) { dirtyB[i] = 0; backward(i); work++; } }
+    if (!work || (delta < 1e-5 && iterations > 0)) break;
+  }
+  damp = 1;
+  for (const i of order) forward(i);
+
+  // Ergebnisse
+  const flow = new Float64Array(M);
+  for (let k = 0; k < M; k++) flow[k] = Math.max(0, Math.min(offer[k], acc[k], cap[k]));
+
+  // Was oben ohne Bandgrenze hinein wollte (für Engpass-Markierung)
+  const want = (k: number) => {
+    const I = infos[from[k]];
+    if (I.t === T_MACHINE || I.t === T_GEN) { const p = I.prod.find((q) => q.port === fpA[k]); return p ? Math.min(1, I.esup) * p.rate : offer[k]; }
+    if (I.t === T_EXTRACT) return I.rate;
+    if (I.t === T_SOURCE) return I.rate > 0 ? I.rate : INF;
+    return offer[k];
+  };
+  const edges = new Map<string, EdgeSim>();
+  const issues: Issue[] = [];
+  const nodeEdgeIssues = new Map<string, Issue[]>();
+  const pushNodeIssue = (id: string, is: Issue) => { const l = nodeEdgeIssues.get(id); if (l) l.push(is); else nodeEdgeIssues.set(id, [is]); };
+  for (const is of edgeIssues) pushNodeIssue(is.node!, is);
+  for (let k = 0; k < M; k++) {
+    const items: Rates = {};
+    const m = mix[k];
+    if (m) for (const it in m) if (m[it] * flow[k] > 1e-9) items[it] = m[it] * flow[k];
+    const limit = cap[k] > 0 && flow[k] >= cap[k] * 0.9999 && acc[k] > cap[k] * (1 + 1e-6) + 1e-6 && want(k) > cap[k] * (1 + 1e-6) + 1e-6;
+    edges.set(E[k].id, { flow: flow[k], cap: cap[k], offer: offer[k], acc: acc[k], items, fluid: fluidA[k], tier: tierA[k], limit, bad: offer[k] > 1e-9 ? wrong[k] : undefined, fp: fpA[k], tp: tpA[k] });
+    if (wrong[k] && offer[k] > 1e-9) pushNodeIssue(infos[to[k]].n.id, { kind: 'wrongItem', edge: E[k].id, node: infos[to[k]].n.id, item: wrong[k] });
+    if (limit) issues.push({ kind: 'beltLimit', edge: E[k].id, tier: tierA[k], a: Math.min(want(k), acc[k]), b: cap[k], item: dominant(items) });
+  }
+
+  const nodes = new Map<string, NodeSim>();
+  let power = 0, powerMax = 0, gen = 0;
+  for (let i = 0; i < infos.length; i++) {
+    const I = infos[i], n = I.n;
+    const inR: Rates = {}, outR: Rates = {};
+    for (const k of I.ins) for (const it in edges.get(E[k].id)!.items) inR[it] = (inR[it] || 0) + edges.get(E[k].id)!.items[it];
+    for (const k of I.outs) for (const it in edges.get(E[k].id)!.items) outR[it] = (outR[it] || 0) + edges.get(E[k].id)!.items[it];
+    const res: NodeSim = { eff: 1, nomIn: {}, nomOut: {}, in: {}, out: {}, power: 0, powerMax: I.powerMax, gen: 0, genMax: I.genMax, shards: 0, sloops: 0, issues: [] };
+    const count = Math.max(1, n.count || 1);
+    if (n.kind === 'machine' || n.kind === 'extractor' || n.kind === 'generator' || n.kind === 'pressurizer') res.shards = shardsFor(n.clock ?? 1) * count;
+    if (n.kind === 'machine') res.sloops = Math.min(n.sloops || 0, BUILDINGS[nodeBuilding(n) || '']?.sl || 0) * count;
+    if (I.t === T_MACHINE || I.t === T_GEN) {
+      res.nomIn = { ...I.need };
+      for (const p of I.prod) res.nomOut[p.item] = (res.nomOut[p.item] || 0) + p.rate;
+      // Wirkungsgrad auch aus den tatsächlichen Flüssen begrenzen
+      let e = I.eff;
+      for (const it of I.needKeys) if (!I.extItems?.has(it)) e = Math.min(e, (inR[it] || 0) / I.need[it] + 1e-12);
+      e = Math.max(0, Math.min(1, e));
+      if (n.kind === 'generator' && !I.needKeys.length && I.genMax > 0) e = 1; // Geothermie
+      res.eff = e;
+      for (const it of I.needKeys) res.in[it] = I.need[it] * e;
+      for (const p of I.prod) res.out[p.item] = (res.out[p.item] || 0) + p.rate * e;
+      if (I.extItems?.size) { res.ext = {}; for (const it of I.extItems) res.ext[it] = I.need[it] * e; }
+      res.gen = I.genMax * e;
+      res.power = I.powerMax * e;
+      diagnose(I, res, inR);
+    } else if (I.t === T_EXTRACT) {
+      res.nomOut = I.item ? { [I.item]: I.rate } : {};
+      res.out = outR;
+      const got = I.item ? outR[I.item] || 0 : 0;
+      res.eff = I.rate > 0 ? Math.min(1, got / I.rate) : 0;
+      if (!I.outs.length && !opt.blockOut && I.item) { res.out = { [I.item]: I.rate }; res.eff = 1; }
+      res.power = I.powerMax;
+      if (!I.item) res.issues.push({ kind: 'noRecipe', node: n.id });
+      else if (res.eff < 0.995) blockedCause(I, res, I.item, 0);
+    } else if (I.t === T_SOURCE) {
+      res.out = outR; res.nomOut = I.item ? { [I.item]: I.rate } : {};
+      const got = I.item ? outR[I.item] || 0 : 0;
+      res.eff = I.rate > 0 ? Math.min(1, got / I.rate) : 1;
+      if (I.rate > 0 && got < I.rate * 0.995 && I.item) res.issues.push({ kind: 'unused', node: n.id, item: I.item, a: got, b: I.rate });
+    } else {
+      res.in = inR; res.out = outR;
+      res.power = I.powerMax;
+      if (I.t === T_SINK && I.rate > 0) {
+        let got = 0; for (const it in inR) got += inR[it];
+        res.eff = Math.min(1, got / I.rate);
+        if (got < I.rate * 0.995) res.issues.push({ kind: 'target', node: n.id, item: n.item, a: got, b: I.rate });
+      }
+    }
+    const ei = nodeEdgeIssues.get(n.id);
+    if (ei) for (const is of ei) if (!res.issues.some((x) => x.kind === is.kind && x.edge === is.edge)) res.issues.push(is);
+    power += res.power; powerMax += I.powerMax; gen += res.gen;
+    issues.push(...res.issues);
+    nodes.set(n.id, res);
+  }
+  return { nodes, edges, power, powerMax, gen, issues, iterations };
+
+  function blockedCause(I: Info, res: NodeSim, item: string, port: number) {
+    const lst = I.outByPort.get(port);
+    if (!lst || !lst.length) { res.issues.push({ kind: 'unconnectedOut', node: I.n.id, item }); return; }
+    const k = lst[0];
+    if (offer[k] >= cap[k] * 0.999 && flow[k] >= cap[k] * 0.999 && cap[k] > 0) res.issues.push({ kind: 'beltOut', node: I.n.id, edge: E[k].id, item, tier: tierA[k], a: cap[k], b: offer[k] });
+    else res.issues.push({ kind: 'blocked', node: I.n.id, edge: E[k].id, item, a: flow[k] });
+  }
+
+  function diagnose(I: Info, res: NodeSim, inR: Rates) {
+    const n = I.n;
+    if (n.kind === 'machine' && !n.recipe) { res.issues.push({ kind: 'noRecipe', node: n.id }); return; }
+    if (n.kind === 'generator' && I.genMax > 0 && !I.needKeys.length && BUILDINGS[n.building || '']?.fuel?.length) { res.issues.push({ kind: 'noFuel', node: n.id }); return; }
+    if (res.eff >= 0.995) return;
+    if (I.eout + 1e-6 < I.esup) {
+      let worst = I.prod[0], wv = INF;
+      for (const p of I.prod) { const v = portAccept(I, p.port) / p.rate; if (v < wv) { wv = v; worst = p; } }
+      if (worst) blockedCause(I, res, worst.item, worst.port);
+      return;
+    }
+    let worst = '', wv = INF;
+    for (const it of I.needKeys) { if (I.extItems?.has(it)) continue; const v = (inR[it] || 0) / I.need[it]; if (v < wv) { wv = v; worst = it; } }
+    if (!worst) return;
+    const carrying = I.ins.filter((k) => mix[k] && mix[k]![worst]);
+    if (!carrying.length) {
+      if (!I.ins.some((k) => wrong[k] && offer[k] > 1e-9)) res.issues.push({ kind: 'noInput', node: n.id, item: worst });
+      return;
+    }
+    const full = carrying.every((k) => flow[k] >= cap[k] * 0.999 && offer[k] >= cap[k] * 0.999);
+    if (full) res.issues.push({ kind: 'beltIn', node: n.id, edge: E[carrying[0]].id, item: worst, tier: tierA[carrying[0]], a: inR[worst] || 0, b: I.need[worst] });
+    else res.issues.push({ kind: 'starved', node: n.id, item: worst, a: inR[worst] || 0, b: I.need[worst] });
+  }
+}
+
+function firstPort(ps: PortDef[], out: boolean, used?: Set<number>): number {
+  for (let i = 0; i < ps.length; i++) if (ps[i].out === out && !used?.has(i)) return i;
+  for (let i = 0; i < ps.length; i++) if (ps[i].out === out) return i;
+  return -1;
+}
+
+function addMix(m: Rates, src: Rates | null, w: number) {
+  if (!src || !(w > 0)) return;
+  for (const it in src) m[it] = (m[it] || 0) + src[it] * w;
+}
+
+function normMix(m: Rates, fallback: (Rates | null)[]): Rates | null {
+  let s = 0; for (const it in m) s += m[it];
+  if (s > EPS) { const o: Rates = {}; for (const it in m) o[it] = m[it] / s; return o; }
+  // Keine Menge: Itemarten trotzdem weitergeben (gleich gewichtet), damit Aufnahme berechnet werden kann
+  const keys = new Set<string>();
+  for (const f of fallback) if (f) for (const it in f) keys.add(it);
+  if (!keys.size) return null;
+  const o: Rates = {}; for (const it of keys) o[it] = 1 / keys.size;
+  return o;
+}
+
+function dominant(items: Rates): string | undefined {
+  let best: string | undefined, bv = 0;
+  for (const it in items) if (items[it] > bv) { bv = items[it]; best = it; }
+  return best;
+}
+
+function makeInfo(n: NodeEntity): Info {
+  const I: Info = {
+    n, t: T_NONE, ports: ports(n), ins: [], outs: [], outByPort: new Map(),
+    need: {}, needKeys: [], prod: [], rate: 0, genMax: 0, powerMax: 0, esup: 1, eout: 1, eff: 1,
+  };
+  const count = Math.max(1, n.count || 1);
+  const clock = n.clock ?? 1;
+  const outPort = (fluid: boolean, taken: Set<number>) => {
+    for (let i = 0; i < I.ports.length; i++) { const p = I.ports[i]; if (p.out && p.fluid === fluid && !taken.has(i)) { taken.add(i); return i; } }
+    return -1;
+  };
+  switch (n.kind) {
+    case 'machine': {
+      I.t = T_MACHINE;
+      const r = n.recipe ? RECIPES[n.recipe] : undefined;
+      if (r) {
+        const b = BUILDINGS[r.b];
+        const amp = b && b.sl > 0 ? 1 + Math.min(n.sloops || 0, b.sl) / b.sl : 1;
+        const cpm = (60 / r.t) * clock * count;
+        for (const [it, a] of r.in) I.need[it] = (I.need[it] || 0) + a * cpm;
+        const taken = new Set<number>();
+        for (const [it, a] of r.out) I.prod.push({ item: it, rate: a * cpm * amp, port: outPort(!!ITEMS[it]?.liq, taken), mix: { [it]: 1 } });
+        I.powerMax = machinePower(r.b, clock, n.sloops || 0, n.recipe) * count;
+        if (I.prod.length === 1) I.mixConst = { [I.prod[0].item]: 1 };
+      } else if (n.building) {
+        I.powerMax = 0;
+      }
+      break;
+    }
+    case 'extractor': {
+      I.t = T_EXTRACT;
+      const b = BUILDINGS[n.building || ''];
+      if (b && n.item) {
+        const pur = b.noPurity ? 1 : PURITY[n.purity || 'normal'];
+        I.rate = (b.rate || 0) * pur * clock * count;
+        I.item = n.item;
+        I.mixConst = { [n.item]: 1 };
+      }
+      if (b) I.powerMax = machinePower(n.building!, clock, 0) * count;
+      break;
+    }
+    case 'generator': {
+      I.t = T_GEN;
+      const b = BUILDINGS[n.building || ''];
+      if (b?.gen) {
+        if (!b.fuel?.length) {
+          I.genMax = b.gen * PURITY[n.purity || 'normal'] * count;
+        } else {
+          const fuel = n.item && b.fuel.includes(n.item) ? n.item : undefined;
+          I.genMax = b.gen * clock * count;
+          if (fuel) {
+            const e = ITEMS[fuel]?.e || 1;
+            I.need[fuel] = (I.genMax * 60) / e;
+            if (b.water) I.need['Desc_Water_C'] = (I.genMax * b.water * 60) / 1000;
+            const waste = b.waste?.[fuel];
+            if (waste) I.prod.push({ item: waste[0], rate: I.need[fuel] * waste[1], port: outPort(false, new Set()), mix: { [waste[0]]: 1 } });
+          }
+        }
+      }
+      break;
+    }
+    case 'pressurizer': {
+      I.t = T_NONE;
+      I.powerMax = machinePower(n.building || 'Desc_FrackingSmasher_C', clock, 0) * count;
+      break;
+    }
+    case 'source': {
+      I.t = T_SOURCE; I.rate = n.rate || 0; I.item = n.item;
+      if (n.item) I.mixConst = { [n.item]: 1 };
+      break;
+    }
+    case 'sink': I.t = T_SINK; I.rate = n.rate || 0; break;
+    case 'awesome': I.t = T_AWESOME; I.powerMax = BUILDINGS['Desc_ResourceSink_C']?.p || 30; break;
+    case 'splitter': case 'psplit': I.t = T_SPLIT; break;
+    case 'merger': case 'pmerge': I.t = T_MERGE; break;
+    case 'storage': case 'tank': I.t = T_STORE; break;
+  }
+  I.needKeys = Object.keys(I.need);
+  return I;
+}
