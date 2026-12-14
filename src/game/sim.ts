@@ -1,5 +1,5 @@
 import { BUILDINGS, ITEMS, PURITY, RECIPES, BELTS, PIPES, machinePower, shardsFor } from './data';
-import { nodeBuilding, ports, type PortDef } from './geometry';
+import { nodeBuilding, ports, portItem, isJunction, type PortDef } from './geometry';
 import type { EdgeEntity, NodeEntity } from '../model/types';
 
 /**
@@ -38,6 +38,8 @@ export interface EdgeSim {
   limit: boolean;
   bad?: string;
   fp: number; tp: number;
+  /** Rohr zwischen zwei Kreuzungen fließt entgegen der gezeichneten Richtung */
+  rev?: boolean;
 }
 
 export interface SimResult {
@@ -85,6 +87,8 @@ interface Info {
   esup: number; eout: number; eff: number;
   extItems?: Set<string>;
   mixConst?: Rates;
+  /** Pipeline-Kreuzung */
+  junc?: boolean;
 }
 
 export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, EdgeEntity>, opt: SimOptions): SimResult {
@@ -95,6 +99,10 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
     index.set(n.id, infos.length);
     infos.push(makeInfo(n));
   }
+
+  // Rohre zwischen Kreuzungen: Richtung ergibt sich aus der Anlage (wie im Spiel)
+  const revSet = new Set<string>();
+  edgeMap = orientPipes(infos, index, edgeMap, revSet);
 
   // Kanten
   const E: EdgeEntity[] = [];
@@ -292,6 +300,19 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
         let X = 0; const m: Rates = {};
         for (const k of I.ins) { const s = supply(k); X += s; addMix(m, mix[k], s); }
         const mm = normMix(m, I.ins.map((k) => mix[k]));
+        if (I.junc && I.outs.length > 1) {
+          // Rohrnetz wie im Spiel (Verteiler-Strang): Maschinen an dieser Kreuzung werden zuerst gefüllt,
+          // der Rest teilt sich gleichmäßig auf (weiter zur nächsten Kreuzung, Ausgänge, Speicher).
+          // So kann ein Strang auch von zwei Seiten gespeist werden.
+          const isUser = (k: number) => infos[to[k]].t === T_MACHINE || infos[to[k]].t === T_GEN;
+          const local = I.outs.filter(isUser), onward = I.outs.filter((k) => !isUser(k));
+          let taken = 0;
+          for (const k of local) taken += accept(k);
+          const rest = Math.max(0, X - Math.min(X, taken));
+          for (const k of local) { setOffer(k, fairShare(X, local.filter((q) => q !== k).map(accept))); setMix(k, mm); }
+          for (const k of onward) { setOffer(k, fairShare(rest, onward.filter((q) => q !== k).map(accept))); setMix(k, mm); }
+          break;
+        }
         const a = I.outs.map(accept);
         for (let j = 0; j < I.outs.length; j++) {
           const others = a.filter((_, q) => q !== j);
@@ -417,7 +438,8 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
     const m = mix[k];
     if (m) for (const it in m) if (m[it] * flow[k] > 1e-9) items[it] = m[it] * flow[k];
     const limit = cap[k] > 0 && flow[k] >= cap[k] * 0.9999 && acc[k] > cap[k] * (1 + 1e-6) + 1e-6 && want(k) > cap[k] * (1 + 1e-6) + 1e-6;
-    edges.set(E[k].id, { flow: flow[k], cap: cap[k], offer: offer[k], acc: acc[k], items, fluid: fluidA[k], tier: tierA[k], limit, bad: offer[k] > 1e-9 ? wrong[k] : undefined, fp: fpA[k], tp: tpA[k] });
+    const rv = revSet.has(E[k].id);
+    edges.set(E[k].id, { flow: flow[k], cap: cap[k], offer: offer[k], acc: acc[k], items, fluid: fluidA[k], tier: tierA[k], limit, bad: offer[k] > 1e-9 ? wrong[k] : undefined, fp: rv ? tpA[k] : fpA[k], tp: rv ? fpA[k] : tpA[k], rev: rv || undefined });
     if (wrong[k] && offer[k] > 1e-9) pushNodeIssue(infos[to[k]].n.id, { kind: 'wrongItem', edge: E[k].id, node: infos[to[k]].n.id, item: wrong[k] });
     if (limit) issues.push({ kind: 'beltLimit', edge: E[k].id, tier: tierA[k], a: Math.min(want(k), acc[k]), b: cap[k], item: dominant(items) });
   }
@@ -517,6 +539,99 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
     if (full) res.issues.push({ kind: 'beltIn', node: n.id, edge: E[carrying[0]].id, item: worst, tier: tierA[carrying[0]], a: inR[worst] || 0, b: I.need[worst] });
     else res.issues.push({ kind: 'starved', node: n.id, item: worst, a: inR[worst] || 0, b: I.need[worst] });
   }
+}
+
+/**
+ * Im Spiel haben Rohre keine Richtung: Wird ein Verteiler-Strang aus Pipeline-Kreuzungen von zwei Seiten
+ * gespeist, fließt jede Hälfte zur Mitte – so trägt kein Rohrstück mehr als seine 300/600 m³/min.
+ * Rohre zwischen zwei Kreuzungen werden deshalb hier ausgerichtet: je Rohrnetz ein maximaler Fluss
+ * (kürzeste Wege zuerst, also nächste Abnehmer zuerst) mit den Nennmengen der Erzeuger und Abnehmer.
+ * Fließt ein Rohr netto entgegen der gezeichneten Richtung, wird es für die Simulation umgedreht.
+ */
+function orientPipes(infos: Info[], index: Map<string, number>, edgeMap: Map<string, EdgeEntity>, revSet: Set<string>): Map<string, EdgeEntity> {
+  const J = (i: number | undefined) => i !== undefined && isJunction(infos[i].n);
+  const und: EdgeEntity[] = [];
+  for (const e of edgeMap.values()) {
+    const a = index.get(e.from), b = index.get(e.to);
+    if (a !== b && J(a) && J(b) && e.fp !== undefined && e.tp !== undefined) und.push(e);
+  }
+  if (!und.length) return edgeMap;
+  const pipeCap = (e: EdgeEntity) => PIPES[Math.min(Math.max(e.tier ?? 2, 1), 2) - 1];
+  // Netze (Union-Find über Kreuzungen)
+  const par = new Map<number, number>();
+  const find = (x: number): number => { let r = x; while (par.has(r) && par.get(r) !== r) r = par.get(r)!; par.set(x, r); return r; };
+  for (const e of und) { const a = find(index.get(e.from)!), b = find(index.get(e.to)!); if (a !== b) par.set(a, b); }
+  // Nennmengen an den Rändern
+  const outCnt = new Map<string, number>(), inCnt = new Map<string, number>();
+  for (const e of edgeMap.values()) {
+    outCnt.set(e.from + '|' + e.fp, (outCnt.get(e.from + '|' + e.fp) || 0) + 1);
+    outCnt.set(e.from, (outCnt.get(e.from) || 0) + 1);
+    inCnt.set(e.to + '|' + e.tp, (inCnt.get(e.to + '|' + e.tp) || 0) + 1);
+  }
+  const supplyOf = (A: Info, e: EdgeEntity) => {
+    if (A.t === T_EXTRACT || A.t === T_SOURCE) return A.rate > 0 ? A.rate / (outCnt.get(e.from) || 1) : INF;
+    if (A.t === T_MACHINE || A.t === T_GEN) { const pr = A.prod.find((q) => q.port === e.fp); return pr ? pr.rate / (outCnt.get(e.from + '|' + e.fp) || 1) : 0; }
+    return INF;
+  };
+  const demandOf = (B: Info, e: EdgeEntity) => {
+    if (B.t === T_MACHINE || B.t === T_GEN) {
+      const it = B.n.kind === 'machine' ? portItem(B.n, e.tp ?? 0, false) : B.needKeys.find((k) => ITEMS[k]?.liq);
+      return it ? (B.need[it] || 0) / (inCnt.get(e.to + '|' + e.tp) || 1) : 0;
+    }
+    return INF;
+  };
+  type Net = { nodes: Map<number, number>; arcs: { to: number[]; cap: number[]; adj: number[][] }; und: { e: EdgeEntity; arc: number; c: number }[] };
+  const nets = new Map<number, Net>();
+  const net = (root: number) => {
+    let n = nets.get(root);
+    if (!n) { n = { nodes: new Map(), arcs: { to: [], cap: [], adj: [[], []] }, und: [] }; nets.set(root, n); }
+    return n;
+  };
+  const vid = (n: Net, i: number) => { let v = n.nodes.get(i); if (v === undefined) { v = n.nodes.size + 2; n.nodes.set(i, v); n.arcs.adj[v] = []; } return v; };
+  // Kante u→v mit Kapazität c, Rückkante v→u mit Kapazität cr (cr = c bei ungerichteten Rohren)
+  const arc = (n: Net, u: number, v: number, c: number, cr: number) => {
+    const A = n.arcs, k = A.to.length;
+    A.to.push(v, u); A.cap.push(c, cr); A.adj[u].push(k); A.adj[v].push(k + 1);
+    return k;
+  };
+  for (const e of und) {
+    const a = index.get(e.from)!, b = index.get(e.to)!;
+    const n = net(find(a)), c = pipeCap(e);
+    n.und.push({ e, arc: arc(n, vid(n, a), vid(n, b), c, c), c });
+  }
+  for (const e of edgeMap.values()) {
+    const a = index.get(e.from), b = index.get(e.to);
+    if (a === undefined || b === undefined || J(a) === J(b)) continue;
+    if (J(b)) { const n = nets.get(find(b!)); if (n) arc(n, 0, vid(n, b), Math.min(supplyOf(infos[a], e), pipeCap(e)), 0); }
+    else { const n = nets.get(find(a)); if (n) arc(n, vid(n, a), 1, Math.min(demandOf(infos[b], e), pipeCap(e)), 0); }
+  }
+  // Maximaler Fluss je Netz (Edmonds-Karp: kürzeste Wege zuerst)
+  for (const n of nets.values()) {
+    const { to, cap, adj } = n.arcs;
+    const V = n.nodes.size + 2;
+    for (let guard = 0; guard < 10000; guard++) {
+      const prev = new Int32Array(V).fill(-1);
+      prev[0] = -2;
+      const q = [0];
+      for (let h = 0; h < q.length && prev[1] === -1; h++) {
+        const u = q[h];
+        for (const k of adj[u]) if (cap[k] > 1e-9 && prev[to[k]] === -1) { prev[to[k]] = k; q.push(to[k]); }
+      }
+      if (prev[1] === -1) break;
+      let f = INF;
+      for (let v = 1; v !== 0; v = to[prev[v] ^ 1]) f = Math.min(f, cap[prev[v]]);
+      if (!(f > 1e-9) || !isFinite(f)) break;
+      for (let v = 1; v !== 0; v = to[prev[v] ^ 1]) { cap[prev[v]] -= f; cap[prev[v] ^ 1] += f; }
+    }
+    for (const u of n.und) {
+      const net = u.c - cap[u.arc]; // Nettofluss in gezeichneter Richtung
+      if (net < -1e-6) revSet.add(u.e.id);
+    }
+  }
+  if (!revSet.size) return edgeMap;
+  const m = new Map(edgeMap);
+  for (const id of revSet) { const e = m.get(id)!; m.set(id, { ...e, from: e.to, to: e.from, fp: e.tp, tp: e.fp }); }
+  return m;
 }
 
 function firstPort(ps: PortDef[], out: boolean, used?: Set<number>): number {
@@ -621,8 +736,10 @@ function makeInfo(n: NodeEntity): Info {
     }
     case 'sink': I.t = T_SINK; I.rate = n.rate || 0; break;
     case 'awesome': I.t = T_AWESOME; I.powerMax = BUILDINGS['Desc_ResourceSink_C']?.p || 30; break;
-    case 'splitter': case 'psplit': case 'pjunc': I.t = T_SPLIT; break;
-    case 'merger': case 'pmerge': I.t = T_MERGE; break;
+    case 'splitter': I.t = T_SPLIT; break;
+    case 'psplit': case 'pjunc': I.t = T_SPLIT; I.junc = true; break;
+    case 'merger': I.t = T_MERGE; break;
+    case 'pmerge': I.t = T_MERGE; I.junc = true; break;
     case 'storage': case 'tank': I.t = T_STORE; break;
   }
   I.needKeys = Object.keys(I.need);

@@ -8,7 +8,7 @@ const node = (p: Partial<NodeEntity>): NodeEntity => ({ id: p.id || `n${seq++}`,
 const edge = (from: NodeEntity, fp: number, to: NodeEntity, tp: number, tier = 2): EdgeEntity => ({ id: `e${seq++}`, type: 'edge', factoryId: 'f', v: 0, from: from.id, to: to.id, fp, tp, tier });
 
 /** Kohlekraftwerk wie im Spiel: 1 Miner Mk.2 (normal, 120/min) → 8 Kohlegeneratoren, Wasser über Pipeline-Kreuzungen. */
-function coalPlant(waters: number, pipeTier: number) {
+function coalPlant(waters: number, pipeTier: number, rightWaters = 0) {
   const m = node({ id: 'miner', kind: 'extractor', building: 'Desc_MinerMk2_C', item: 'Desc_Coal_C', purity: 'normal' });
   const gens = Array.from({ length: 8 }, () => node({ kind: 'generator', building: 'Desc_GeneratorCoal_C', item: 'Desc_Coal_C' }));
   const ws = Array.from({ length: waters }, () => node({ kind: 'extractor', building: 'Desc_WaterPump_C', item: 'Desc_Water_C' }));
@@ -23,6 +23,16 @@ function coalPlant(waters: number, pipeTier: number) {
     E.push(edge(coal[0], coal[1], s, 0), edge(s, 2, g, 0), edge(water[0], water[1], j, 0, pipeTier), edge(j, 2, g, 1, pipeTier));
     coal = [s, 1]; water = [j, 1];
   });
+  // Wasser auch vom anderen Ende: Rohre zwischen den Kreuzungen sind trotzdem alle von links nach rechts gezeichnet
+  if (rightWaters) {
+    const last = node({ kind: 'pjunc' });
+    nodes.push(last);
+    const g = gens[gens.length - 1];
+    const k = E.findIndex((e) => e.to === g.id && e.tp === 1);
+    E[k] = edge(water[0], water[1], last, 0, pipeTier);
+    E.push(edge(last, 2, g, 1, pipeTier));
+    for (let i = 0; i < rightWaters; i++) { const w = node({ kind: 'extractor', building: 'Desc_WaterPump_C', item: 'Desc_Water_C' }); nodes.push(w); E.push(edge(w, 0, last, [1, 3][i], pipeTier)); }
+  }
   const r = simulate(new Map(nodes.map((n) => [n.id, n])), new Map(E.map((e) => [e.id, e])), { blockOut: true, extIn: false });
   const mw = [...r.nodes.values()].reduce((s, x) => s + (x.gen || 0), 0);
   return { r, gens, coal: r.nodes.get('miner')!.out['Desc_Coal_C'] || 0, mw };
@@ -52,6 +62,15 @@ describe('Zahlen wie im Spiel', () => {
     const starved = gens.flatMap((g) => r.nodes.get(g.id)!.issues).filter((i) => i.kind === 'starved');
     expect(starved.length).toBeGreaterThan(0);
     expect(starved.every((i) => i.item === 'Desc_Water_C')).toBe(true);
+  });
+
+  it('von zwei Seiten gespeist reicht Rohr Mk.1 (wie im Spiel), auch wenn alle Rohre in eine Richtung gezeichnet sind', () => {
+    const { coal, mw, r } = coalPlant(2, 1, 1);
+    expect(coal).toBeCloseTo(120, 6);
+    expect(mw).toBeCloseTo(600, 6);
+    expect(r.issues.length).toBe(0);
+    expect([...r.edges.values()].some((e) => e.rev)).toBe(true);
+    expect(Math.max(...[...r.edges.values()].filter((e) => e.fluid).map((e) => e.flow))).toBeLessThanOrEqual(300 + 1e-6);
   });
 
   it('Rohr Mk.1 (300 m³/min) reicht nicht für 8 Generatoren (360 m³/min)', () => {

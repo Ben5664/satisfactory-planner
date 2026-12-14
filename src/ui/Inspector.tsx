@@ -224,7 +224,7 @@ function EdgeEditor({ e }: { e: EdgeEntity }) {
   return (
     <div>
       <h3>{fluid ? t('pipeLabel') : t('beltLabel')} Mk.{s?.tier ?? e.tier ?? '?'}</h3>
-      <div className="muted small">{a ? nodeLabel(a) : '?'} → {b ? nodeLabel(b) : '?'}</div>
+      <div className="muted small">{s?.rev ? <>{b ? nodeLabel(b) : '?'} → {a ? nodeLabel(a) : '?'}</> : <>{a ? nodeLabel(a) : '?'} → {b ? nodeLabel(b) : '?'}</>}</div>
       <div className="field"><label>{t('tier')}</label>
         <TierButtons current={e.tier} fluid={fluid} onPick={(tier) => doc.patch<EdgeEntity>(e.id, { tier })} />
       </div>
@@ -426,7 +426,7 @@ function NodeEditor({ n }: { n: NodeEntity }) {
             return (
               <div key={e.id} className={'rate edge' + (s?.limit ? ' bad' : '')} onClick={() => useUI.getState().select([e.id])}>
                 <i className="dot" style={{ background: it ? itemColor(it) : '#666' }} />
-                <span>{e.from === n.id ? '→' : '←'} {other ? nodeLabel(other) : '?'}</span>
+                <span>{(e.from === n.id) !== !!s?.rev ? '→' : '←'} {other ? nodeLabel(other) : '?'}</span>
                 <small className="muted">Mk.{s?.tier}</small>
                 <b>{fmt(s?.flow || 0)}</b>
                 {!ro && <button className="x" title={t('delete')} onClick={(ev) => { ev.stopPropagation(); doc.del([e.id]); }}>×</button>}

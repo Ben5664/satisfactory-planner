@@ -841,7 +841,7 @@ export class FactoryCanvas {
           // Itemart bei gemischten Bändern anteilig
           let it = main!;
           if (keys.length > 1) { let u = (k * 0.6180339) % 1; for (const key of keys) { u -= items[key] / total; if (u <= 0) { it = key; break; } } }
-          const pt = pointAt(p, dpos);
+          const pt = pointAt(p, s?.rev ? len - dpos : dpos); // Rohr fließt entgegen der gezeichneten Richtung
           const q = this.toScreen(pt[0], pt[1]);
           const c = itemColor(it);
           const arr = dots.get(c); if (arr) arr.push(q.x, q.y); else dots.set(c, [q.x, q.y]);
@@ -1155,7 +1155,10 @@ export class FactoryCanvas {
       let used: boolean, col: string;
       if (p.bi) {
         // Kreuzung: Farbe nach tatsächlicher Richtung, frei = neutral
-        const uo = !!pm && pm.has(n.id + '|o' + i), ui = !!pm && pm.has(n.id + '|i' + i);
+        const eo = pm?.get(n.id + '|o' + i), ei = pm?.get(n.id + '|i' + i);
+        // Rohre zwischen Kreuzungen können entgegen der gezeichneten Richtung fließen (Simulation dreht sie)
+        const rev = (id?: string) => !!id && !!factoryResult(doc, n.factoryId).edges.get(id)?.rev;
+        const uo = (!!eo && !rev(eo)) || (!!ei && rev(ei)), ui = (!!ei && !rev(ei)) || (!!eo && rev(eo));
         used = uo || ui; col = ghostColor || (uo ? OUT_COL : ui ? IN_COL : JUNC_COL);
       } else {
         used = !!pm && pm.has(n.id + (p.out ? '|o' : '|i') + i);
