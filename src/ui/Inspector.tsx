@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { StatusSelect } from './factoryStatus';
 import { doc } from '../model/doc';
 import type { EdgeEntity, FactoryEntity, NodeEntity, SettingsEntity } from '../model/types';
 import { SETTINGS_ID } from '../model/types';
@@ -181,6 +182,7 @@ function FactoryPanel({ factoryId }: { factoryId: string }) {
   return (
     <>
       <h3>{fac && 'name' in fac ? fac.name : ''}</h3>
+      {fac?.type === 'factory' && <div className="field-row"><label>{t('buildStatus')}</label><StatusSelect f={fac} /></div>}
       <h4>{t('issues')} {fr.issues.length ? `(${fr.issues.length})` : ''}</h4>
       <IssueList issues={fr.issues} />
       <h4>{t('simulation')}</h4>

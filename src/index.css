@@ -217,3 +217,10 @@ h4 { font-size: 12px; color: var(--muted); margin: 12px 0 4px; text-transform: u
 .fix span { flex: 1; min-width: 0; }
 .fix button { padding: 2px 8px; font-size: 12px; flex: none; }
 b.bad { color: var(--bad); }
+/* Stand der Umsetzung einer Fabrik */
+.fstatus { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.fstatus.small { font-size: 10px; padding: 0 6px; }
+.fstatus-select { font-weight: 600; }
+.field-row { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; } .field-row label { color: var(--muted); font-size: 12px; } .field-row select { flex: 1; }
+.gp-status { font: 600 11px system-ui, sans-serif; }
+.gplan-status { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }

@@ -6,6 +6,7 @@ import { useDocRev } from './hooks';
 import { t } from '../i18n';
 import { factoryIO, factoryResult, worldFlow, baseResult } from '../game/calc';
 import { fmt, itemColor, itemName } from '../game/data';
+import { STATUS_STYLE, StatusSelect, statusLabel, statusHint } from './factoryStatus';
 
 /**
  * Gesamtplan: jede Fabrik ist ein Kasten. Links die Zulieferungen der Fabrik, rechts ihre
@@ -159,6 +160,10 @@ export function GlobalPlan() {
           <pattern id="gp-grid" width={40 * cam.z} height={40 * cam.z} patternUnits="userSpaceOnUse" x={cam.x} y={cam.y}>
             <path d={`M ${40 * cam.z} 0 L 0 0 0 ${40 * cam.z}`} fill="none" stroke="#22262c" strokeWidth="1" />
           </pattern>
+          {/* „In Aufbau“: Baustellen-Streifen im Kopf der Karte */}
+          <pattern id="gp-build" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <rect width="6" height="12" fill="rgba(242,176,78,.16)" />
+          </pattern>
         </defs>
         <rect width="100%" height="100%" fill="url(#gp-grid)" />
         <g transform={`translate(${cam.x},${cam.y}) scale(${cam.z})`}>
@@ -172,12 +177,14 @@ export function GlobalPlan() {
             const f = wf.links.get(l.id);
             const short = !op || !ip || (!!f && f.flow < f.want * 0.999 - 1e-6);
             const col = short ? 'var(--bad)' : itemColor(l.item);
+            // Lieferungen von oder an reine Konzepte blasser
+            const plan = a.f.status === 'concept' || b.f.status === 'concept';
             const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
             const label = f ? `${fmt(f.flow)} / ${fmt(f.want)}` : '–';
             return (
               <g key={l.id} className="gp-link" onPointerDown={(e) => { e.stopPropagation(); setSelLink(l.id); setSel(null); }}>
                 <path d={curve(x1, y1, x2, y2)} stroke="transparent" strokeWidth={14} fill="none" />
-                <path d={curve(x1, y1, x2, y2)} stroke={col} strokeWidth={selLink === l.id ? 5 : 3} fill="none" strokeDasharray={short ? '7 5' : undefined} opacity={0.9} />
+                <path d={curve(x1, y1, x2, y2)} stroke={col} strokeWidth={selLink === l.id ? 5 : 3} fill="none" strokeDasharray={short ? '7 5' : undefined} opacity={plan && selLink !== l.id ? 0.45 : 0.9} />
                 <g transform={`translate(${mx},${my})`}>
                   <rect x={-label.length * 3.4 - 8} y={-10} width={label.length * 6.8 + 16} height={20} rx={10} fill="#15171b" stroke={selLink === l.id ? 'var(--accent)' : col} />
                   <text textAnchor="middle" y={4} className="gp-lbl" fill={short ? '#ffb0b0' : '#e6e8eb'}>{label}</text>
@@ -196,12 +203,27 @@ export function GlobalPlan() {
             const statusCol = !nIssues ? 'var(--good)' : short ? 'var(--bad)' : '#f2c14e';
             const linkedOut = new Set(links.filter((l) => l.from === b.f.id).map((l) => l.item));
             const target = drag?.k === 'link' && drag.from !== b.f.id && b.ins.some((q) => q.item === drag.item);
+            // Stand der Umsetzung: aufgebaut = fester Rahmen, im Aufbau = Baustellen-Streifen, Konzept = gestrichelt und durchscheinend
+            const st = b.f.status, ss = st ? STATUS_STYLE[st] : undefined, concept = st === 'concept';
+            const stLabel = st ? `${ss!.icon} ${statusLabel(st)}` : '';
+            const pw = Math.round(stLabel.length * 6.3 + 16);
+            const headFill = concept ? 'rgba(40,44,52,.55)' : 'var(--panel2)';
             return (
-              <g key={b.f.id} transform={`translate(${p.x},${p.y})`} className="gp-box" onPointerDown={(e) => down(e, { box: { ...b, ...p } })} onDoubleClick={() => open(b.f.id)}>
-                <rect width={W} height={b.h} rx={8} fill="var(--panel)" stroke={sel === b.f.id ? 'var(--accent)' : target ? '#7ad37a' : short ? 'var(--bad)' : 'var(--line)'} strokeWidth={sel === b.f.id || target ? 2 : 1.2} />
-                <rect width={W} height={HEAD} rx={8} fill="var(--panel2)" />
-                <rect y={HEAD - 8} width={W} height={8} fill="var(--panel2)" />
-                <text x={12} y={19} className="gp-title">{clipText(b.f.name, 28)}</text>
+              <g key={b.f.id} transform={`translate(${p.x},${p.y})`} className="gp-box" opacity={concept && sel !== b.f.id ? 0.85 : 1} onPointerDown={(e) => down(e, { box: { ...b, ...p } })} onDoubleClick={() => open(b.f.id)}>
+                <rect width={W} height={b.h} rx={8} fill={concept ? 'rgba(30,33,38,.55)' : 'var(--panel)'}
+                  stroke={sel === b.f.id ? 'var(--accent)' : target ? '#7ad37a' : short ? 'var(--bad)' : ss ? ss.col : 'var(--line)'}
+                  strokeWidth={sel === b.f.id || target ? 2 : ss ? 1.6 : 1.2} strokeDasharray={concept ? '8 5' : undefined} />
+                <rect x={0.8} y={0.8} width={W - 1.6} height={HEAD - 0.8} rx={7.5} fill={headFill} />
+                <rect x={0.8} y={HEAD - 8} width={W - 1.6} height={8} fill={headFill} />
+                {st === 'building' && <rect x={0.8} y={0.8} width={W - 1.6} height={HEAD - 0.8} rx={7.5} fill="url(#gp-build)" />}
+                <text x={12} y={19} className="gp-title">{clipText(b.f.name, st ? 17 : 28)}</text>
+                {st && (
+                  <g transform={`translate(${W - pw - 8},6)`}>
+                    <title>{statusHint(st)}</title>
+                    <rect width={pw} height={18} rx={9} fill={ss!.bg} stroke={ss!.col} strokeOpacity={0.5} />
+                    <text x={pw / 2} y={13} textAnchor="middle" className="gp-status" fill={ss!.col}>{stLabel}</text>
+                  </g>
+                )}
                 <text x={12} y={36} className="gp-sub" fill={statusCol}>
                   {!nIssues ? '✓ ' + t('ok') : `⚠ ${nIssues} ${t('issues')}`}
                   {/* Strom: Verbrauch (−) und Erzeugung (+) */}
@@ -248,6 +270,7 @@ export function GlobalPlan() {
           );
         })()}
         {sel && <button onClick={() => open(sel)}>↗ {t('openFactory')}</button>}
+        {sel && byId.get(sel) && <label className="gplan-status">{t('buildStatus')} <StatusSelect f={byId.get(sel)!.f} /></label>}
         {sl && (
           <span className="gplan-link">
             <i className="dot" style={{ background: itemColor(sl.item) }} />

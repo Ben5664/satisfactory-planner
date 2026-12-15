@@ -2,10 +2,14 @@ import type { Purity } from '../game/data';
 
 interface Base { id: string; v: number; by?: string }
 
+/** Stand der Umsetzung im Spiel: aufgebaut, gerade im Aufbau oder reiner Plan */
+export type FactoryStatus = 'built' | 'building' | 'concept';
+
 export interface FactoryEntity extends Base {
   type: 'factory';
   name: string;
   notes?: string;
+  status?: FactoryStatus;
   order?: number;
   /** Position des Kastens im Gesamtplan (Pixel bei Zoom 1) */
   gx?: number;

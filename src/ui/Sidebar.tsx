@@ -8,6 +8,7 @@ import { CATALOG, CATEGORIES } from '../game/catalog';
 import { getLang, MAX_TIER, maxBelt, maxPipe, BELTS, PIPES } from '../game/data';
 import { canvasRef } from './CanvasPane';
 import { groupStats } from '../game/calc';
+import { StatusPill } from './factoryStatus';
 import { fmt } from '../game/data';
 import { LINE_COLORS } from '../game/layout';
 
@@ -42,6 +43,7 @@ export function Sidebar() {
               ) : (
                 <>
                   <span className="grow" onDoubleClick={() => !ro && setEditing(f.id)}>{f.name}</span>
+                  <StatusPill s={f.status} small />
                   <small className="muted">{doc.nodes(f.id).size}</small>
                   {!ro && f.id === fid && (
                     <span className="actions">

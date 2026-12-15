@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
+import { StatusPill } from './factoryStatus';
 import { doc } from '../model/doc';
+import type { FactoryStatus } from '../model/types';
 import { useUI } from '../state/ui';
 import { useDocRev } from './hooks';
 import { t } from '../i18n';
@@ -30,11 +32,11 @@ export function Overview() {
   const data = useMemo(() => {
     const factories = doc.factories();
     const rows: { id: string; name: string; color: string; factoryId: string; factory: string; s: GroupStats }[] = [];
-    const facStats: { id: string; name: string; s: GroupStats }[] = [];
+    const facStats: { id: string; name: string; status?: FactoryStatus; s: GroupStats }[] = [];
     const world = { power: 0, gen: 0, shards: 0, sloops: 0, raw: {} as Rates, inputs: {} as Rates, outputs: {} as Rates, produced: {} as Rates, consumed: {} as Rates, machines: {} as Record<string, number>, lines: 0, bottleneck: 0 };
     for (const f of factories) {
       const fs = groupStats(doc, f.id, () => true);
-      facStats.push({ id: f.id, name: f.name, s: fs });
+      facStats.push({ id: f.id, name: f.name, status: f.status, s: fs });
       world.power += fs.power; world.gen += fs.gen; world.shards += fs.shards; world.sloops += fs.sloops; world.bottleneck += fs.bottleneck;
       mergeRates(world.raw, fs.raw); mergeRates(world.outputs, fs.outputs); mergeRates(world.inputs, fs.inputs); mergeRates(world.produced, fs.produced); mergeRates(world.consumed, fs.consumed);
       for (const [b, c] of Object.entries(fs.machines)) world.machines[b] = (world.machines[b] || 0) + c;
@@ -113,7 +115,7 @@ export function Overview() {
           <tbody>
             {data.facStats.map((f) => (
               <tr key={f.id} className="click" onClick={() => go(f.id, null)}>
-                <td>{f.name}</td>
+                <td>{f.name} <StatusPill s={f.status} small /></td>
                 <td><Chips rates={f.s.outputs} /></td>
                 <td><Chips rates={mergeRates({ ...f.s.inputs }, f.s.raw)} max={3} /></td>
                 <td className="num">{fmt(f.s.power)} MW</td>
