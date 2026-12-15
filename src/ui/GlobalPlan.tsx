@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { doc } from '../model/doc';
-import { uid, type FactoryEntity, type FactoryLinkEntity } from '../model/types';
+import { uid, type FactoryEntity, type FactoryLinkEntity, type FactoryStatus } from '../model/types';
 import { useUI } from '../state/ui';
 import { useDocRev } from './hooks';
 import { t } from '../i18n';
 import { factoryIO, factoryResult, worldFlow, baseResult } from '../game/calc';
 import { fmt, itemColor, itemName } from '../game/data';
-import { STATUS_STYLE, StatusSelect, statusLabel, statusHint } from './factoryStatus';
+import { STATUSES, STATUS_STYLE, StatusSelect, statusLabel, statusHint } from './factoryStatus';
 
 /**
  * Gesamtplan: jede Fabrik ist ein Kasten. Links die Zulieferungen der Fabrik, rechts ihre
@@ -259,13 +259,30 @@ export function GlobalPlan() {
       <div className="gplan-tools">
         <button onClick={fit} title="F">⤢ {t('fit').replace(' (F)', '')}</button>
         {(() => {
-          // Strom aller Fabriken zusammen
+          // Strom je Stand der Umsetzung: aufgebaut zuerst (das läuft ingame), dann Baustellen, Konzepte, ohne Status;
+          // am Ende die Bilanz, wenn alles fertig wäre
+          const groups = new Map<string, { use: number; gen: number; n: number }>();
           let use = 0, gen = 0;
-          for (const b of boxes) { const r = factoryResult(doc, b.f.id); use += r.power; gen += r.gen; }
-          const bal = gen - use;
+          for (const b of boxes) {
+            const r = factoryResult(doc, b.f.id), k = b.f.status ?? 'none';
+            const g = groups.get(k) || groups.set(k, { use: 0, gen: 0, n: 0 }).get(k)!;
+            g.use += r.power; g.gen += r.gen; g.n++; use += r.power; gen += r.gen;
+          }
+          const bal = (g: { use: number; gen: number }) => { const v = g.gen - g.use; return <b className={v < -1e-6 ? 'bad' : 'good'}>{v >= 0 ? '+' : '−'}{fmt(Math.abs(v))} MW</b>; };
+          const keys = ([...STATUSES, 'none'] as const).filter((k) => groups.has(k));
           return (
             <span className="gplan-power">
-              ⚡ {t('powerGen')} <b className="good">+{fmt(gen)} MW</b> · {t('powerUse')} <b>−{fmt(use)} MW</b> · {t('balance')} <b className={bal < -1e-6 ? 'bad' : 'good'}>{bal >= 0 ? '+' : '−'}{fmt(Math.abs(bal))} MW</b>
+              ⚡
+              {keys.map((k) => {
+                const g = groups.get(k)!, ss = k === 'none' ? undefined : STATUS_STYLE[k];
+                return (
+                  <span key={k} className="gp-pgroup" title={`${g.n} ${g.n === 1 ? t('factory') : t('factories')} · ${t('powerGen')} +${fmt(g.gen)} MW · ${t('powerUse')} −${fmt(g.use)} MW`}>
+                    <span className="fstatus small" style={ss ? { color: ss.col, background: ss.bg } : undefined}>{ss ? `${ss.icon} ${statusLabel(k as FactoryStatus)}` : t('stNoneShort')}</span>
+                    {g.gen > 1e-6 ? <><span className="good">+{fmt(g.gen)}</span> <span>−{fmt(g.use)}</span> = {bal(g)}</> : bal(g)}
+                  </span>
+                );
+              })}
+              {keys.length > 1 && <span className="gp-pgroup gp-ptotal" title={t('powerAllHint')}>{t('powerAll')} {bal({ use, gen })}</span>}
             </span>
           );
         })()}

@@ -226,3 +226,5 @@ b.bad { color: var(--bad); }
 .gplan-status { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
 .tbl tr.notcounted td { opacity: .5; } .tbl tr.notcounted:hover td { opacity: .8; }
 .ov-scope { margin: -4px 0 14px; }
+.gp-pgroup { display: inline-flex; align-items: center; gap: 5px; margin-left: 10px; } .gp-pgroup .good { color: var(--good); }
+.gp-ptotal { padding-left: 10px; border-left: 1px solid var(--line); }
