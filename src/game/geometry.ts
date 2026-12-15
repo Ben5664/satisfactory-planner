@@ -1,5 +1,5 @@
 import { BUILDINGS, RECIPES, isFluid } from './data';
-import type { NodeEntity, NodeKind } from '../model/types';
+import type { EdgeEntity, NodeEntity, NodeKind } from '../model/types';
 
 /** Maße in Metern. Alle Positionen im Plan sind echte Spielmeter (1 Fundament = 8 m). */
 export const SPLITTER = 'Desc_ConveyorAttachmentSplitter_C';
@@ -223,4 +223,46 @@ export function portItem(n: NodeEntity, port: number, out: boolean): string | un
   for (let i = 0; i < port; i++) if (ps[i].out === out && ps[i].fluid === p.fluid) k++;
   const list = (out ? r.out : r.in).filter(([it]) => isFluid(it) === p.fluid);
   return list[k]?.[0];
+}
+
+/**
+ * Mehrere Gebäude als Ganzes drehen (wie einen Bauplan im Spiel): Jede Position wird um die gemeinsame
+ * Mitte gedreht und jedes Gebäude zusätzlich in sich. Bänder zwischen den Gebäuden drehen dadurch mit.
+ * steps: 90°-Schritte im Uhrzeigersinn (3 = gegen den Uhrzeigersinn). grid: Raster der Drehmitte, damit
+ * Gebäude auf ganzen Metern bzw. auf dem Fundament-Raster bleiben.
+ */
+export function rotateGroup(nodes: NodeEntity[], edges: EdgeEntity[], steps: number, grid = 1): { nodes: NodeEntity[]; edges: EdgeEntity[] } {
+  const k = ((steps % 4) + 4) % 4;
+  if (!k || !nodes.length) return { nodes: [], edges: [] };
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const n of nodes) {
+    const [w, h] = footprint(n);
+    x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x + w); y1 = Math.max(y1, n.y + h);
+  }
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  // Drehmitte so wählen, dass ganzzahlige (bzw. Raster-)Positionen ganzzahlig bleiben: x' = S − y − h, y' = D + x
+  const S = Math.round((cx + cy) / grid) * grid, D = Math.round((cy - cx) / grid) * grid;
+  const px = (S - D) / 2, py = (S + D) / 2;
+  const clean = (v: number) => Math.round(v * 1e6) / 1e6;
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  // Verschiebung des Mittelabschnitts: bleibt bei senkrechtem, kehrt sich bei waagerechtem Abschnitt um
+  const outE: EdgeEntity[] = [];
+  for (const e of edges) {
+    const a = byId.get(e.from), b = byId.get(e.to);
+    if (!a || !b || !e.mid || e.fp === undefined || e.tp === undefined) continue;
+    let axis = route(portPos(a, e.fp), portPos(b, e.tp), e.mid).axis;
+    let mid = e.mid;
+    for (let i = 0; i < k; i++) { if (axis === 'y') mid = -mid; axis = axis === 'x' ? 'y' : axis === 'y' ? 'x' : null; }
+    if (mid !== e.mid) outE.push({ ...e, mid });
+  }
+  const outN = nodes.map((n) => {
+    const [w, h] = footprint(n);
+    let ox = n.x + w / 2 - px, oy = n.y + h / 2 - py;
+    for (let i = 0; i < k; i++) [ox, oy] = [-oy, ox];
+    const m: NodeEntity = n.kind === 'note' ? { ...n } : { ...n, rot: (rotOf(n) + k) % 4 };
+    const [w2, h2] = footprint(m);
+    m.x = clean(px + ox - w2 / 2); m.y = clean(py + oy - h2 / 2);
+    return m;
+  });
+  return { nodes: outN, edges: outE };
 }

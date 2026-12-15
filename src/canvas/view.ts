@@ -4,7 +4,7 @@ import { uid } from '../model/types';
 import { BUILDINGS, FOUNDATION, RECIPES, extractRate, fmt, itemColor, itemName, recipeName, buildingName, getLang, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER } from '../game/data';
 import { factoryResult } from '../game/calc';
 import type { SimResult } from '../game/sim';
-import { footprint, nodeBuilding, ports, portPos, portItem, route, snap, rotOf, frontDir, isLogistic, isJunction, connectDir, polyLength, type Route, type PortPos } from '../game/geometry';
+import { footprint, nodeBuilding, ports, portPos, portItem, route, snap, rotOf, frontDir, isLogistic, isJunction, connectDir, polyLength, rotateGroup, type Route, type PortPos } from '../game/geometry';
 import { useUI, remote, cameras, type Camera, type PlaceSpec } from '../state/ui';
 import { sendEphemeral, peerColor, peerName } from '../sync/session';
 import { SESSION_ID } from '../sync/backend';
@@ -671,10 +671,23 @@ export class FactoryCanvas {
     ui.select([]);
   }
 
-  rotate(steps = 1) {
+  /**
+   * Auswahl drehen. Mehrere Gebäude drehen sich als Ganzes um ihre gemeinsame Mitte (Bänder drehen mit);
+   * each = true dreht jedes Gebäude an seinem Platz.
+   */
+  rotate(steps = 1, each = false) {
     if (doc.readOnly || !this.factoryId) return;
     const nodes = doc.nodes(this.factoryId);
-    const sel = [...useUI.getState().selection].map((id) => nodes.get(id)).filter((n): n is NodeEntity => !!n && n.kind !== 'note');
+    const picked = [...useUI.getState().selection].map((id) => nodes.get(id)).filter((n): n is NodeEntity => !!n);
+    const sel = picked.filter((n) => n.kind !== 'note');
+    if (!sel.length) return;
+    if (!each && picked.length > 1) {
+      const ids = new Set(picked.map((n) => n.id));
+      const edges = [...doc.edges(this.factoryId).values()].filter((e) => ids.has(e.from) && ids.has(e.to));
+      const r = rotateGroup(picked, edges, steps, useUI.getState().snap8 ? FOUNDATION / 2 : 1);
+      doc.commit([...r.nodes, ...r.edges].map((e) => ({ t: 'put' as const, e })));
+      return;
+    }
     doc.commit(sel.map((n) => {
       const [w, h] = footprint(n);
       const cx = n.x + w / 2, cy = n.y + h / 2;

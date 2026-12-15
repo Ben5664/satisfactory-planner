@@ -155,7 +155,8 @@ export function Inspector() {
             <div className="btnrow">
               {selNodes.length > 0 && <button onClick={() => createLineFromSelection(factoryId)}>{t('newLineFromSel')}</button>}
               {selNodes.length > 0 && <button onClick={() => canvasRef.current?.duplicate()}>{t('duplicate')}</button>}
-              {selNodes.length > 0 && <button onClick={() => canvasRef.current?.rotate()}>{t('rotate')}</button>}
+              {selNodes.length > 0 && <button title={selNodes.length > 1 ? t('rotateGroupHint') : undefined} onClick={() => canvasRef.current?.rotate()}>{t('rotate')}</button>}
+              {selNodes.length > 1 && <button title={t('rotateEachHint')} onClick={() => canvasRef.current?.rotate(1, true)}>{t('rotateEach')}</button>}
               <button className="danger" onClick={() => canvasRef.current?.deleteSelection()}>{t('delete')}</button>
             </div>
           </div>
