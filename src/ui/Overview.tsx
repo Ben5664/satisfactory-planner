@@ -31,22 +31,27 @@ export function Overview() {
 
   const data = useMemo(() => {
     const factories = doc.factories();
-    const rows: { id: string; name: string; color: string; factoryId: string; factory: string; s: GroupStats }[] = [];
+    const rows: { id: string; name: string; color: string; factoryId: string; factory: string; status?: FactoryStatus; s: GroupStats }[] = [];
     const facStats: { id: string; name: string; status?: FactoryStatus; s: GroupStats }[] = [];
-    const world = { power: 0, gen: 0, shards: 0, sloops: 0, raw: {} as Rates, inputs: {} as Rates, outputs: {} as Rates, produced: {} as Rates, consumed: {} as Rates, machines: {} as Record<string, number>, lines: 0, bottleneck: 0 };
+    const world = { power: 0, gen: 0, shards: 0, sloops: 0, raw: {} as Rates, inputs: {} as Rates, outputs: {} as Rates, produced: {} as Rates, consumed: {} as Rates, machines: {} as Record<string, number>, lines: 0, bottleneck: 0, built: 0, total: factories.length };
     for (const f of factories) {
       const fs = groupStats(doc, f.id, () => true);
       facStats.push({ id: f.id, name: f.name, status: f.status, s: fs });
+      // Statistik: nur Fabriken, die ingame schon stehen (Ben). Konzepte und Baustellen werden nur aufgelistet.
+      const counts = f.status === 'built';
+      if (counts) world.built++;
+      if (counts) {
       world.power += fs.power; world.gen += fs.gen; world.shards += fs.shards; world.sloops += fs.sloops; world.bottleneck += fs.bottleneck;
       mergeRates(world.raw, fs.raw); mergeRates(world.outputs, fs.outputs); mergeRates(world.inputs, fs.inputs); mergeRates(world.produced, fs.produced); mergeRates(world.consumed, fs.consumed);
       for (const [b, c] of Object.entries(fs.machines)) world.machines[b] = (world.machines[b] || 0) + c;
+      }
       // Linien gesammelt in einem Durchlauf
       const byLine = new Map<string, Set<string>>();
       for (const n of doc.nodes(f.id).values()) if (n.lineId) (byLine.get(n.lineId) || byLine.set(n.lineId, new Set()).get(n.lineId)!).add(n.id);
       for (const l of doc.lines(f.id)) {
         const set = byLine.get(l.id) || new Set();
-        rows.push({ id: l.id, name: l.name, color: l.color, factoryId: f.id, factory: f.name, s: groupStats(doc, f.id, (n) => set.has(n.id)) });
-        world.lines++;
+        rows.push({ id: l.id, name: l.name, color: l.color, factoryId: f.id, factory: f.name, status: f.status, s: groupStats(doc, f.id, (n) => set.has(n.id)) });
+        if (counts) world.lines++;
       }
     }
     return { rows, facStats, world };
@@ -80,6 +85,9 @@ export function Overview() {
         <div className="card"><small>{t('shards')} / {t('sloops')}</small><b>{w.shards} / {w.sloops}</b></div>
         <div className={'card ' + (w.bottleneck ? 'bad' : '')}><small>{t('bottleneck')}</small><b>{w.bottleneck}</b></div>
       </section>
+      <div className="muted small ov-scope">
+        {w.built ? t('statsBuiltOnly').replace('{n}', String(w.built)).replace('{m}', String(w.total)) : t('statsNoneBuilt')}
+      </div>
 
       <section>
         <header className="ov-head">
@@ -93,9 +101,9 @@ export function Overview() {
           <thead><tr><th>{t('line')}</th><th>{t('factory')}</th><th>{t('outputsLabel')}</th><th>{t('inputsLabel')}</th><th className="num">{t('power')}</th><th className="num">{t('machines')}</th><th>{t('status')}</th></tr></thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} onClick={() => go(r.factoryId, r.id)} className="click">
+              <tr key={r.id} onClick={() => go(r.factoryId, r.id)} className={'click' + (r.status === 'built' ? '' : ' notcounted')} title={r.status === 'built' ? undefined : t('notCounted')}>
                 <td><i className="swatch" style={{ background: r.color }} /> {r.name}</td>
-                <td className="muted">{r.factory}</td>
+                <td className="muted">{r.factory} <StatusPill s={r.status} small /></td>
                 <td><Chips rates={r.s.outputs} /></td>
                 <td><Chips rates={mergeRates({ ...r.s.inputs }, r.s.raw)} max={3} /></td>
                 <td className="num">{fmt(r.s.power)} MW</td>
@@ -114,7 +122,7 @@ export function Overview() {
           <thead><tr><th>{t('factory')}</th><th>{t('outputsLabel')}</th><th>{t('inputsLabel')}</th><th className="num">{t('powerUse')}</th><th className="num">{t('powerGen')}</th><th>{t('status')}</th></tr></thead>
           <tbody>
             {data.facStats.map((f) => (
-              <tr key={f.id} className="click" onClick={() => go(f.id, null)}>
+              <tr key={f.id} className={'click' + (f.status === 'built' ? '' : ' notcounted')} title={f.status === 'built' ? undefined : t('notCounted')} onClick={() => go(f.id, null)}>
                 <td>{f.name} <StatusPill s={f.status} small /></td>
                 <td><Chips rates={f.s.outputs} /></td>
                 <td><Chips rates={mergeRates({ ...f.s.inputs }, f.s.raw)} max={3} /></td>

@@ -224,3 +224,5 @@ b.bad { color: var(--bad); }
 .field-row { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; } .field-row label { color: var(--muted); font-size: 12px; } .field-row select { flex: 1; }
 .gp-status { font: 600 11px system-ui, sans-serif; }
 .gplan-status { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+.tbl tr.notcounted td { opacity: .5; } .tbl tr.notcounted:hover td { opacity: .8; }
+.ov-scope { margin: -4px 0 14px; }
