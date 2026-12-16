@@ -44,10 +44,12 @@ PORTS = {
 
 # Freischaltstufen aus den Meilensteinen (Gebäude und Standardrezepte)
 UNLOCK_B, UNLOCK_R = {}, {}
+MAM_TIER = 1
 for sch in d["schematics"].values():
-    if sch["type"] not in ("EST_Milestone", "EST_Tutorial"):
+    if sch["type"] not in ("EST_Milestone", "EST_Tutorial", "EST_MAM"):
         continue
-    tier = sch["tier"] if sch["type"] == "EST_Milestone" else 0
+    # MAM-Forschung (z. B. Reanimierte SAM) ist ab dem MAM möglich (Meilenstein Stufe 1), unabhängig von der Stufe
+    tier = sch["tier"] if sch["type"] == "EST_Milestone" else MAM_TIER if sch["type"] == "EST_MAM" else 0
     for rc in sch["unlock"]["recipes"]:
         rr = d["recipes"].get(rc)
         if not rr:
