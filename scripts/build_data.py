@@ -23,7 +23,7 @@ SIZE = {
     "Desc_OilPump_C": (8, 14), "Desc_WaterPump_C": (20, 20), "Desc_FrackingSmasher_C": (20, 20), "Desc_FrackingExtractor_C": (6, 6),
     "Desc_GeneratorCoal_C": (10, 26), "Desc_GeneratorFuel_C": (20, 20), "Desc_GeneratorNuclear_C": (36, 43),
     "Desc_GeneratorBiomass_Automated_C": (8, 8), "Desc_GeneratorGeoThermal_C": (20, 19),
-    "Desc_ResourceSink_C": (16, 14), "Desc_StorageContainerMk1_C": (5, 10), "Desc_StorageContainerMk2_C": (10, 10),
+    "Desc_ResourceSink_C": (16, 14), "Desc_StorageContainerMk1_C": (5, 10), "Desc_StorageContainerMk2_C": (5, 10),
     "Desc_IndustrialTank_C": (14, 14), "Desc_PipeStorageTank_C": (6, 6),
     "Desc_ConveyorAttachmentSplitter_C": (2, 2), "Desc_ConveyorAttachmentMerger_C": (2, 2), "Desc_PipelineJunction_Cross_C": (4, 4),
 }
@@ -96,7 +96,7 @@ for cls in list(used) + ["Desc_MinerMk1_C", "Desc_MinerMk2_C", "Desc_MinerMk3_C"
                          "Desc_FrackingSmasher_C", "Desc_GeneratorCoal_C", "Desc_GeneratorFuel_C", "Desc_GeneratorNuclear_C",
                          "Desc_GeneratorBiomass_Automated_C", "Desc_GeneratorGeoThermal_C", "Desc_ResourceSink_C",
                          "Desc_FrackingExtractor_C", "Desc_ConveyorAttachmentSplitter_C", "Desc_ConveyorAttachmentMerger_C",
-                         "Desc_PipelineJunction_Cross_C", "Desc_StorageContainerMk1_C", "Desc_PipeStorageTank_C"]:
+                         "Desc_PipelineJunction_Cross_C", "Desc_StorageContainerMk1_C", "Desc_StorageContainerMk2_C", "Desc_PipeStorageTank_C"]:
     b = d["buildings"][cls]
     w, l = SIZE.get(cls, (8, 8))
     kind = "machine"
@@ -105,7 +105,7 @@ for cls in list(used) + ["Desc_MinerMk1_C", "Desc_MinerMk2_C", "Desc_MinerMk3_C"
     elif cls == "Desc_FrackingSmasher_C":
         kind = "pressurizer"
     elif cls in ("Desc_ConveyorAttachmentSplitter_C", "Desc_ConveyorAttachmentMerger_C", "Desc_PipelineJunction_Cross_C",
-                 "Desc_StorageContainerMk1_C", "Desc_PipeStorageTank_C"):
+                 "Desc_StorageContainerMk1_C", "Desc_StorageContainerMk2_C", "Desc_PipeStorageTank_C"):
         kind = "logistic"
     elif cls in d["generators"] or cls == "Desc_GeneratorGeoThermal_C":
         kind = "generator"

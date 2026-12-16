@@ -1340,13 +1340,13 @@ const SHORT: Record<string, string> = {
   Desc_OilRefinery_C: 'RAF', Desc_Packager_C: 'UMF', Desc_Blender_C: 'MIX', Desc_HadronCollider_C: 'TB', Desc_Converter_C: 'KNV', Desc_QuantumEncoder_C: 'QK',
   Desc_MinerMk1_C: 'MINER 1', Desc_MinerMk2_C: 'MINER 2', Desc_MinerMk3_C: 'MINER 3', Desc_OilPump_C: 'ÖL', Desc_WaterPump_C: 'WASSEREXTR.', Desc_FrackingSmasher_C: 'KOMPR.',
   Desc_FrackingExtractor_C: 'QUELLE', Desc_GeneratorCoal_C: 'KOHLEGEN.', Desc_GeneratorFuel_C: 'TREIBST.-GEN.', Desc_GeneratorNuclear_C: 'AKW', Desc_GeneratorBiomass_Automated_C: 'BIOMASSE',
-  Desc_GeneratorGeoThermal_C: 'GEO', Desc_ResourceSink_C: 'SINK', Desc_StorageContainerMk1_C: 'LAGER', Desc_PipeStorageTank_C: 'TANK',
+  Desc_GeneratorGeoThermal_C: 'GEO', Desc_ResourceSink_C: 'SINK', Desc_StorageContainerMk1_C: 'LAGER', Desc_StorageContainerMk2_C: 'IND. LAGER', Desc_PipeStorageTank_C: 'TANK',
 };
 const SHORT_EN: Record<string, string> = {
   Desc_SmelterMk1_C: 'SME', Desc_FoundryMk1_C: 'FDY', Desc_ConstructorMk1_C: 'CON', Desc_AssemblerMk1_C: 'ASM', Desc_ManufacturerMk1_C: 'MFG',
   Desc_OilRefinery_C: 'REF', Desc_Packager_C: 'PKG', Desc_Blender_C: 'BLD', Desc_HadronCollider_C: 'PA', Desc_Converter_C: 'CNV', Desc_QuantumEncoder_C: 'QE',
   Desc_OilPump_C: 'OIL', Desc_WaterPump_C: 'WATER EXT.', Desc_FrackingSmasher_C: 'PRESS.', Desc_FrackingExtractor_C: 'WELL', Desc_GeneratorCoal_C: 'COAL GEN',
-  Desc_GeneratorFuel_C: 'FUEL GEN', Desc_GeneratorNuclear_C: 'NUC', Desc_StorageContainerMk1_C: 'STORAGE',
+  Desc_GeneratorFuel_C: 'FUEL GEN', Desc_GeneratorNuclear_C: 'NUC', Desc_StorageContainerMk1_C: 'STORAGE', Desc_StorageContainerMk2_C: 'IND. STORAGE',
 };
 /** Item, das eine Maschine an einem Anschluss braucht bzw. liefert. */
 function shortCode(b: string) {

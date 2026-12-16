@@ -326,7 +326,11 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
         for (const k of I.ins) { const s = supply(k); X += s; const w = Math.min(s, accept(k)); wsum += w; addMix(m, mix[k], w); }
         if (wsum < EPS) for (const k of I.ins) addMix(m, mix[k], supply(k));
         const mm = normMix(m, I.ins.map((k) => mix[k]));
-        for (const k of I.outs) { setOffer(k, X / I.outs.length); setMix(k, mm); }
+        if (I.t === T_STORE && I.outs.length > 1) {
+          // Industrieller Lagercontainer: beide Ausgänge ziehen aus demselben Lager – was einer nicht abnimmt, geht an den anderen
+          const a = I.outs.map((k) => accept(k));
+          I.outs.forEach((k, j) => { setOffer(k, fairShare(X, a.filter((_, q) => q !== j))); setMix(k, mm); });
+        } else for (const k of I.outs) { setOffer(k, X / I.outs.length); setMix(k, mm); }
         break;
       }
     }

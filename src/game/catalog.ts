@@ -46,6 +46,7 @@ export const CATALOG: CatalogEntry[] = [
   b('pjunc', 'logistics', 'pjunc', 'Desc_PipelineJunction_Cross_C', {}, '✚'),
   b('pjunct', 'logistics', 'pjunc', 'Desc_PipelineJunction_T_C', {}, '┳'),
   b('storage', 'logistics', 'storage', 'Desc_StorageContainerMk1_C', {}, '▤'),
+  b('storage2', 'logistics', 'storage', 'Desc_StorageContainerMk2_C', {}, '▦'),
   b('tank', 'logistics', 'tank', 'Desc_PipeStorageTank_C', {}, '◍'),
   b('awesome', 'logistics', 'awesome', 'Desc_ResourceSink_C', {}, '♻'),
 
