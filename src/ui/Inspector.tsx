@@ -13,7 +13,9 @@ import { nodeBuilding, ports } from '../game/geometry';
 import { Picker } from './Picker';
 import { buildingRecipeOptions, extractorOptions, fuelOptions, itemOptions, resourceOptions } from './options';
 import { canvasRef } from './CanvasPane';
-import { createLineFromSelection } from './lineActions';
+import { createLine, createLineFromSelection, dissolveLine } from './lineActions';
+import { LINE_COLORS } from '../game/layout';
+import type { LineEntity } from '../model/types';
 import { suggestFixes } from './fixes';
 
 export function NumberField({ value, onCommit, min, max, step, disabled, suffix }: {
@@ -126,6 +128,7 @@ export function Inspector() {
   useDocRev();
   const sel = useUI((s) => s.selection);
   const factoryId = useUI((s) => s.factoryId);
+  const focusLine = useUI((s) => s.focusLine);
   if (!factoryId) return <aside className="inspector" />;
   const nodes = doc.nodes(factoryId);
   const edges = doc.edges(factoryId);
@@ -145,7 +148,7 @@ export function Inspector() {
           <div className="field">
             {selNodes.length > 0 && <>
               <label>{t('assignLine')}</label>
-              <LineSelect factoryId={factoryId} value={undefined} onChange={(lineId) => doc.commit(selNodes.map((n) => ({ t: 'put', e: { ...n, lineId } })))} />
+              <LineSelect factoryId={factoryId} value={undefined} ids={selNodes.map((n) => n.id)} onChange={(lineId) => doc.commit(selNodes.map((n) => ({ t: 'put', e: { ...n, lineId } })))} />
             </>}
             {selNodes.length > 0 && <>
               <label title={t('heightHint')}>{t('height')}</label>
@@ -170,6 +173,8 @@ export function Inspector() {
       </aside>
     );
   }
+  const fl = focusLine ? doc.get<LineEntity>(focusLine) : undefined;
+  if (fl && fl.type === 'line' && fl.factoryId === factoryId) return <aside className="inspector"><LinePanel l={fl} factoryId={factoryId} /></aside>;
   return <aside className="inspector"><FactoryPanel factoryId={factoryId} /></aside>;
 }
 
@@ -193,13 +198,76 @@ function FactoryPanel({ factoryId }: { factoryId: string }) {
   );
 }
 
-function LineSelect({ factoryId, value, onChange }: { factoryId: string; value: string | null | undefined; onChange(v: string | null): void }) {
+/** Linie wählen; „＋ Neue Linie“ legt eine an (ids kommen hinein) und zeigt sie an. */
+function LineSelect({ factoryId, value, onChange, ids }: { factoryId: string; value: string | null | undefined; onChange(v: string | null): void; ids: string[] }) {
   const lines = doc.lines(factoryId);
   return (
-    <select value={value ?? ''} disabled={doc.readOnly} onChange={(e) => onChange(e.target.value || null)}>
+    <select value={value ?? ''} disabled={doc.readOnly} onChange={(e) => {
+      if (e.target.value === '__new') { createLine(factoryId, ids); return; }
+      onChange(e.target.value || null);
+    }}>
       <option value="">{value === undefined ? '…' : t('none')}</option>
       {lines.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+      <option value="__new">＋ {t('newLine')}…</option>
     </select>
+  );
+}
+
+/** Verwaltung einer Produktionslinie: Name, Farbe, Notizen, Gebäude. */
+function LinePanel({ l, factoryId }: { l: LineEntity; factoryId: string }) {
+  const ro = doc.readOnly;
+  const ui = useUI.getState();
+  const members = [...doc.nodes(factoryId).values()].filter((n) => n.lineId === l.id);
+  const s = groupStats(doc, factoryId, (n) => n.lineId === l.id);
+  const fr = factoryResult(doc, factoryId);
+  const issues = members.flatMap((n) => fr.nodes.get(n.id)?.issues || []);
+  // Gebäude nach Art/Rezept zusammengefasst
+  const groups = new Map<string, { label: string; ids: string[] }>();
+  for (const n of members) {
+    const label = n.kind === 'machine' && n.recipe ? `${buildingName(n.building || RECIPES[n.recipe]?.b || '')} · ${recipeName(n.recipe)}`
+      : n.kind === 'source' || n.kind === 'sink' ? `${t(n.kind)}${n.item ? ' · ' + itemName(n.item) : ''}`
+      : n.kind === 'extractor' ? `${buildingName(n.building || '')}${n.item ? ' · ' + itemName(n.item) : ''}`
+      : n.kind === 'note' ? t('note') : buildingName(nodeBuilding(n) || '') || n.kind;
+    const g = groups.get(label) || (groups.set(label, { label, ids: [] }), groups.get(label)!);
+    g.ids.push(n.id);
+  }
+  const show = (ids: string[]) => { ui.select(ids); canvasRef.current?.fit(new Set(ids)); };
+  return (
+    <>
+      <h3><i className="swatch" style={{ background: l.color, marginRight: 8 }} />{t('line')}</h3>
+      <div className="field">
+        <label>{t('lineName')}</label>
+        <input key={l.id + l.v} defaultValue={l.name} disabled={ro}
+          onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== l.name) doc.patch(l.id, { name: v }); }}
+          onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
+        <label>{t('lineColor')}</label>
+        <div className="swatches">
+          {LINE_COLORS.map((c) => <i key={c} className={'swatch' + (c === l.color ? ' on' : '')} style={{ background: c }} onClick={() => !ro && doc.patch(l.id, { color: c })} />)}
+        </div>
+        <label>{t('lineNotes')}</label>
+        <textarea key={'n' + l.id + l.v} rows={3} defaultValue={l.notes || ''} disabled={ro}
+          onBlur={(e) => { if (e.target.value !== (l.notes || '')) doc.patch(l.id, { notes: e.target.value || undefined }); }} />
+        <div className="btnrow">
+          {members.length > 0 && <button onClick={() => show(members.map((n) => n.id))}>{t('selectLine')}</button>}
+          {!ro && <button className="danger" title={t('dissolveHint')} onClick={() => { if (confirm(`${l.name}: ${t('dissolveConfirm')}`)) dissolveLine(factoryId, l.id); }}>{t('dissolveLine')}</button>}
+        </div>
+      </div>
+      <h4>{t('lineMembers')} ({members.length})</h4>
+      {!members.length && <div className="muted small">{t('lineEmpty')}</div>}
+      <ul className="list compact">
+        {[...groups.values()].sort((a, b) => b.ids.length - a.ids.length || a.label.localeCompare(b.label)).map((g) => (
+          <li key={g.label} onClick={() => show(g.ids)} title={t('goTo')}>
+            <span className="grow">{g.label}</span><b>{g.ids.length}×</b>
+            {!ro && <button className="icon" title={t('removeFromLine')} onClick={(e) => { e.stopPropagation(); doc.commit(g.ids.map((id) => doc.get<NodeEntity>(id)).filter(Boolean).map((n) => ({ t: 'put' as const, e: { ...n!, lineId: null } }))); }}>✕</button>}
+          </li>
+        ))}
+      </ul>
+      {members.length > 0 && <>
+        <h4>{t('issues')} {issues.length ? `(${issues.length})` : ''}</h4>
+        <IssueList issues={issues} max={12} />
+        <StatsBlock s={s} />
+      </>}
+    </>
   );
 }
 
@@ -393,7 +461,7 @@ function NodeEditor({ n }: { n: NodeEntity }) {
       {n.kind !== 'note' && (
         <div className="grid2">
           <div className="field"><label>{t('line')}</label>
-            <LineSelect factoryId={n.factoryId} value={n.lineId ?? null} onChange={(lineId) => p({ lineId })} />
+            <LineSelect factoryId={n.factoryId} value={n.lineId ?? null} ids={[n.id]} onChange={(lineId) => p({ lineId })} />
           </div>
           <div className="field"><label title={t('heightHint')}>{t('height')}</label>
             <NumberField disabled={ro} value={n.h || 0} step={1} onCommit={(h) => p({ h: h || undefined })} suffix="m" />

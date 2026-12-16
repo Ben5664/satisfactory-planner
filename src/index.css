@@ -228,3 +228,12 @@ b.bad { color: var(--bad); }
 .ov-scope { margin: -4px 0 14px; }
 .gp-pgroup { display: inline-flex; align-items: center; gap: 5px; margin-left: 10px; } .gp-pgroup .good { color: var(--good); }
 .gp-ptotal { padding-left: 10px; border-left: 1px solid var(--line); }
+.swatches { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; }
+.swatches .swatch { width: 20px; height: 20px; border-radius: 5px; }
+.swatches .swatch.on { box-shadow: 0 0 0 2px var(--bg, #15171b), 0 0 0 4px #fff; }
+.list.compact li { padding: 4px 6px; font-size: 12px; }
+.list.compact li .icon { opacity: .5; } .list.compact li:hover .icon { opacity: 1; }
+.inspector textarea { width: 100%; resize: vertical; box-sizing: border-box; }
+.sidebar { overflow-x: hidden; }
+.sidebar header h3 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar header .link { font-size: 11px; white-space: nowrap; }

@@ -11,6 +11,7 @@ import { groupStats } from '../game/calc';
 import { StatusPill } from './factoryStatus';
 import { fmt } from '../game/data';
 import { LINE_COLORS } from '../game/layout';
+import { assignLine, createLine, dissolveLine, selectedNodeIds } from './lineActions';
 
 export function Sidebar() {
   useDocRev();
@@ -28,6 +29,8 @@ export function Sidebar() {
 
   const fid = ui.factoryId;
   const lines = fid ? doc.lines(fid) : [];
+  const [newLine, setNewLine] = useState<string | null>(null);
+  const selCount = fid ? selectedNodeIds(fid).length : 0;
 
   return (
     <aside className="sidebar">
@@ -63,10 +66,17 @@ export function Sidebar() {
 
       {fid && (
         <section>
-          <header><h3>{t('lines')}</h3>{ui.focusLine && <button className="link" onClick={() => ui.set({ focusLine: null })}>{t('allLines')}</button>}</header>
+          <header>
+            <h3>{t('lines')}</h3>
+            {ui.focusLine && <button className="link" onClick={() => ui.set({ focusLine: null })}>{t('allLines')}</button>}
+            {!ro && <button className="icon" title={selCount ? t('newLineFromSel') : t('newLineEmpty')} onClick={() => {
+              const l = createLine(fid, selectedNodeIds(fid));
+              setNewLine(l.id); ui.set({ focusLine: l.id });
+            }}>＋</button>}
+          </header>
           {!lines.length && <div className="muted small">{t('noLines')}</div>}
           <ul className="list">
-            {lines.map((l) => <LineItem key={l.id} l={l} factoryId={fid} />)}
+            {lines.map((l) => <LineItem key={l.id} l={l} factoryId={fid} selCount={selCount} startEdit={newLine === l.id} onEdited={() => setNewLine(null)} />)}
           </ul>
         </section>
       )}
@@ -76,9 +86,11 @@ export function Sidebar() {
   );
 }
 
-function LineItem({ l, factoryId }: { l: LineEntity; factoryId: string }) {
+function LineItem({ l, factoryId, selCount, startEdit, onEdited }: { l: LineEntity; factoryId: string; selCount: number; startEdit?: boolean; onEdited?(): void }) {
   const ui = useUI();
-  const [edit, setEdit] = useState(false);
+  const [edit, setEditState] = useState(!!startEdit);
+  const setEdit = (v: boolean) => { setEditState(v); if (!v) onEdited?.(); };
+  const count = [...doc.nodes(factoryId).values()].reduce((a, n) => a + (n.lineId === l.id ? 1 : 0), 0);
   const s = groupStats(doc, factoryId, (n) => n.lineId === l.id);
   const main = Object.entries(s.outputs).sort((a, b) => b[1] - a[1])[0];
   const ro = doc.readOnly;
@@ -94,26 +106,23 @@ function LineItem({ l, factoryId }: { l: LineEntity; factoryId: string }) {
         if (!ro) doc.patch(l.id, { color: LINE_COLORS[(LINE_COLORS.indexOf(l.color) + 1) % LINE_COLORS.length] });
       }} />
       {edit ? (
-        <input autoFocus defaultValue={l.name} onClick={(e) => e.stopPropagation()}
+        <input autoFocus defaultValue={l.name} onFocus={(e) => e.target.select()} onClick={(e) => e.stopPropagation()}
           onBlur={(e) => { setEdit(false); if (e.target.value.trim()) doc.patch(l.id, { name: e.target.value.trim() }); }}
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') (e.target as HTMLInputElement).blur(); }} />
       ) : (
         <span className="grow" onDoubleClick={() => !ro && setEdit(true)}>
           {l.name}
-          <small className="muted block">{main ? `${fmt(main[1])}/min` : ''} · {s.gen > 0 ? `−${fmt(s.power)} · +${fmt(s.gen)}` : fmt(s.power)} MW{s.bottleneck ? ' · ⚠' : ''}</small>
+          <small className="muted block">{count} {t('buildingsShort')}{main ? ` · ${fmt(main[1])}/min` : ''} · {s.gen > 0 ? `−${fmt(s.power)} · +${fmt(s.gen)}` : fmt(s.power)} MW{s.bottleneck ? ' · ⚠' : ''}</small>
         </span>
       )}
       <span className="actions">
+        {!ro && selCount > 0 && <button className="icon" title={t('addSelToLine').replace('{n}', String(selCount))} onClick={(e) => { e.stopPropagation(); assignLine(factoryId, selectedNodeIds(factoryId), l.id); }}>＋</button>}
         <button className="icon" title={t('goTo')} onClick={(e) => { e.stopPropagation(); selectNodes(); }}>◎</button>
         {!ro && <button className="icon" title={t('rename')} onClick={(e) => { e.stopPropagation(); setEdit(true); }}>✎</button>}
-        {!ro && <button className="icon" title={t('delete')} onClick={(e) => {
+        {!ro && <button className="icon" title={t('dissolveLine')} onClick={(e) => {
           e.stopPropagation();
-          if (!confirm(`${l.name}: ${t('deleteConfirm')}`)) return;
-          doc.batch(() => {
-            const nodes = [...doc.nodes(factoryId).values()].filter((n) => n.lineId === l.id);
-            doc.commit(nodes.map((n) => ({ t: 'put' as const, e: { ...n, lineId: null } })));
-            doc.del([l.id]);
-          });
+          if (!confirm(`${l.name}: ${t('dissolveConfirm')}`)) return;
+          dissolveLine(factoryId, l.id);
         }}>🗑</button>}
       </span>
     </li>
