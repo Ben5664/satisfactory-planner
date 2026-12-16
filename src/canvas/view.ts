@@ -737,6 +737,11 @@ export class FactoryCanvas {
 
   // ---------- Zeichnen ----------
   private draw() {
+    // Ein Fehler beim Zeichnen darf nie die ganze Fabrik verschwinden lassen
+    try { this.drawAll(); } catch (err) { console.error('Zeichnen fehlgeschlagen', err); }
+  }
+
+  private drawAll() {
     this.dirty = false;
     const ctx = this.ctx;
     const { z } = this.cam;
@@ -841,7 +846,7 @@ export class FactoryCanvas {
         addBody(`${fluid ? '#3b4b59' : '#3a404a'}|${width.toFixed(1)}|${faded ? 0.35 : 1}`, scr);
         addBody(`${flow > 1e-6 ? col : IDLE_COL}|${Math.max(1, width * (fluid ? 0.45 : 0.32)).toFixed(1)}|${faded ? 0.3 : flow > 1e-6 ? 0.9 : 0.85}`, scr);
       }
-      if (anim && flow > 1e-6 && !faded) {
+      if (anim && flow > 1e-6 && !faded && main) {
         animNeeded = true;
         const v = fluid ? 2 : 0.8 + (s!.tier || 1) * 0.5;
         const spacing = Math.min(40, Math.max(fluid ? 2.5 : 0.9, (v * 60) / flow));

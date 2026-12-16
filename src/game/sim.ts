@@ -292,6 +292,8 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
         break;
       }
       case T_EXTRACT: case T_SOURCE: {
+        // Zulieferung ohne Item liefert nichts (sonst liefe „leere“ Ware über die Bänder)
+        if (!I.item) { for (const k of I.outs) { setOffer(k, 0); setMix(k, {}); } break; }
         const r = I.rate > 0 ? I.rate : INF;
         for (const k of I.outs) { setOffer(k, r === INF ? cap[k] : r / I.outs.length); setMix(k, I.mixConst!); }
         break;
@@ -429,7 +431,7 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
     const I = infos[from[k]];
     if (I.t === T_MACHINE || I.t === T_GEN) { const p = I.prod.find((q) => q.port === fpA[k]); return p ? Math.min(1, I.esup) * p.rate : offer[k]; }
     if (I.t === T_EXTRACT) return I.rate;
-    if (I.t === T_SOURCE) return I.rate > 0 ? I.rate : INF;
+    if (I.t === T_SOURCE) return !I.item ? 0 : I.rate > 0 ? I.rate : INF;
     return offer[k];
   };
   const edges = new Map<string, EdgeSim>();
@@ -573,6 +575,7 @@ function orientPipes(infos: Info[], index: Map<string, number>, edgeMap: Map<str
     inCnt.set(e.to + '|' + e.tp, (inCnt.get(e.to + '|' + e.tp) || 0) + 1);
   }
   const supplyOf = (A: Info, e: EdgeEntity) => {
+    if (A.t === T_SOURCE && !A.item) return 0;
     if (A.t === T_EXTRACT || A.t === T_SOURCE) return A.rate > 0 ? A.rate / (outCnt.get(e.from) || 1) : INF;
     if (A.t === T_MACHINE || A.t === T_GEN) { const pr = A.prod.find((q) => q.port === e.fp); return pr ? pr.rate / (outCnt.get(e.from + '|' + e.fp) || 1) : 0; }
     return INF;

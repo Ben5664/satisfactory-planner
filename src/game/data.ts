@@ -127,7 +127,8 @@ export function fmt(n: number, digits = 2): string {
   return n.toLocaleString(lang === 'de' ? 'de-DE' : 'en-US', { maximumFractionDigits: d });
 }
 
-export function itemColor(id: string): string {
+export function itemColor(id: string | undefined): string {
+  if (!id) return '#9aa4b0';
   const i = ITEMS[id];
   if (i?.c && i.c !== '#ffffff') return i.c;
   let h = 0;
