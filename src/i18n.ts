@@ -1,6 +1,12 @@
 import { getLang } from './game/data';
 
 const de = {
+  load: 'Beladen', unload: 'Entladen', stationName: 'Name der Station', stationMode: 'Modus', belongsTo: 'Gehört zu Bahnhof', autoStation: 'automatisch',
+  routes: 'Routen', newRoute: 'Neue Route', routeName: 'Name der Route', vehicle: 'Fahrzeug', vehicleCount: 'Anzahl', freightCars: 'Güterwagen je Zug', fluidCars: 'Flüssigkeitswagen je Zug', locos: 'Loks je Zug',
+  roundTrip: 'Rundfahrt', minutes: 'min', seconds: 's', stops: 'Halte', addStop: 'Halt hinzufügen…', noStationsHint: 'Setze zuerst in den Fabriken passende Stationen (Palette → Transport).',
+  utilization: 'Auslastung', loads: 'lädt', unloads: 'entlädt', deleteRoute: 'Route löschen', stationRoutes: 'Routen an dieser Station', noRouteYet: 'Noch an keiner Route. Lege im Gesamtplan eine Route an.',
+  stacksPerTrip: 'Stapel je Rundfahrt', perTrip: 'je Rundfahrt', unwantedCargo: 'Findet keinen Abnehmer', routeHint: 'Route = Fahrzeuge fahren die Halte der Reihe nach ab und wieder zum ersten. Was geladen/entladen wird, bestimmen die Stationen in den Fabriken.',
+  directLinks: 'Direkte Verbindungen', transportedTotal: 'befördert', platforms: 'Plattformen', moveUp: 'Nach oben', moveDown: 'Nach unten', locoPower: 'Lok-Strom', stationMissing: 'Station fehlt', routeTooFull: 'Fahrzeuge sind zu voll – an den Ladestationen staut es. Mehr Wagen/Fahrzeuge oder kürzere Rundfahrt.', routeNeedsStops: 'Eine Route braucht mindestens 2 Halte.',
   appName: 'Satisfactory Planer',
   plan: 'Plan', overview: 'Übersicht', recipes: 'Freischaltungen', world: 'Welt & Team',
   factories: 'Fabriken', newFactory: 'Neue Fabrik', factoryName: 'Name der Fabrik', rename: 'Umbenennen', delete: 'Löschen',
@@ -64,6 +70,12 @@ const de = {
 };
 type Dict = typeof de;
 const en: Dict = {
+  load: 'Load', unload: 'Unload', stationName: 'Station name', stationMode: 'Mode', belongsTo: 'Belongs to station', autoStation: 'automatic',
+  routes: 'Routes', newRoute: 'New route', routeName: 'Route name', vehicle: 'Vehicle', vehicleCount: 'Count', freightCars: 'Freight cars per train', fluidCars: 'Fluid cars per train', locos: 'Locomotives per train',
+  roundTrip: 'Round trip', minutes: 'min', seconds: 's', stops: 'Stops', addStop: 'Add stop…', noStationsHint: 'First place matching stations in your factories (palette → Transport).',
+  utilization: 'Utilization', loads: 'loads', unloads: 'unloads', deleteRoute: 'Delete route', stationRoutes: 'Routes at this station', noRouteYet: 'Not on a route yet. Create one in the global plan.',
+  stacksPerTrip: 'stacks per round trip', perTrip: 'per round trip', unwantedCargo: 'No taker', routeHint: 'Route = vehicles visit the stops in order and return to the first. What is loaded/unloaded is set by the stations in the factories.',
+  directLinks: 'Direct links', transportedTotal: 'carried', platforms: 'Platforms', moveUp: 'Move up', moveDown: 'Move down', locoPower: 'Locomotive power', stationMissing: 'Station missing', routeTooFull: 'Vehicles are full – loading stations back up. Add cars/vehicles or shorten the round trip.', routeNeedsStops: 'A route needs at least 2 stops.',
   appName: 'Satisfactory Planner',
   plan: 'Plan', overview: 'Overview', recipes: 'Unlocks', world: 'World & team',
   factories: 'Factories', newFactory: 'New factory', factoryName: 'Factory name', rename: 'Rename', delete: 'Delete',
@@ -137,6 +149,7 @@ const ISSUE_DE: Record<string, string> = {
   beltLimit: 'Band Mk.{tier} ist Engpass: {a} gewollt, max. {b}/min', target: 'Ziel nicht erreicht: {a} von {b}/min',
   noFuel: 'Kein Brennstoff gewählt', unused: 'Nur {a} von {b}/min abgenommen',
   supplyShort: 'Lieferung zu gering: {item} ({a} von {b}/min)',
+  routeFull: 'Fahrzeuge zu voll: nur {a} von {b}/min {item} geladen', routeUnwanted: 'Kein Halt der Route nimmt {item} ab ({b}/min stehen bereit)', routeShort: 'Route liefert zu wenig {item} ({a} von {b}/min)', noRoute: 'Station hängt an keiner Route – staut',
 };
 const ISSUE_EN: Record<string, string> = {
   noRecipe: 'No recipe selected', noInput: 'Missing input: {item}', starved: 'Not enough {item} ({a} of {b}/min)',
@@ -146,6 +159,7 @@ const ISSUE_EN: Record<string, string> = {
   beltLimit: 'Belt Mk.{tier} is the bottleneck: {a} wanted, max {b}/min', target: 'Target not reached: {a} of {b}/min',
   noFuel: 'No fuel selected', unused: 'Only {a} of {b}/min taken',
   supplyShort: 'Delivery too low: {item} ({a} of {b}/min)',
+  routeFull: 'Vehicles full: only {a} of {b}/min {item} loaded', routeUnwanted: 'No stop on the route takes {item} ({b}/min waiting)', routeShort: 'Route delivers too little {item} ({a} of {b}/min)', noRoute: 'Station is on no route – backs up',
 };
 
 /** Lesbarer Text zu einem Simulationsproblem. */

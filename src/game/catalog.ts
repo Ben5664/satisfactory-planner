@@ -2,7 +2,7 @@ import { BUILDINGS, buildingName, getLang } from './data';
 import type { NodeKind } from '../model/types';
 import type { PlaceSpec } from '../state/ui';
 
-export type Category = 'extraction' | 'production' | 'logistics' | 'power' | 'io';
+export type Category = 'extraction' | 'production' | 'logistics' | 'transport' | 'power' | 'io';
 
 export interface CatalogEntry {
   key: string;
@@ -50,6 +50,14 @@ export const CATALOG: CatalogEntry[] = [
   b('tank', 'logistics', 'tank', 'Desc_PipeStorageTank_C', {}, '◍'),
   b('awesome', 'logistics', 'awesome', 'Desc_ResourceSink_C', {}, '♻'),
 
+  b('trainstation', 'transport', 'station', 'Desc_TrainStation_C', {}, '🚉'),
+  b('freight', 'transport', 'station', 'Desc_TrainDockingStation_C', { mode: 'load' }, '▭'),
+  b('freightfluid', 'transport', 'station', 'Desc_TrainDockingStationLiquid_C', { mode: 'load' }, '▭'),
+  b('emptyplatform', 'transport', 'station', 'Desc_TrainPlatformEmpty_C', {}, '▭'),
+  b('drone', 'transport', 'station', 'Desc_DroneStation_C', {}, '🛸'),
+  b('truck', 'transport', 'station', 'Desc_TruckStation_C', { mode: 'load' }, '🚚'),
+  b('fluidtruck', 'transport', 'station', 'Desc_FluidTruckStation_C', { mode: 'load' }, '🛢'),
+
   b('biomass', 'power', 'generator', 'Desc_GeneratorBiomass_Automated_C', { item: 'Desc_Biofuel_C' }, '⚡'),
   b('coal', 'power', 'generator', 'Desc_GeneratorCoal_C', { item: 'Desc_Coal_C' }, '⚡'),
   b('fuel', 'power', 'generator', 'Desc_GeneratorFuel_C', { item: 'Desc_LiquidFuel_C' }, '⚡'),
@@ -65,6 +73,7 @@ export const CATEGORIES: { id: Category; de: string; en: string }[] = [
   { id: 'extraction', de: 'Gewinnung', en: 'Extraction' },
   { id: 'production', de: 'Produktion', en: 'Production' },
   { id: 'logistics', de: 'Logistik', en: 'Logistics' },
+  { id: 'transport', de: 'Transport (Bahn, Drohne, Lkw)', en: 'Transport (train, drone, truck)' },
   { id: 'power', de: 'Energie', en: 'Power' },
   { id: 'io', de: 'Ein-/Ausgänge', en: 'Inputs/outputs' },
 ];

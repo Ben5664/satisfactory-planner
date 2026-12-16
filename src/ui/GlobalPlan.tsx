@@ -4,7 +4,10 @@ import { uid, type FactoryEntity, type FactoryLinkEntity, type FactoryStatus } f
 import { useUI } from '../state/ui';
 import { useDocRev } from './hooks';
 import { t } from '../i18n';
-import { factoryIO, factoryResult, worldFlow, baseResult } from '../game/calc';
+import { factoryIO, factoryResult, worldFlow, baseResult, stopCargo } from '../game/calc';
+import { isStopStation, VEHICLES } from '../game/transport';
+import { RoutePanel, stationName, stopNode } from './Routes';
+import type { NodeEntity } from '../model/types';
 import { fmt, itemColor, itemName } from '../game/data';
 import { STATUSES, STATUS_STYLE, StatusSelect, statusLabel, statusHint } from './factoryStatus';
 
@@ -16,7 +19,8 @@ import { STATUSES, STATUS_STYLE, StatusSelect, statusLabel, statusHint } from '.
 
 const W = 250, HEAD = 46, ROW = 22;
 interface Port { item: string; rate: number; y: number }
-interface Box { f: FactoryEntity; x: number; y: number; h: number; ins: Port[]; outs: Port[] }
+interface StationRow { n: NodeEntity; y: number; load: number; unload: number; icon: string }
+interface Box { f: FactoryEntity; x: number; y: number; h: number; ins: Port[]; outs: Port[]; stations: StationRow[] }
 interface Cam { x: number; y: number; z: number }
 type Drag =
   | { k: 'move'; id: string; sx: number; sy: number; ox: number; oy: number; dx: number; dy: number }
@@ -52,8 +56,25 @@ export function GlobalPlan() {
       const ins = [...inItems].sort((a, b) => itemName(a).localeCompare(itemName(b))).map((item, k) => ({ item, rate: io.dem[item] || 0, y: HEAD + 10 + k * ROW + ROW / 2 }));
       // Eingänge oben (Anschluss links), Ausgänge darunter (Anschluss rechts) – jede Zeile volle Breite
       const outs = [...outItems].sort((a, b) => itemName(a).localeCompare(itemName(b))).map((item, k) => ({ item, rate: outIO.sup[item] || 0, y: HEAD + 10 + (ins.length + k) * ROW + ROW / 2 + (ins.length ? 6 : 0) }));
-      const h = HEAD + 14 + Math.max(1, ins.length + outs.length) * ROW + (ins.length && outs.length ? 6 : 0);
-      boxes.push({ f, x: f.gx ?? 40 + (i % 4) * (W + 110), y: f.gy ?? 40 + Math.floor(i / 4) * 260, h, ins, outs });
+      // Haltestationen (Bahnhof, Drohnenlandeplatz, Lkw-Station) mit Lade-/Entlademenge
+      const sum = (r: Record<string, number>) => Object.values(r).reduce((a, b) => a + b, 0);
+      const io0 = HEAD + 10 + (ins.length + outs.length) * ROW + (ins.length && outs.length ? 6 : 0) + (ins.length || outs.length ? 6 : 0);
+      const stations: StationRow[] = [...doc.nodes(f.id).values()].filter(isStopStation)
+        .sort((a, b) => stationName(a).localeCompare(stationName(b)))
+        .map((n, k) => {
+          let load = 0, unload = 0;
+          for (const c of stopCargo(doc, { factoryId: f.id, node: n.id })) {
+            const nr = res.nodes.get(c.node.id);
+            if (!nr) continue;
+            if (c.load) load += sum(nr.in);
+            if (c.unload) unload += sum(nr.out);
+          }
+          const icon = Object.values(VEHICLES).find((v) => v.station === n.building)?.icon || '🚉';
+          return { n, y: io0 + k * ROW + ROW / 2, load, unload, icon };
+        });
+      const rows = ins.length + outs.length + stations.length;
+      const h = HEAD + 14 + Math.max(1, rows) * ROW + (ins.length && outs.length ? 6 : 0) + (stations.length && (ins.length || outs.length) ? 6 : 0);
+      boxes.push({ f, x: f.gx ?? 40 + (i % 4) * (W + 110), y: f.gy ?? 40 + Math.floor(i / 4) * 260, h, ins, outs, stations });
     });
     return { boxes, byId: new Map(boxes.map((b) => [b.f.id, b])) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -61,6 +82,7 @@ export function GlobalPlan() {
 
   const wf = useMemo(() => worldFlow(doc), [rev]);
   const links = useMemo(() => doc.flinks(), [rev]);
+  const routes = useMemo(() => doc.routes(), [rev]);
 
   const pos = (b: Box) => (drag?.k === 'move' && drag.id === b.f.id ? { x: drag.ox + drag.dx, y: drag.oy + drag.dy } : { x: b.x, y: b.y });
   const toWorld = (cx: number, cy: number) => {
@@ -167,6 +189,64 @@ export function GlobalPlan() {
         </defs>
         <rect width="100%" height="100%" fill="url(#gp-grid)" />
         <g transform={`translate(${cam.x},${cam.y}) scale(${cam.z})`}>
+          {/* Routen (Zug, Drohne, Lkw): geschlossener Linienzug durch die Halte, unter den Karten */}
+          {routes.map((r, ri) => {
+            const pts: { x: number; y: number; b: Box }[] = [];
+            for (const s of r.stops) {
+              const b = byId.get(s.factoryId);
+              const n = stopNode(r, s);
+              if (!b || !n) continue;
+              const p = pos(b);
+              const row = b.stations.find((q) => q.n.id === n.id);
+              pts.push({ x: p.x + W / 2, y: p.y + (row ? row.y : b.h / 2), b });
+            }
+            if (pts.length < 2) return null;
+            const rf = wf.routes.get(r.id);
+            const on = ui.routeId === r.id;
+            const bad = !!rf && (rf.full || Object.keys(rf.unwanted).length > 0);
+            const off = (ri % 5 - 2) * 7;
+            const segs = pts.map((a, i) => {
+              const b = pts[(i + 1) % pts.length];
+              if (a.b === b.b) return null;
+              const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1;
+              const nx = -dy / L * off, ny = dx / L * off;
+              // Sichtbarer Teil zwischen den Karten (Linie läuft unter den Karten durch)
+              const pa = pos(a.b), pb = pos(b.b);
+              const t0 = exitT(a.x + nx, a.y + ny, dx, dy, pa.x, pa.y, W, a.b.h);
+              const t1 = 1 - exitT(b.x + nx, b.y + ny, -dx, -dy, pb.x, pb.y, W, b.b.h);
+              const leg = rf?.legs[i];
+              const amt = leg ? Object.values(leg).reduce((x, y) => x + y, 0) : 0;
+              return { x1: a.x + nx, y1: a.y + ny, x2: b.x + nx, y2: b.y + ny, amt, i, ang: Math.atan2(dy, dx), t0, t1 };
+            }).filter((x): x is NonNullable<typeof x> => !!x);
+            return (
+              <g key={r.id} className="gp-route" opacity={ui.routeId && !on ? 0.45 : 1}
+                onPointerDown={(e) => { e.stopPropagation(); ui.set({ routeId: r.id }); setSel(null); setSelLink(null); }}>
+                {segs.map((g) => (
+                  <g key={g.i}>
+                    <line x1={g.x1} y1={g.y1} x2={g.x2} y2={g.y2} stroke="transparent" strokeWidth={14} />
+                    <line x1={g.x1} y1={g.y1} x2={g.x2} y2={g.y2} stroke={r.color} strokeWidth={on ? 6 : 4} strokeDasharray="14 6" strokeLinecap="round" />
+                  </g>
+                ))}
+                {segs.map((g) => {
+                  // Beschriftung in der Mitte des Abschnitts: Fahrzeug, Fahrtrichtung, Ladung pro Minute
+                  // Leicht versetzt (je Route anders), damit Hin- und Rückweg und parallele Routen nicht übereinander liegen
+                  // Leere Abschnitte (z. B. Rückfahrt) ohne Schild, außer dem ersten mit dem Namen der Route
+                  if (g !== segs[0] && g.amt <= 1e-6) return null;
+                  const f = g.t1 > g.t0 + 0.05 ? g.t0 + (g.t1 - g.t0) * (g === segs[0] ? 0.5 : 0.3 + (ri % 3) * 0.15) : 0.5;
+                  const mx = g.x1 + (g.x2 - g.x1) * f, my = g.y1 + (g.y2 - g.y1) * f;
+                  const label = `${VEHICLES[r.vehicle].icon} ${g === segs[0] ? r.name + ' · ' : ''}${fmt(g.amt)}/min`;
+                  const w = label.length * 6.4 + 22;
+                  return (
+                    <g key={'l' + g.i} transform={`translate(${mx},${my})`}>
+                      <rect x={-w / 2} y={-10} width={w} height={20} rx={10} fill="#15171b" stroke={bad ? 'var(--bad)' : r.color} strokeWidth={on ? 2 : 1} />
+                      <text textAnchor="middle" y={4} className="gp-lbl" fill={bad ? '#ffb0b0' : '#e6e8eb'}>{label}</text>
+                      <path d="M-4,-4 L4,0 L-4,4 Z" fill={r.color} transform={`translate(${w / 2 + 8},0) rotate(${(g.ang * 180) / Math.PI})`} />
+                    </g>
+                  );
+                })}
+              </g>
+            );
+          })}
           {/* Verbindungen */}
           {links.map((l) => {
             const a = byId.get(l.from), b = byId.get(l.to);
@@ -231,7 +311,7 @@ export function GlobalPlan() {
                   {res.gen > 1e-6 && <tspan fill="var(--good)">{`  ·  +${fmt(res.gen)} MW`}<title>{t('powerGen')}</title></tspan>}
                 </text>
                 {b.ins.length > 0 && b.outs.length > 0 && <line x1={10} x2={W - 10} y1={b.outs[0].y - ROW / 2 - 3} y2={b.outs[0].y - ROW / 2 - 3} stroke="var(--line)" />}
-                {!b.ins.length && !b.outs.length && <text x={W / 2} y={HEAD + 25} textAnchor="middle" className="gp-sub" fill="var(--muted)">{t('noIO')}</text>}
+                {!b.ins.length && !b.outs.length && !b.stations.length && <text x={W / 2} y={HEAD + 25} textAnchor="middle" className="gp-sub" fill="var(--muted)">{t('noIO')}</text>}
                 {b.ins.map((q) => {
                   const st = ins[q.item];
                   const bad = st && st.got < st.want * 0.999 - 1e-6;
@@ -240,6 +320,22 @@ export function GlobalPlan() {
                       <circle cx={0} cy={q.y} r={5.5} fill={st ? itemColor(q.item) : '#15171b'} stroke={itemColor(q.item)} strokeWidth={2} />
                       <text x={14} y={q.y + 4} className="gp-port" fill={bad ? '#ffb0b0' : st ? '#e6e8eb' : 'var(--muted)'}>{'→ ' + clipText(itemName(q.item), 22)}</text>
                       <text x={W - 14} y={q.y + 4} textAnchor="end" className="gp-port gp-num" fill={bad ? '#ffb0b0' : st ? '#e6e8eb' : 'var(--muted)'}>{st ? `${fmt(st.got)} / ${fmt(q.rate)}` : fmt(q.rate)}</text>
+                    </g>
+                  );
+                })}
+                {b.stations.length > 0 && (b.ins.length > 0 || b.outs.length > 0) && <line x1={10} x2={W - 10} y1={b.stations[0].y - ROW / 2 - 3} y2={b.stations[0].y - ROW / 2 - 3} stroke="var(--line)" />}
+                {b.stations.map((q) => {
+                  const rs = routes.filter((r) => r.stops.some((s) => s.factoryId === b.f.id && s.node === q.n.id));
+                  return (
+                    <g key={'s' + q.n.id}>
+                      <title>{stationName(q.n) + (rs.length ? ' – ' + rs.map((r) => r.name).join(', ') : ' – ' + t('noRouteYet'))}</title>
+                      <text x={12} y={q.y + 4} className="gp-port" fill={rs.length ? '#e6e8eb' : 'var(--muted)'}>{q.icon} {clipText(stationName(q.n), 17)}</text>
+                      {rs.slice(0, 4).map((r, k) => <circle key={r.id} cx={W - 110 + k * 9} cy={q.y} r={3.5} fill={r.color} />)}
+                      <text x={W - 14} y={q.y + 4} textAnchor="end" className="gp-st" fill="var(--muted)">
+                        {q.load > 1e-6 && <tspan fill="#e6e8eb">⬆{fmt(q.load)}</tspan>}
+                        {q.unload > 1e-6 && <tspan fill="#e6e8eb" dx={q.load > 1e-6 ? 6 : 0}>⬇{fmt(q.unload)}</tspan>}
+                        {q.load <= 1e-6 && q.unload <= 1e-6 && '–'}
+                      </text>
                     </g>
                   );
                 })}
@@ -298,8 +394,17 @@ export function GlobalPlan() {
         )}
       </div>
       <div className="canvas-hint">{boxes.some((b) => b.ins.length || b.outs.length) ? t('globalHint') : t('globalEmpty')}</div>
+      <RoutePanel />
     </div>
   );
+}
+
+/** Anteil t (0–1) der Strecke (x,y)+(dx,dy)·t, an dem sie das Rechteck verlässt, in dem sie beginnt */
+function exitT(x: number, y: number, dx: number, dy: number, rx: number, ry: number, rw: number, rh: number) {
+  let t = Infinity;
+  if (dx > 1e-9) t = Math.min(t, (rx + rw - x) / dx); else if (dx < -1e-9) t = Math.min(t, (rx - x) / dx);
+  if (dy > 1e-9) t = Math.min(t, (ry + rh - y) / dy); else if (dy < -1e-9) t = Math.min(t, (ry - y) / dy);
+  return isFinite(t) ? Math.max(0, Math.min(1, t)) : 0;
 }
 
 function clipText(s: string, n: number) { return s.length > n ? s.slice(0, n - 1) + '…' : s; }

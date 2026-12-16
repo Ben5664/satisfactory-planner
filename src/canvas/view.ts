@@ -9,6 +9,7 @@ import { useUI, remote, cameras, type Camera, type PlaceSpec } from '../state/ui
 import { sendEphemeral, peerColor, peerName } from '../sync/session';
 import { SESSION_ID } from '../sync/backend';
 import { t, issueText } from '../i18n';
+import { hasMode, modeOf, TRAIN_STATION, FREIGHT_PLATFORM, FLUID_PLATFORM, EMPTY_PLATFORM } from '../game/transport';
 
 const BUILDING_TINT: Record<string, string> = {
   Desc_SmelterMk1_C: '#5a4637', Desc_FoundryMk1_C: '#5f3f33', Desc_ConstructorMk1_C: '#3e4b5e', Desc_AssemblerMk1_C: '#45506b',
@@ -17,7 +18,7 @@ const BUILDING_TINT: Record<string, string> = {
 };
 const KIND_TINT: Record<string, string> = {
   extractor: '#4d4330', pressurizer: '#4d4330', generator: '#2f4a3a', splitter: '#454b55', merger: '#454b55', pjunc: '#2c3640', psplit: '#2c3640', pmerge: '#2c3640',
-  storage: '#3d4652', tank: '#3b4c5c', awesome: '#4b3a5a', source: '#2f4656', sink: '#4a3346', machine: '#3a4150',
+  storage: '#3d4652', tank: '#3b4c5c', awesome: '#4b3a5a', source: '#2f4656', sink: '#4a3346', machine: '#3a4150', station: '#33404a',
 };
 const IN_COL = '#5fb0ff', OUT_COL = '#fa9549', SEL_COL = '#ffb46b', BAD_COL = '#ff6b6b', WARN_COL = '#f2c14e';
 const ZERO2: [number, number] = [0, 0];
@@ -394,6 +395,7 @@ export class FactoryCanvas {
     const n: NodeEntity = {
       id: '__ghost', type: 'node', factoryId: this.factoryId || '', v: 0, kind: spec.kind, building: spec.building, recipe: spec.recipe,
       item: spec.item, rate: spec.rate, label: spec.label, clock: 1, sloops: 0, x: 0, y: 0, rot: spec.rot, purity: spec.kind === 'extractor' ? 'normal' : undefined,
+      mode: spec.mode,
     };
     const [w, h] = footprint(n);
     const step = this.snapStep();
@@ -1026,7 +1028,7 @@ export class FactoryCanvas {
     if (n.kind === 'note') { this.drawNote(n, s.x, s.y, sw, sh, selected); ctx.globalAlpha = a0; return; }
     const prod = n.kind === 'machine' || n.kind === 'generator' || n.kind === 'extractor';
     const issues = r?.issues || [];
-    const status = !prod ? null : !issues.length ? 'ok' : (r?.eff ?? 0) < 0.01 ? 'bad' : 'warn';
+    const status = n.kind === 'station' ? (issues.length ? 'warn' : null) : !prod ? null : !issues.length ? 'ok' : (r?.eff ?? 0) < 0.01 ? 'bad' : 'warn';
     const rad = Math.min(sw, sh) * (isLogistic(n) ? 0.2 : 0.08);
 
     // Linienfarbe als Rahmen außen
@@ -1107,6 +1109,17 @@ export class FactoryCanvas {
       ctx.stroke();
     }
 
+    // Gleis bei Bahnhof und Plattformen (auf der Seite gegenüber den Anschlüssen)
+    if (n.kind === 'station' && small >= 12 && (n.building === TRAIN_STATION || n.building === FREIGHT_PLATFORM || n.building === FLUID_PLATFORM || n.building === EMPTY_PLATFORM)) {
+      const [l] = [footprint({ ...n, rot: 0 })[0]];
+      ctx.strokeStyle = 'rgba(200,190,170,0.55)'; ctx.lineWidth = Math.max(1, 0.25 * z);
+      ctx.beginPath();
+      for (const ly of [1.5, 4.5]) {
+        const a = this.localPt(n, 0, ly), b = this.localPt(n, l, ly);
+        ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+      }
+      ctx.stroke();
+    }
     // Texte
     if (small >= 26 && !isLogistic(n) || (n.kind === 'storage' || n.kind === 'tank') && small >= 30) {
       const code = shortCode(nodeBuilding(n) || n.kind);
@@ -1121,6 +1134,17 @@ export class FactoryCanvas {
         ctx.fillStyle = '#eef0f2';
         const lines = wrap(ctx, title, sw - 10).slice(0, Math.max(1, Math.floor((sh - fs * 2.6) / (fs * 1.15))));
         lines.forEach((l, i) => ctx.fillText(clip(ctx, l, sw - 10), s.x + 5, s.y + 6 + fs * 0.95 + i * fs * 1.15));
+      }
+      if (r && n.kind === 'station' && sh >= 40) {
+        // Station: Modus und was umgeschlagen wird
+        const loadR = Object.values(r.in).reduce((a, b) => a + b, 0), unl = Object.values(r.out).reduce((a, b) => a + b, 0);
+        const parts: string[] = [];
+        if (hasMode(n)) parts.push(modeOf(n) === 'unload' ? `⬇ ${t('unload')}` : `⬆ ${t('load')}`);
+        if (loadR > 1e-6) parts.push(`⬆ ${fmt(loadR)}/min`);
+        if (unl > 1e-6) parts.push(`⬇ ${fmt(unl)}/min`);
+        ctx.font = `${Math.round(fs * 0.8)}px system-ui, sans-serif`;
+        ctx.fillStyle = issues.length ? '#ffd98a' : '#b8c4d0';
+        ctx.fillText(clip(ctx, parts.join(' · '), sw - 10), s.x + 5, s.y + sh - fs * 0.8 - 8);
       }
       if (r && prod && sh >= 40) {
         // Abbau: tatsächliche Förderung von der möglichen (im Spiel zeigt der Miner immer die mögliche Rate)
@@ -1293,7 +1317,17 @@ export class FactoryCanvas {
     }
   }
 
+  /** Bildschirmpunkt zu lokalen Gebäudekoordinaten (Drehung 0: x entlang der Länge, y quer) */
+  private localPt(n: NodeEntity, lx: number, ly: number) {
+    const [l, w] = footprint({ ...n, rot: 0 });
+    let ox = lx - l / 2, oy = ly - w / 2;
+    for (let k = 0; k < rotOf(n); k++) [ox, oy] = [-oy, ox];
+    const [fx, fy] = footprint(n);
+    return this.toScreen(n.x + fx / 2 + ox, n.y + fy / 2 + oy);
+  }
+
   private shortTitle(n: NodeEntity) {
+    if (n.kind === 'station' && n.label) return n.label;
     if (n.kind === 'machine') return n.recipe ? itemName(RECIPES[n.recipe].out[0][0]) : t('chooseRecipe');
     if (n.kind === 'extractor') return n.item ? itemName(n.item) : '';
     if (n.kind === 'generator') return n.item ? itemName(n.item) : buildingName(n.building || '');
@@ -1346,12 +1380,16 @@ const SHORT: Record<string, string> = {
   Desc_MinerMk1_C: 'MINER 1', Desc_MinerMk2_C: 'MINER 2', Desc_MinerMk3_C: 'MINER 3', Desc_OilPump_C: 'ÖL', Desc_WaterPump_C: 'WASSEREXTR.', Desc_FrackingSmasher_C: 'KOMPR.',
   Desc_FrackingExtractor_C: 'QUELLE', Desc_GeneratorCoal_C: 'KOHLEGEN.', Desc_GeneratorFuel_C: 'TREIBST.-GEN.', Desc_GeneratorNuclear_C: 'AKW', Desc_GeneratorBiomass_Automated_C: 'BIOMASSE',
   Desc_GeneratorGeoThermal_C: 'GEO', Desc_ResourceSink_C: 'SINK', Desc_StorageContainerMk1_C: 'LAGER', Desc_StorageContainerMk2_C: 'IND. LAGER', Desc_PipeStorageTank_C: 'TANK',
+  Desc_TrainStation_C: 'BAHNHOF', Desc_TrainDockingStation_C: 'FRACHTPLATTFORM', Desc_TrainDockingStationLiquid_C: 'FLÜSSIG-PLATTFORM', Desc_TrainPlatformEmpty_C: 'LEERE PLATTFORM',
+  Desc_DroneStation_C: 'DROHNE', Desc_TruckStation_C: 'LKW-STATION', Desc_FluidTruckStation_C: 'TANKLASTER',
 };
 const SHORT_EN: Record<string, string> = {
   Desc_SmelterMk1_C: 'SME', Desc_FoundryMk1_C: 'FDY', Desc_ConstructorMk1_C: 'CON', Desc_AssemblerMk1_C: 'ASM', Desc_ManufacturerMk1_C: 'MFG',
   Desc_OilRefinery_C: 'REF', Desc_Packager_C: 'PKG', Desc_Blender_C: 'BLD', Desc_HadronCollider_C: 'PA', Desc_Converter_C: 'CNV', Desc_QuantumEncoder_C: 'QE',
   Desc_OilPump_C: 'OIL', Desc_WaterPump_C: 'WATER EXT.', Desc_FrackingSmasher_C: 'PRESS.', Desc_FrackingExtractor_C: 'WELL', Desc_GeneratorCoal_C: 'COAL GEN',
   Desc_GeneratorFuel_C: 'FUEL GEN', Desc_GeneratorNuclear_C: 'NUC', Desc_StorageContainerMk1_C: 'STORAGE', Desc_StorageContainerMk2_C: 'IND. STORAGE',
+  Desc_TrainStation_C: 'STATION', Desc_TrainDockingStation_C: 'FREIGHT PLATFORM', Desc_TrainDockingStationLiquid_C: 'FLUID PLATFORM', Desc_TrainPlatformEmpty_C: 'EMPTY PLATFORM',
+  Desc_DroneStation_C: 'DRONE PORT', Desc_TruckStation_C: 'TRUCK STATION', Desc_FluidTruckStation_C: 'FLUID TRUCK',
 };
 /** Item, das eine Maschine an einem Anschluss braucht bzw. liefert. */
 function shortCode(b: string) {
@@ -1423,6 +1461,7 @@ export function placeAt(factoryId: string, spec: PlaceSpec, wx: number, wy: numb
   const n: NodeEntity = {
     id: uid(), type: 'node', factoryId, v: 0, kind: spec.kind, building: spec.building, recipe: spec.recipe, item: spec.item, rate: spec.rate, label: spec.label,
     clock: 1, sloops: 0, x: 0, y: 0, rot: spec.rot, purity: spec.kind === 'extractor' ? 'normal' : undefined, lineId: useUI.getState().focusLine, h: useUI.getState().level || undefined,
+    mode: spec.mode,
   };
   const [w, h] = footprint(n);
   n.x = Math.round(wx - w / 2); n.y = Math.round(wy - h / 2);

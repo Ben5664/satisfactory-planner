@@ -1,6 +1,6 @@
 import raw from '../data/gamedata.json';
 
-export interface ItemDef { n: string; de: string; liq: boolean; sink: number; e: number; c: string | null }
+export interface ItemDef { n: string; de: string; liq: boolean; sink: number; e: number; c: string | null; /** Stapelgröße */ st?: number }
 export interface RecipeDef {
   n: string; de: string; alt: boolean; t: number;
   in: [string, number][]; out: [string, number][]; b: string; vp?: [number, number];
@@ -9,7 +9,7 @@ export interface RecipeDef {
 }
 export interface BuildingDef {
   n: string; de: string; p: number; w: number; l: number;
-  k: 'machine' | 'extractor' | 'generator' | 'sink' | 'logistic' | 'pressurizer'; sl: number;
+  k: 'machine' | 'extractor' | 'generator' | 'sink' | 'logistic' | 'pressurizer' | 'transport'; sl: number;
   /** Anschlüsse: Band rein, Rohr rein, Band raus, Rohr raus */
   io: [number, number, number, number];
   /** Freischaltstufe */

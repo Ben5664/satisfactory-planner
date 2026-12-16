@@ -1,6 +1,7 @@
-import { simulate, type SimResult, type Rates, type SimOptions, type Issue } from './sim';
+import { simulate, type SimResult, type Rates, type SimOptions, type Issue, type StationParam } from './sim';
 import { nodeBuilding, isVirtual } from './geometry';
-import type { NodeEntity } from '../model/types';
+import type { NodeEntity, RouteEntity, RouteStop } from '../model/types';
+import { TRAIN_STATION, DRONE_PORT, VEHICLES, isPlatform, modeOf, tripCapacity, isLiquid, stackOf } from './transport';
 import type { Doc } from '../model/doc';
 
 export type { Rates, SimResult };
@@ -11,9 +12,10 @@ export function simOptions(d: Doc): SimOptions {
 }
 
 interface DocCache {
-  base: Map<string, { rev: number; sv: number; res: SimResult }>;
-  lim: Map<string, { key: string; res: SimResult }>;
-  wf: { rev: number; wf: WorldFlow } | null;
+  base: Map<string, { rev: number; sv: number; ok: string; res: SimResult }>;
+  lim: Map<string, Map<string, SimResult>>;
+  wf: { rev: number; sv: number; wf: WorldFlow } | null;
+  onRoute?: { rev: number; set: Set<string> };
 }
 const docCaches = new WeakMap<Doc, DocCache>();
 const cachesOf = (d: Doc): DocCache => {
@@ -27,16 +29,20 @@ export function baseResult(d: Doc, factoryId: string): SimResult {
   const sv = d.settings().v;
   const cache = cachesOf(d).base;
   const c = cache.get(factoryId);
-  if (c && c.rev === rev && c.sv === sv) return c.res;
-  const res = simulate(d.nodes(factoryId), d.edges(factoryId), simOptions(d));
-  cache.set(factoryId, { rev, sv, res });
+  // Stationen ohne Route stauen; welche das sind, hängt auch an den Routen (nicht nur an der Fabrik)
+  const off = offRouteParams(d, factoryId);
+  const ok = paramKey(off);
+  if (c && c.rev === rev && c.sv === sv && c.ok === ok) return c.res;
+  const res = simulate(d.nodes(factoryId), d.edges(factoryId), { ...simOptions(d), stations: off });
+  markNoRoute(d, factoryId, res, off);
+  cache.set(factoryId, { rev, sv, ok, res });
   return res;
 }
 
 /** Simulationsergebnis einer Fabrik – mit den Lieferungen aus anderen Fabriken (Gesamtplan). */
 export function factoryResult(d: Doc, factoryId: string): SimResult {
-  if (!d.flinkMap.size) return baseResult(d, factoryId);
-  return worldFlow(d).results.get(factoryId) || baseResult(d, factoryId);
+  if (!d.flinkMap.size && !d.routeMap.size) return baseResult(d, factoryId);
+  return worldFlow(d).results.get(factoryId) || limitedResult(d, factoryId, {});
 }
 
 // ---------- Gesamtplan: Lieferungen zwischen Fabriken ----------
@@ -64,8 +70,48 @@ export function factoryIO(d: Doc, factoryId: string, res: SimResult = baseResult
   return io;
 }
 
-/** Fabrik simulieren, wenn ihre Zulieferungen nur `avail` je Item bekommen. */
-function limitedResult(d: Doc, factoryId: string, avail: Rates): SimResult {
+type StationParams = Map<string, StationParam>;
+
+/** Stationen einer Fabrik, die an keiner Route hängen: stauen wie im Spiel (bei „Ausgänge stauen“). */
+function offRouteParams(d: Doc, factoryId: string): StationParams | undefined {
+  let m: StationParams | undefined;
+  const on = onRouteNodes(d);
+  for (const n of d.nodes(factoryId).values()) {
+    if (n.kind !== 'station' || on.has(n.id)) continue;
+    if (d.settings().blockOut === false) continue;
+    (m ||= new Map()).set(n.id, { accept: 0 });
+  }
+  return m;
+}
+
+/** Hinweis an Stationen ohne Route (nur Stationen mit Ladung; Bahnhof/leere Plattform zählen nicht) */
+function markNoRoute(d: Doc, factoryId: string, res: SimResult, off?: StationParams) {
+  if (!off) return;
+  const nodes = d.nodes(factoryId);
+  for (const id of off.keys()) {
+    const n = nodes.get(id);
+    if (!n || n.building === TRAIN_STATION || n.building === 'Desc_TrainPlatformEmpty_C') continue;
+    const is: Issue = { kind: 'noRoute', node: id };
+    res.nodes.get(id)?.issues.push(is);
+    res.issues.push(is);
+  }
+}
+
+const paramKey = (p?: StationParams) => {
+  if (!p || !p.size) return '';
+  const parts: string[] = [];
+  for (const [id, q] of [...p].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const mix = q.mix ? Object.keys(q.mix).sort().map((k) => `${k}:${q.mix![k].toFixed(6)}`).join('+') : '';
+    parts.push(`${id}=${q.accept === undefined ? '' : q.accept.toFixed(5)}/${q.rate === undefined ? '' : q.rate === Infinity ? 'inf' : q.rate.toFixed(5)}/${mix}`);
+  }
+  return parts.join(';');
+};
+
+/**
+ * Fabrik simulieren, wenn ihre Zulieferungen nur `avail` je Item bekommen und ihre Stationen
+ * (Bahn, Drohne, Lkw) die Vorgaben `st` haben.
+ */
+function limitedResult(d: Doc, factoryId: string, avail: Rates, st?: StationParams): SimResult {
   const base = baseResult(d, factoryId);
   const dem = factoryIO(d, factoryId, base).dem;
   const scale: Rates = {};
@@ -74,11 +120,16 @@ function limitedResult(d: Doc, factoryId: string, avail: Rates): SimResult {
     if (want > 1e-9 && avail[it] < want * (1 - 1e-6)) scale[it] = Math.max(0, avail[it] / want);
   }
   const items = Object.keys(scale).sort();
-  if (!items.length) return base;
-  const key = `${d.factoryRev.get(factoryId) || 0}|${d.settings().v}|` + items.map((it) => `${it}:${scale[it].toFixed(7)}`).join(',');
+  const off = offRouteParams(d, factoryId);
+  const params: StationParams | undefined = off || st ? new Map([...(off || []), ...(st || [])]) : undefined;
+  const pk = paramKey(params);
+  if (!items.length && !pk) return base;
+  const key = `${d.factoryRev.get(factoryId) || 0}|${d.settings().v}|` + items.map((it) => `${it}:${scale[it].toFixed(7)}`).join(',') + '|' + pk;
   const limCache = cachesOf(d).lim;
-  const c = limCache.get(factoryId);
-  if (c && c.key === key) return c.res;
+  let fc = limCache.get(factoryId);
+  if (!fc) limCache.set(factoryId, (fc = new Map()));
+  const c = fc.get(key);
+  if (c) return c;
   const nodes = new Map(d.nodes(factoryId));
   const limited: { id: string; item: string; want: number }[] = [];
   for (const n of nodes.values()) {
@@ -89,49 +140,121 @@ function limitedResult(d: Doc, factoryId: string, avail: Rates): SimResult {
     nodes.set(n.id, { ...n, rate: Math.max(1e-9, flow * scale[n.item]) });
     limited.push({ id: n.id, item: n.item, want: flow });
   }
-  const res = simulate(nodes, d.edges(factoryId), simOptions(d));
+  const res = simulate(nodes, d.edges(factoryId), { ...simOptions(d), stations: params });
+  markNoRoute(d, factoryId, res, off);
   for (const l of limited) {
     const got = res.nodes.get(l.id)?.out[l.item] || 0;
     const is: Issue = { kind: 'supplyShort', node: l.id, item: l.item, a: got, b: l.want };
     res.issues.unshift(is);
     res.nodes.get(l.id)?.issues.unshift(is);
   }
-  limCache.set(factoryId, { key, res });
+  // Wenige Varianten je Fabrik behalten (Weltfluss probiert mehrere Zustände durch)
+  if (fc.size > 12) fc.delete(fc.keys().next().value!);
+  fc.set(key, res);
   return res;
 }
 
 export interface LinkFlow { flow: number; want: number }
+
+/** Ergebnis einer Route: was an jedem Halt geladen und entladen wird */
+export interface RouteFlow {
+  /** Je gültigem Halt (Reihenfolge der Route; ungültige Halte fehlen) */
+  stops: { stop: RouteStop; load: Rates; unload: Rates; want: Rates; offer: Rates }[];
+  /** Ladung je Abschnitt (Halt k → k+1), pro Minute */
+  legs: Rates[];
+  /** Höchste Belegung eines Abschnitts pro Rundfahrt (Stapel / m³) und die Kapazität pro Rundfahrt */
+  useSlots: number; useFluid: number; capSlots: number; capFluid: number;
+  /** Angeboten (an den Ladestationen) und tatsächlich befördert, je Item pro Minute */
+  offered: Rates; carried: Rates;
+  /** Kann unterwegs nirgends abgeladen werden */
+  unwanted: Rates;
+  /** Zu volle Fahrzeuge: Ladung wurde gekürzt */
+  full: boolean;
+}
+
 export interface WorldFlow {
   results: Map<string, SimResult>;
   links: Map<string, LinkFlow>;
   /** Je Fabrik und Item: was die Zulieferungen bräuchten und was über Verbindungen ankommt */
   ins: Map<string, Record<string, { want: number; got: number }>>;
+  routes: Map<string, RouteFlow>;
 }
 
+/** Stationsknoten, die an einer Route hängen (Halt selbst und beim Zug seine Plattformen) */
+function onRouteNodes(d: Doc): Set<string> {
+  const dc = cachesOf(d);
+  if (dc.onRoute && dc.onRoute.rev === d.rev) return dc.onRoute.set;
+  const set = new Set<string>();
+  for (const r of d.routes()) for (const st of r.stops) for (const c of stopCargo(d, st)) set.add(c.node.id);
+  dc.onRoute = { rev: d.rev, set };
+  return set;
+}
+
+export interface CargoNode { node: NodeEntity; load: boolean; unload: boolean }
+/** Lade-/Entladestellen eines Halts: beim Bahnhof seine Frachtplattformen, sonst die Station selbst. */
+export function stopCargo(d: Doc, stop: RouteStop): CargoNode[] {
+  const nodes = d.nodes(stop.factoryId);
+  const s = nodes.get(stop.node);
+  if (!s || s.kind !== 'station') return [];
+  if (s.building === TRAIN_STATION) {
+    const trains = [...nodes.values()].filter((n) => n.kind === 'station' && n.building === TRAIN_STATION);
+    const out: CargoNode[] = [];
+    for (const n of nodes.values()) {
+      if (!isPlatform(n)) continue;
+      // Ohne Zuordnung gehört eine Plattform zum einzigen Bahnhof der Fabrik
+      if (n.station ? n.station !== s.id : trains.length !== 1) continue;
+      const m = modeOf(n);
+      out.push({ node: n, load: m === 'load', unload: m === 'unload' });
+    }
+    return out;
+  }
+  if (s.building === DRONE_PORT) return [{ node: s, load: true, unload: true }];
+  const m = modeOf(s);
+  return [{ node: s, load: m === 'load', unload: m === 'unload' }];
+}
+
+const sumRates = (r: Rates) => { let t = 0; for (const k in r) t += r[k]; return t; };
+const addTo = (a: Rates, k: string, v: number) => { if (v > 1e-12) a[k] = (a[k] || 0) + v; };
+
 /**
- * Lieferungen zwischen Fabriken mitsimulieren: Liefert A zu wenig, bekommen die verbundenen
- * Zulieferungen von B nur den Anteil, und B läuft entsprechend langsamer – bis zum Fixpunkt
- * (auch bei Kreisläufen zwischen Fabriken).
+ * Lieferungen zwischen Fabriken mitsimulieren – direkte Verbindungen und Routen (Zug, Drohne, Lkw).
+ * Liefert A zu wenig, laufen die Abnehmer langsamer; ist ein Zug zu voll, staut es an der Ladestation
+ * zurück. Iteriert bis zum Fixpunkt (auch bei Kreisläufen zwischen Fabriken).
  */
 export function worldFlow(d: Doc): WorldFlow {
   const dc = cachesOf(d);
-  if (dc.wf && dc.wf.rev === d.rev) return dc.wf.wf;
+  if (dc.wf && dc.wf.rev === d.rev && dc.wf.sv === d.settings().v) return dc.wf.wf;
   const exists = new Set(d.factories().map((f) => f.id));
   const links = d.flinks().filter((l) => exists.has(l.from) && exists.has(l.to) && l.from !== l.to);
-  const wf: WorldFlow = { results: new Map(), links: new Map(), ins: new Map() };
+  // Nur Halte an passenden Stationen (Zug → Bahnhof, Drohne → Landeplatz …)
+  const okStop = (r: RouteEntity, s: RouteStop) => exists.has(s.factoryId) && d.nodes(s.factoryId).get(s.node)?.building === VEHICLES[r.vehicle].station;
+  const routes = d.routes().map((r) => ({ r, stops: r.stops.filter((s) => okStop(r, s)).map((s) => ({ stop: s, cargo: stopCargo(d, s) })) }))
+    .filter((x) => x.stops.length >= 2);
+  const wf: WorldFlow = { results: new Map(), links: new Map(), ins: new Map(), routes: new Map() };
   const fids = new Set<string>();
   for (const l of links) { fids.add(l.from); fids.add(l.to); }
+  for (const x of routes) for (const s of x.stops) fids.add(s.stop.factoryId);
+
+  const avail = new Map<string, Rates>();
+  const params = new Map<string, StationParams>();
+  const run = (f: string) => limitedResult(d, f, avail.get(f) || {}, params.get(f));
   const dem = new Map<string, Rates>(), sup = new Map<string, Rates>();
   for (const f of fids) {
-    const r = baseResult(d, f);
+    const r = run(f);
     wf.results.set(f, r);
-    const io = factoryIO(d, f, r);
-    dem.set(f, io.dem); sup.set(f, { ...io.sup });
+    const io = factoryIO(d, f, baseResult(d, f));
+    dem.set(f, io.dem); sup.set(f, { ...factoryIO(d, f, r).sup });
   }
+  const offerAt = new Map<string, Rates>();
+  const loadF = new Map<string, Set<string>>();
+  for (const x of routes) for (const s of x.stops) for (const c of s.cargo) if (c.load) { let m = loadF.get(s.stop.factoryId); if (!m) loadF.set(s.stop.factoryId, (m = new Set())); m.add(c.node.id); }
+
   const consumers = [...new Set(links.map((l) => l.to))];
+  /** Angebot, auf dem die Drosselung einer Ladestelle beruht */
+  const accBase = new Map<string, number>();
   const req = new Map<string, number>(), alloc = new Map<string, number>();
   for (let pass = 0; pass < 40; pass++) {
-    // Anfragen: Bedarf eines Abnehmers, auf seine Lieferanten nach deren Menge verteilt
+    // --- Direkte Verbindungen: Bedarf eines Abnehmers, auf seine Lieferanten nach deren Menge verteilt
     req.clear(); alloc.clear();
     const byTo = new Map<string, typeof links>();
     for (const l of links) { const k = l.to + '|' + l.item; (byTo.get(k) || byTo.set(k, []).get(k)!).push(l); }
@@ -149,18 +272,137 @@ export function worldFlow(d: Doc): WorldFlow {
       const tot = ls.reduce((a, l) => a + req.get(l.id)!, 0);
       for (const l of ls) alloc.set(l.id, tot <= have + 1e-9 ? req.get(l.id)! : req.get(l.id)! * have / tot);
     }
-    let changed = false;
     for (const f of consumers) {
-      const avail: Rates = {};
-      for (const l of links) if (l.to === f) avail[l.item] = (avail[l.item] || 0) + alloc.get(l.id)!;
-      const r = limitedResult(d, f, avail);
+      const a: Rates = {};
+      for (const l of links) if (l.to === f) a[l.item] = (a[l.item] || 0) + alloc.get(l.id)!;
+      avail.set(f, a);
+    }
+
+    // --- Routen
+    // Ladeangebot je Ladestelle: was die Fabrik (mit dem, was sie gerade bekommt) ungebremst hineinschicken würde
+    for (const [f, ids] of loadF) {
+      const pm = new Map(params.get(f) || []);
+      for (const id of ids) { const q = pm.get(id); if (q) { const { accept: _a, ...rest } = q; pm.set(id, rest); } }
+      const r = limitedResult(d, f, avail.get(f) || {}, pm);
+      for (const id of ids) offerAt.set(id, { ...(r.nodes.get(id)?.in || {}) });
+    }
+    const nextParams = new Map<string, StationParams>();
+    const setP = (f: string, id: string, p: StationParam) => { let m = nextParams.get(f); if (!m) nextParams.set(f, (m = new Map())); m.set(id, { ...m.get(id), ...p }); };
+    // Was an einem Halt ankommen kann: alles, was an den anderen Halten der Route geladen wird
+    const mixAt = new Map<string, Rates>();
+    for (const x of routes) {
+      x.stops.forEach((s, i) => {
+        for (const c of s.cargo) {
+          if (!c.unload) continue;
+          const m = mixAt.get(c.node.id) || {};
+          x.stops.forEach((s2, j) => { if (j !== i) for (const c2 of s2.cargo) if (c2.load) for (const [it, v] of Object.entries(offerAt.get(c2.node.id) || {})) addTo(m, it, v); });
+          mixAt.set(c.node.id, m);
+        }
+      });
+    }
+    // Bedarf an den Entladestellen: Fabrik so simulieren, als käme dort unbegrenzt an (Mischung wie geladen)
+    const wantAt = new Map<string, Rates>();
+    const probeF = new Map<string, StationParams>();
+    for (const [id, m] of mixAt) {
+      const tot = sumRates(m);
+      if (tot <= 1e-9) continue;
+      const f = findFactory(d, id, fids);
+      if (!f) continue;
+      let pm = probeF.get(f);
+      if (!pm) {
+        probeF.set(f, (pm = new Map(params.get(f) || [])));
+        // Ladestellen, deren Drosselung auf einem kleineren Angebot beruht (z. B. noch gar keins), nicht
+        // drosseln – sonst wartet eine Kette von Routen ewig aufeinander
+        for (const lid of loadF.get(f) || []) {
+          const q = pm.get(lid);
+          if (q?.accept !== undefined && (accBase.get(lid) ?? 0) < sumRates(offerAt.get(lid) || {}) * (1 - 1e-6) - 1e-9) { const { accept: _a, ...rest } = q; pm.set(lid, rest); }
+        }
+      }
+      const mix: Rates = {}; for (const it in m) mix[it] = m[it] / tot;
+      pm.set(id, { ...pm.get(id), mix, rate: Infinity });
+    }
+    for (const [f, pm] of probeF) {
+      const r = limitedResult(d, f, avail.get(f) || {}, pm);
+      for (const id of pm.keys()) if (mixAt.has(id)) wantAt.set(id, { ...(r.nodes.get(id)?.out || {}) });
+    }
+    for (const x of routes) {
+      const n = x.stops.length;
+      const loadAt: Rates[] = x.stops.map((s) => { const a: Rates = {}; for (const c of s.cargo) if (c.load) for (const [it, v] of Object.entries(offerAt.get(c.node.id) || {})) addTo(a, it, v); return a; });
+      const wantStop: Rates[] = x.stops.map((s) => { const a: Rates = {}; for (const c of s.cargo) if (c.unload) for (const [it, v] of Object.entries(wantAt.get(c.node.id) || {})) addTo(a, it, v); return a; });
+      const rem = wantStop.map((w) => ({ ...w }));
+      // Sendungen i → j: geladen wird, was ein späterer Halt (in Fahrtrichtung) abnimmt
+      const ship: { i: number; j: number; it: string; v: number }[] = [];
+      for (let i = 0; i < n; i++) for (const it in loadAt[i]) {
+        let q = loadAt[i][it];
+        for (let step = 1; step < n && q > 1e-12; step++) {
+          const j = (i + step) % n;
+          const take = Math.min(q, rem[j][it] || 0);
+          if (take > 1e-12) { ship.push({ i, j, it, v: take }); rem[j][it] -= take; q -= take; }
+        }
+      }
+      // Belegung je Abschnitt (pro Minute) → pro Rundfahrt, mit der Kapazität vergleichen
+      const legS = new Float64Array(n), legF = new Float64Array(n);
+      for (const sh of ship) {
+        const u = isLiquid(sh.it) ? sh.v : sh.v / stackOf(sh.it);
+        for (let k = sh.i; k !== sh.j; k = (k + 1) % n) (isLiquid(sh.it) ? legF : legS)[k] += u;
+      }
+      const perTrip = x.r.roundTrip > 0 ? x.r.roundTrip / 60 : Infinity;
+      const cap = tripCapacity(x.r);
+      const maxS = Math.max(0, ...legS) * perTrip, maxF = Math.max(0, ...legF) * perTrip;
+      const sS = maxS > cap.slots ? (maxS > 0 ? cap.slots / maxS : 0) : 1;
+      const sF = maxF > cap.fluid ? (maxF > 0 ? cap.fluid / maxF : 0) : 1;
+      const stops = x.stops.map((s) => ({ stop: s.stop, load: {} as Rates, unload: {} as Rates, want: {} as Rates, offer: {} as Rates }));
+      const legs: Rates[] = x.stops.map(() => ({}));
+      const carried: Rates = {}, offered: Rates = {};
+      for (let i = 0; i < n; i++) { stops[i].offer = loadAt[i]; stops[i].want = wantStop[i]; for (const it in loadAt[i]) addTo(offered, it, loadAt[i][it]); }
+      for (const sh of ship) {
+        const v = sh.v * (isLiquid(sh.it) ? sF : sS);
+        addTo(stops[sh.i].load, sh.it, v); addTo(stops[sh.j].unload, sh.it, v); addTo(carried, sh.it, v);
+        for (let k = sh.i; k !== sh.j; k = (k + 1) % n) addTo(legs[k], sh.it, v);
+      }
+      const unwanted: Rates = {};
+      for (const it in offered) { const u = offered[it] - (carried[it] || 0); if (u > 1e-6) unwanted[it] = u; }
+      wf.routes.set(x.r.id, { stops, legs, useSlots: Math.min(maxS, cap.slots), useFluid: Math.min(maxF, cap.fluid), capSlots: cap.slots, capFluid: cap.fluid, offered, carried, unwanted, full: sS < 1 - 1e-9 || sF < 1 - 1e-9 });
+      // Vorgaben für die Stationen: Ladestellen nehmen anteilig auf, Entladestellen bekommen anteilig
+      x.stops.forEach((s, i) => {
+        const f = s.stop.factoryId;
+        const loads = s.cargo.filter((c) => c.load), unloads = s.cargo.filter((c) => c.unload);
+        const offTot = loads.reduce((a, c) => a + sumRates(offerAt.get(c.node.id) || {}), 0);
+        const ld = sumRates(stops[i].load);
+        for (const c of loads) {
+          const o = sumRates(offerAt.get(c.node.id) || {});
+          setP(f, c.node.id, { accept: offTot > 1e-12 ? ld * o / offTot : 0 });
+          accBase.set(c.node.id, o);
+        }
+        for (const c of unloads) {
+          const w = wantAt.get(c.node.id) || {};
+          const got: Rates = {};
+          for (const it in stops[i].unload) {
+            const tot = unloads.reduce((a, c2) => a + ((wantAt.get(c2.node.id) || {})[it] || 0), 0);
+            if (tot > 1e-12) addTo(got, it, stops[i].unload[it] * (w[it] || 0) / tot);
+          }
+          const g = sumRates(got);
+          const mix: Rates = {}; for (const it in got) mix[it] = got[it] / g;
+          setP(f, c.node.id, g > 1e-12 ? { mix, rate: g } : { rate: 0 });
+        }
+      });
+    }
+    let changed = false;
+    for (const f of fids) if (paramKey(params.get(f)) !== paramKey(nextParams.get(f))) changed = true;
+    params.clear();
+    for (const [f, m] of nextParams) params.set(f, m);
+
+    // --- Fabriken neu simulieren
+    for (const f of fids) {
+      const r = run(f);
       if (r === wf.results.get(f)) continue;
       wf.results.set(f, r);
+      changed = true;
       const s = factoryIO(d, f, r).sup, old = sup.get(f)!;
       for (const it of new Set([...Object.keys(s), ...Object.keys(old)])) if (Math.abs((s[it] || 0) - (old[it] || 0)) > 1e-6 * (1 + Math.abs(old[it] || 0))) changed = true;
       sup.set(f, { ...s });
     }
-    if (!changed) break;
+    if (!changed && pass > 0) break;
   }
   for (const l of links) wf.links.set(l.id, { flow: alloc.get(l.id) || 0, want: req.get(l.id) || 0 });
   for (const l of links) {
@@ -168,8 +410,52 @@ export function worldFlow(d: Doc): WorldFlow {
     const e = m[l.item] || (m[l.item] = { want: dem.get(l.to)![l.item] || 0, got: 0 });
     e.got += alloc.get(l.id) || 0;
   }
-  dc.wf = { rev: d.rev, wf };
+  addRouteIssues(d, wf, routes.map((x) => x.r));
+  dc.wf = { rev: d.rev, sv: d.settings().v, wf };
   return wf;
+}
+
+function findFactory(d: Doc, nodeId: string, fids: Set<string>) {
+  for (const f of fids) if (d.nodes(f).has(nodeId)) return f;
+  return undefined;
+}
+
+/** Hinweise an den Stationen: Fahrzeuge zu voll, Ladung findet keinen Abnehmer, zu wenig angeliefert. */
+function addRouteIssues(d: Doc, wf: WorldFlow, routes: RouteEntity[]) {
+  const extra = new Map<string, Map<string, Issue[]>>();
+  const push = (f: string, id: string, is: Issue) => {
+    let m = extra.get(f); if (!m) extra.set(f, (m = new Map()));
+    const l = m.get(id); if (l) l.push(is); else m.set(id, [is]);
+  };
+  for (const r of routes) {
+    const rf = wf.routes.get(r.id);
+    if (!rf) continue;
+    rf.stops.forEach((st) => {
+      const s = st.stop;
+      const loadNode = stopCargo(d, s).find((c) => c.load)?.node.id ?? s.node;
+      const unloadNode = stopCargo(d, s).find((c) => c.unload)?.node.id ?? s.node;
+      for (const it in st.offer) {
+        const got = st.load[it] || 0, off = st.offer[it];
+        if (got < off * 0.995 - 1e-6) push(s.factoryId, loadNode, { kind: rf.full && (rf.carried[it] || 0) > 1e-6 ? 'routeFull' : 'routeUnwanted', node: loadNode, item: it, a: got, b: off });
+      }
+      for (const it in st.want) {
+        const got = st.unload[it] || 0, want = st.want[it];
+        if (got < want * 0.995 - 1e-6) push(s.factoryId, unloadNode, { kind: 'routeShort', node: unloadNode, item: it, a: got, b: want });
+      }
+    });
+  }
+  for (const [f, m] of extra) {
+    const res = wf.results.get(f);
+    if (!res) continue;
+    const nodes = new Map(res.nodes);
+    const issues = [...res.issues];
+    for (const [id, l] of m) {
+      const ns = nodes.get(id);
+      if (ns) nodes.set(id, { ...ns, issues: [...l, ...ns.issues] });
+      issues.unshift(...l);
+    }
+    wf.results.set(f, { ...res, nodes, issues });
+  }
 }
 
 export interface GroupStats {
@@ -231,6 +517,8 @@ export function groupStats(d: Doc, factoryId: string, filter: (n: NodeEntity) =>
       case 'source': for (const it in r.out) add(n.label === 'raw' ? s.raw : s.inputs, it, r.out[it]); break;
       case 'extractor': for (const it in r.out) { add(s.raw, it, r.out[it]); add(s.produced, it, r.out[it]); } break;
       case 'sink': case 'awesome': for (const it in r.in) add(s.outputs, it, r.in[it]); break;
+      // Station: Entladenes kommt von außen, Geladenes geht nach außen
+      case 'station': for (const it in r.out) add(s.inputs, it, r.out[it]); for (const it in r.in) add(s.outputs, it, r.in[it]); break;
       case 'storage': case 'tank': {
         let hasOut = false;
         for (const e of d.edges(factoryId).values()) if (e.from === id) { hasOut = true; break; }

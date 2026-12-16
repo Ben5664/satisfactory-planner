@@ -53,7 +53,7 @@ export function footprint(n: NodeEntity): [number, number] {
 /** Seite: 0 hinten (Eingänge), 1 vorne (Ausgänge), 2 links, 3 rechts – jeweils bei Drehung 0. */
 export type Side = 0 | 1 | 2 | 3;
 /** bi: Anschluss kann Ein- oder Ausgang sein (Pipeline-Kreuzung); out gibt dann nur die übliche Richtung an. */
-export interface PortDef { out: boolean; fluid: boolean; side: Side; t: number; bi?: boolean }
+export interface PortDef { out: boolean; fluid: boolean; side: Side; t: number; bi?: boolean; /** Treibstoff-Eingang (Drohnenlandeplatz, Lkw-Station) */ fuel?: boolean }
 
 const portCache = new Map<string, PortDef[]>();
 /**
@@ -95,6 +95,22 @@ export function ports(n: NodeEntity): PortDef[] {
     case 'source': p.push({ out: true, fluid: fluidItem, side: 1, t: 0.5 }); break;
     case 'sink': p.push({ out: false, fluid: fluidItem, side: 0, t: 0.5 }); break;
     case 'note': case 'pressurizer': break;
+    case 'station': {
+      // Wie im Spiel: Plattformen haben alle Anschlüsse auf der Seite weg vom Gleis (Gleis läuft entlang x)
+      if (b === 'Desc_TrainDockingStation_C' || b === 'Desc_TrainDockingStationLiquid_C') {
+        const f = b === 'Desc_TrainDockingStationLiquid_C';
+        p.push({ out: false, fluid: f, side: 3, t: 0.15 }, { out: false, fluid: f, side: 3, t: 0.38 },
+          { out: true, fluid: f, side: 3, t: 0.62 }, { out: true, fluid: f, side: 3, t: 0.85 });
+      } else if (b === 'Desc_DroneStation_C') {
+        p.push({ out: false, fluid: false, side: 0, t: 0.35 }, { out: false, fluid: false, side: 0, t: 0.65, fuel: true }, { out: true, fluid: false, side: 1, t: 0.5 });
+      } else if (b === 'Desc_TruckStation_C' || b === 'Desc_FluidTruckStation_C') {
+        // Von links: Treibstoff, 2 Ladung rein, 2 Ladung raus – alles auf einer Seite
+        const f = b === 'Desc_FluidTruckStation_C';
+        p.push({ out: false, fluid: false, side: 0, t: 0.1, fuel: true }, { out: false, fluid: f, side: 0, t: 0.3 }, { out: false, fluid: f, side: 0, t: 0.5 },
+          { out: true, fluid: f, side: 0, t: 0.7 }, { out: true, fluid: f, side: 0, t: 0.9 });
+      }
+      break;
+    }
     default: {
       const io = BUILDINGS[b]?.io || [0, 0, 0, 0];
       const nin = io[0] + io[1], nout = io[2] + io[3];

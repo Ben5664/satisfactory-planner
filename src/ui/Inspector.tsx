@@ -17,6 +17,8 @@ import { createLine, createLineFromSelection, dissolveLine } from './lineActions
 import { LINE_COLORS } from '../game/layout';
 import type { LineEntity } from '../model/types';
 import { suggestFixes } from './fixes';
+import { TRAIN_STATION, VEHICLES, hasMode, isPlatform, modeOf } from '../game/transport';
+import { stopCargo } from '../game/calc';
 
 export function NumberField({ value, onCommit, min, max, step, disabled, suffix }: {
   value: number; onCommit(v: number): void; min?: number; max?: number; step?: number; disabled?: boolean; suffix?: string;
@@ -371,7 +373,7 @@ function NodeEditor({ n }: { n: NodeEntity }) {
   const hasClock = n.kind === 'machine' || n.kind === 'extractor' || n.kind === 'pressurizer' || (n.kind === 'generator' && !!bdef?.fuel?.length);
   const edges = [...doc.edges(n.factoryId).values()].filter((e) => e.from === n.id || e.to === n.id);
   const nodes = doc.nodes(n.factoryId);
-  const title = n.kind === 'source' ? t('source') : n.kind === 'sink' ? t('sink') : n.kind === 'note' ? t('note') : buildingName(b || '');
+  const title = n.kind === 'source' ? t('source') : n.kind === 'sink' ? t('sink') : n.kind === 'note' ? t('note') : buildingName(b || '') + (n.kind === 'station' && n.label ? ` · ${n.label}` : '');
   const nPorts = ports(n).length;
 
   return (
@@ -430,6 +432,7 @@ function NodeEditor({ n }: { n: NodeEntity }) {
           )}
         </>
       )}
+      {n.kind === 'station' && <StationFields n={n} p={p} />}
       {(n.kind === 'note' || n.kind === 'source' || n.kind === 'sink') && (
         <div className="field"><label>{t('label')}</label>
           {n.kind === 'note' ? (
@@ -483,8 +486,9 @@ function NodeEditor({ n }: { n: NodeEntity }) {
             {r.genMax > 0 && <div><small>{t('powerGen')}</small><b>{fmt(r.gen)} / {fmt(r.genMax)} MW</b></div>}
             {(n.kind === 'machine' || n.kind === 'generator' || n.kind === 'extractor') && <div><small>{t('efficiency')}</small><b className={r.eff < 0.995 ? 'bad' : ''}>{fmt(r.eff * 100, 1)} %</b></div>}
           </div>
-          <IOTable title={t('inputsLabel')} nom={r.nomIn} act={r.in} ext={r.ext} kind="in" showAct={n.kind !== 'machine' && n.kind !== 'generator'} />
-          <IOTable title={t('outputsLabel')} nom={r.nomOut} act={r.out} kind="out" showAct={n.kind !== 'machine' && n.kind !== 'generator' && n.kind !== 'extractor'} />
+          <IOTable title={n.kind === 'station' ? `${t('inputsLabel')} (⬆ ${t('load')})` : t('inputsLabel')} nom={r.nomIn} act={r.in} ext={r.ext} kind="in" showAct={n.kind !== 'machine' && n.kind !== 'generator'} />
+          {r.fuel && <IOTable title={t('fuel')} nom={{}} act={r.fuel} kind="in" showAct />}
+          <IOTable title={n.kind === 'station' ? `${t('outputsLabel')} (⬇ ${t('unload')})` : t('outputsLabel')} nom={r.nomOut} act={r.out} kind="out" showAct={n.kind !== 'machine' && n.kind !== 'generator' && n.kind !== 'extractor'} />
         </>
       )}
       {nPorts > 0 && (
@@ -514,7 +518,58 @@ function nodeLabel(n: NodeEntity) {
   if (n.kind === 'machine') return n.recipe ? recipeName(n.recipe) : buildingName(n.building || '');
   if (n.kind === 'note') return n.label || t('note');
   if (n.kind === 'source' || n.kind === 'sink') return (n.item ? itemName(n.item) : '?') + ` (${t(n.kind)})`;
+  if (n.kind === 'station') return buildingName(n.building || '') + (n.label ? ` · ${n.label}` : '');
   return buildingName(nodeBuilding(n) || '') + (n.item ? ` · ${itemName(n.item)}` : '');
+}
+
+/** Bahnhof, Plattform, Drohnenlandeplatz, Lkw-Station: Name, Modus, Zuordnung, Routen */
+function StationFields({ n, p }: { n: NodeEntity; p: (patch: Partial<NodeEntity>) => void }) {
+  const ro = doc.readOnly;
+  const nodes = doc.nodes(n.factoryId);
+  const trains = [...nodes.values()].filter((x) => x.kind === 'station' && x.building === TRAIN_STATION);
+  // Routen, an denen diese Station (direkt oder über ihren Bahnhof) Fracht umschlägt
+  const routes = doc.routes().filter((r) => r.stops.some((st) => st.factoryId === n.factoryId && (st.node === n.id || stopCargo(doc, st).some((c) => c.node.id === n.id))));
+  const goRoute = (id: string) => useUI.getState().set({ view: 'global', routeId: id });
+  return (
+    <>
+      <div className="field"><label>{t('stationName')}</label>
+        <input disabled={ro} defaultValue={n.label || ''} key={n.id + n.v} placeholder={buildingName(n.building || '')}
+          onBlur={(e) => { if (e.target.value !== (n.label || '')) p({ label: e.target.value || undefined }); }} />
+      </div>
+      {hasMode(n) && (
+        <div className="field"><label>{t('stationMode')}</label>
+          <div className="seg">
+            {(['load', 'unload'] as const).map((m) => (
+              <button key={m} disabled={ro} className={modeOf(n) === m ? 'on' : ''} onClick={() => p({ mode: m })}>{m === 'load' ? '⬆ ' : '⬇ '}{t(m)}</button>
+            ))}
+          </div>
+        </div>
+      )}
+      {isPlatform(n) && (
+        <div className="field"><label>{t('belongsTo')}</label>
+          <select disabled={ro} value={n.station || ''} onChange={(e) => p({ station: e.target.value || undefined })}>
+            <option value="">{t('autoStation')}{trains.length === 1 ? ` (${trains[0].label || buildingName(TRAIN_STATION)})` : ''}</option>
+            {trains.map((x) => <option key={x.id} value={x.id}>{x.label || buildingName(TRAIN_STATION)}</option>)}
+          </select>
+        </div>
+      )}
+      {n.building !== undefined && n.building !== 'Desc_TrainPlatformEmpty_C' && (
+        <div className="field"><label>{t('stationRoutes')}</label>
+          {routes.length ? (
+            <ul className="list compact">
+              {routes.map((r) => (
+                <li key={r.id} onClick={() => goRoute(r.id)} title={t('goTo')}>
+                  <i className="dot" style={{ background: r.color }} />
+                  <span className="grow">{VEHICLES[r.vehicle].icon} {r.name}</span>
+                  <small className="muted">{r.stops.length} {t('stops')}</small>
+                </li>
+              ))}
+            </ul>
+          ) : <div className="muted small">{t('noRouteYet')}</div>}
+        </div>
+      )}
+    </>
+  );
 }
 
 function RecipeLine({ id, clock }: { id: string; clock: number }) {

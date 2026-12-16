@@ -26,6 +26,9 @@ SIZE = {
     "Desc_ResourceSink_C": (16, 14), "Desc_StorageContainerMk1_C": (5, 10), "Desc_StorageContainerMk2_C": (5, 10),
     "Desc_IndustrialTank_C": (14, 14), "Desc_PipeStorageTank_C": (6, 6),
     "Desc_ConveyorAttachmentSplitter_C": (2, 2), "Desc_ConveyorAttachmentMerger_C": (2, 2), "Desc_PipelineJunction_Cross_C": (4, 4),
+    # Transport: Bahnhof und Plattformen 34 m quer zum Gleis, 16 m entlang des Gleises (Gleis läuft in x-Richtung)
+    "Desc_TrainStation_C": (34, 16), "Desc_TrainDockingStation_C": (34, 16), "Desc_TrainDockingStationLiquid_C": (34, 16),
+    "Desc_TrainPlatformEmpty_C": (34, 16), "Desc_DroneStation_C": (24, 24), "Desc_TruckStation_C": (16, 22),
 }
 # Anschlüsse: (Band rein, Rohr rein, Band raus, Rohr raus)
 PORTS = {
@@ -40,7 +43,14 @@ PORTS = {
     "Desc_ResourceSink_C": (1, 0, 0, 0), "Desc_StorageContainerMk1_C": (1, 0, 1, 0), "Desc_StorageContainerMk2_C": (2, 0, 2, 0),
     "Desc_PipeStorageTank_C": (0, 1, 0, 1), "Desc_IndustrialTank_C": (0, 1, 0, 1),
     "Desc_ConveyorAttachmentSplitter_C": (1, 0, 3, 0), "Desc_ConveyorAttachmentMerger_C": (3, 0, 1, 0), "Desc_PipelineJunction_Cross_C": (0, 1, 0, 3),
+    # Transport (Anschlüsse liegen wie im Spiel, siehe geometry.ts stationPorts)
+    "Desc_TrainDockingStation_C": (2, 0, 2, 0), "Desc_TrainDockingStationLiquid_C": (0, 2, 0, 2),
+    "Desc_DroneStation_C": (2, 0, 1, 0), "Desc_TruckStation_C": (3, 0, 2, 0),
 }
+TRANSPORT = ["Desc_TrainStation_C", "Desc_TrainDockingStation_C", "Desc_TrainDockingStationLiquid_C", "Desc_TrainPlatformEmpty_C",
+             "Desc_DroneStation_C", "Desc_TruckStation_C"]
+TRANSPORT_POWER = {"Desc_TrainStation_C": 50, "Desc_TrainDockingStation_C": 50, "Desc_TrainDockingStationLiquid_C": 50,
+                   "Desc_TrainPlatformEmpty_C": 0, "Desc_DroneStation_C": 100, "Desc_TruckStation_C": 20}
 
 # Freischaltstufen aus den Meilensteinen (Gebäude und Standardrezepte)
 UNLOCK_B, UNLOCK_R = {}, {}
@@ -72,7 +82,7 @@ def de_name(cls, fallback):
 items = {}
 for cls, it in d["items"].items():
     items[cls] = {"n": it["name"], "de": de_name(cls, it["name"]), "liq": it["liquid"],
-                  "sink": it["sinkPoints"], "e": it["energyValue"], "c": "#%02x%02x%02x" % (it["fluidColor"]["r"], it["fluidColor"]["g"], it["fluidColor"]["b"]) if it["liquid"] else None}
+                  "sink": it["sinkPoints"], "e": it["energyValue"], "st": it.get("stackSize", 0), "c": "#%02x%02x%02x" % (it["fluidColor"]["r"], it["fluidColor"]["g"], it["fluidColor"]["b"]) if it["liquid"] else None}
 
 buildings = {}
 used = set()
@@ -96,7 +106,7 @@ for cls in list(used) + ["Desc_MinerMk1_C", "Desc_MinerMk2_C", "Desc_MinerMk3_C"
                          "Desc_FrackingSmasher_C", "Desc_GeneratorCoal_C", "Desc_GeneratorFuel_C", "Desc_GeneratorNuclear_C",
                          "Desc_GeneratorBiomass_Automated_C", "Desc_GeneratorGeoThermal_C", "Desc_ResourceSink_C",
                          "Desc_FrackingExtractor_C", "Desc_ConveyorAttachmentSplitter_C", "Desc_ConveyorAttachmentMerger_C",
-                         "Desc_PipelineJunction_Cross_C", "Desc_StorageContainerMk1_C", "Desc_StorageContainerMk2_C", "Desc_PipeStorageTank_C"]:
+                         "Desc_PipelineJunction_Cross_C", "Desc_StorageContainerMk1_C", "Desc_StorageContainerMk2_C", "Desc_PipeStorageTank_C"] + TRANSPORT:
     b = d["buildings"][cls]
     w, l = SIZE.get(cls, (8, 8))
     kind = "machine"
@@ -111,7 +121,9 @@ for cls in list(used) + ["Desc_MinerMk1_C", "Desc_MinerMk2_C", "Desc_MinerMk3_C"
         kind = "generator"
     elif cls == "Desc_ResourceSink_C":
         kind = "sink"
-    power = b["metadata"]["powerConsumption"]
+    elif cls in TRANSPORT:
+        kind = "transport"
+    power = TRANSPORT_POWER.get(cls, b["metadata"]["powerConsumption"])
     extra = {}
     if cls == "Desc_WaterPump_C": power = 20
     if cls == "Desc_FrackingSmasher_C": power = 150
@@ -138,6 +150,10 @@ for cls in list(used) + ["Desc_MinerMk1_C", "Desc_MinerMk2_C", "Desc_MinerMk3_C"
 # Pipeline-T-Kreuzung (seit Spielversion 1.2, fehlt in data1.0.json): 3 × 4 m, 3 Anschlüsse in beliebiger Richtung
 buildings["Desc_PipelineJunction_T_C"] = {**buildings["Desc_PipelineJunction_Cross_C"], "n": "Pipeline T-Junction",
                                           "de": "Pipeline-T-Kreuzung", "w": 3, "l": 4, "io": (0, 1, 0, 2)}
+
+# Tanklaster-Station (seit Spielversion 1.2, fehlt in data1.0.json): wie die Lkw-Station, Ladung über Rohre, ab Stufe 5
+buildings["Desc_FluidTruckStation_C"] = {**buildings["Desc_TruckStation_C"], "n": "Fluid Truck Station",
+                                         "de": de_name("Desc_FluidTruckStation_C", "Tanklaster-Station"), "io": (1, 2, 0, 2), "u": 5}
 
 # Korrekturen deutscher Namen
 buildings["Desc_SmelterMk1_C"]["de"] = "Schmelzofen"

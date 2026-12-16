@@ -3,7 +3,7 @@ import type { Peer, Ephemeral } from '../sync/backend';
 import type { NodeKind } from '../model/types';
 
 /** Gebäude, das gerade platziert wird (wie die Baupistole im Spiel). */
-export interface PlaceSpec { kind: NodeKind; building?: string; recipe?: string; item?: string; rate?: number; label?: string; rot: number }
+export interface PlaceSpec { kind: NodeKind; building?: string; recipe?: string; item?: string; rate?: number; label?: string; rot: number; mode?: 'load' | 'unload' }
 
 export type View = 'plan' | 'global' | 'overview' | 'recipes' | 'world';
 
@@ -31,6 +31,8 @@ interface UIState {
   beltTier: number;
   pipeTier: number;
   anim: boolean;
+  /** Im Gesamtplan geöffnete Route */
+  routeId: string | null;
   setView(v: View): void;
   setFactory(id: string | null): void;
   select(ids: Iterable<string>, add?: boolean): void;
@@ -49,6 +51,7 @@ export const useUI = create<UIState>((set) => ({
   snap8: false,
   plannerOpen: false,
   focusLine: null,
+  routeId: null,
   level: null,
   place: null,
   beltTier: Number(typeof localStorage !== 'undefined' && localStorage.getItem('sp.beltTier')) || 1,

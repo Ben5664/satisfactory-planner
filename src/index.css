@@ -237,3 +237,25 @@ b.bad { color: var(--bad); }
 .sidebar { overflow-x: hidden; }
 .sidebar header h3 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar header .link { font-size: 11px; white-space: nowrap; }
+
+/* Routen (Gesamtplan) */
+.gplan-routes { overflow: auto; }
+.gplan-routes .ov-head h3 { margin: 0; }
+.grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0 6px; }
+.grid3 .field label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.route-ed { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.route-ed select { width: 100%; }
+ol.stops { list-style: none; margin: 4px 0 8px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+ol.stops li { background: var(--panel2); border-radius: 6px; padding: 5px 6px; font-size: 12px; }
+ol.stops li.bad { box-shadow: inset 2px 0 0 var(--bad); }
+.stop-head { display: flex; align-items: center; gap: 6px; }
+.stop-head .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.stop-head .grow:hover { text-decoration: underline; }
+.stop-no { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 9px; color: #111; font-size: 11px; flex: none; }
+.stop-btns { display: flex; gap: 1px; } .stop-btns .icon { padding: 0 5px; font-size: 12px; }
+.rchips { display: inline-flex; flex-wrap: wrap; gap: 3px 8px; margin: 3px 8px 0 0; }
+.rchip { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.gp-route { cursor: pointer; }
+.gp-st { font: 11px system-ui, sans-serif; }
+small.bad { color: var(--bad); }
+.gplan .canvas-hint { right: 336px; }

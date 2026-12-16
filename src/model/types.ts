@@ -19,7 +19,9 @@ export interface FactoryEntity extends Base {
 export type NodeKind =
   | 'machine' | 'extractor' | 'generator' | 'pressurizer'
   | 'splitter' | 'merger' | 'pjunc' | 'psplit' | 'pmerge' | 'storage' | 'tank' | 'awesome'
-  | 'source' | 'sink' | 'note';
+  | 'source' | 'sink' | 'note'
+  /** Bahnhof, Fracht-/Flüssigkeitsplattform, leere Plattform, Drohnenlandeplatz, Lkw-/Tanklaster-Station */
+  | 'station';
 
 export interface NodeEntity extends Base {
   type: 'node';
@@ -51,6 +53,10 @@ export interface NodeEntity extends Base {
   h?: number;
   lineId?: string | null;
   label?: string;
+  /** Station/Plattform: beladen oder entladen (Drohnenlandeplatz macht beides) */
+  mode?: 'load' | 'unload';
+  /** Frachtplattform: gehört zu diesem Bahnhof (Knoten-ID in derselben Fabrik) */
+  station?: string;
 }
 
 export interface EdgeEntity extends Base {
@@ -85,6 +91,36 @@ export interface FactoryLinkEntity extends Base {
   item: string;
 }
 
+/** Fahrzeugart einer Route */
+export type VehicleKind = 'train' | 'drone' | 'truck' | 'tractor' | 'explorer' | 'fluidtruck';
+
+/** Halt einer Route: Station (Bahnhof, Drohnenlandeplatz, Lkw-Station) in einer Fabrik */
+export interface RouteStop {
+  factoryId: string;
+  node: string;
+}
+
+/**
+ * Transportroute im Gesamtplan (Zug, Drohne, Lkw …) mit beliebig vielen Halten in Reihenfolge.
+ * Was an einem Halt geladen/entladen wird, legen die Stationen in der Fabrik fest.
+ */
+export interface RouteEntity extends Base {
+  type: 'route';
+  name: string;
+  vehicle: VehicleKind;
+  /** Anzahl Fahrzeuge (Züge, Drohnen, Lkw) auf der Route */
+  count: number;
+  /** Zug: Güterwagen und Flüssigkeitswagen pro Zug, Loks pro Zug */
+  cars?: number;
+  fluidCars?: number;
+  locos?: number;
+  /** Rundfahrtzeit in Sekunden (wie im Spiel im Fahrplan angezeigt) */
+  roundTrip: number;
+  stops: RouteStop[];
+  color: string;
+  notes?: string;
+}
+
 export interface SettingsEntity extends Base {
   type: 'settings';
   /** Freigeschaltete Alternativrezepte */
@@ -98,7 +134,7 @@ export interface SettingsEntity extends Base {
   worldName?: string;
 }
 
-export type Entity = FactoryEntity | NodeEntity | EdgeEntity | LineEntity | SettingsEntity | FactoryLinkEntity;
+export type Entity = FactoryEntity | NodeEntity | EdgeEntity | LineEntity | SettingsEntity | FactoryLinkEntity | RouteEntity;
 export type EntityType = Entity['type'];
 
 export type Op = { t: 'put'; e: Entity } | { t: 'del'; id: string; v: number };

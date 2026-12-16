@@ -16,7 +16,8 @@ export type Rates = Record<string, number>;
 
 export type IssueKind =
   | 'noRecipe' | 'noInput' | 'starved' | 'beltIn' | 'beltOut' | 'blocked' | 'unconnectedOut'
-  | 'wrongItem' | 'portType' | 'beltLimit' | 'target' | 'noFuel' | 'unused' | 'supplyShort';
+  | 'wrongItem' | 'portType' | 'beltLimit' | 'target' | 'noFuel' | 'unused' | 'supplyShort'
+  | 'routeFull' | 'routeUnwanted' | 'routeShort' | 'noRoute';
 
 export interface Issue { kind: IssueKind; node?: string; edge?: string; item?: string; a?: number; b?: number; tier?: number }
 
@@ -26,6 +27,8 @@ export interface NodeSim {
   in: Rates; out: Rates;
   /** Unverbundene Eingänge, die als extern versorgt gelten */
   ext?: Rates;
+  /** Station: Treibstoff am Treibstoff-Eingang (in = nur Ladung) */
+  fuel?: Rates;
   power: number; powerMax: number; gen: number; genMax: number;
   shards: number; sloops: number;
   issues: Issue[];
@@ -50,7 +53,13 @@ export interface SimResult {
   iterations: number;
 }
 
-export interface SimOptions { blockOut: boolean; extIn: boolean; maxIt?: number }
+/**
+ * Station (Bahnhof-Plattform, Drohnenlandeplatz, Lkw-Station) im Zusammenspiel mit den Routen:
+ * mix/rate = was an den Ausgängen entladen wird (rate Infinity = so viel wie abgenommen wird),
+ * accept = wie viel die Ladung-Eingänge insgesamt aufnehmen (fehlt = alles).
+ */
+export interface StationParam { mix?: Rates; rate?: number; accept?: number }
+export interface SimOptions { blockOut: boolean; extIn: boolean; maxIt?: number; stations?: Map<string, StationParam> }
 
 const INF = Number.POSITIVE_INFINITY;
 const EPS = 1e-9;
@@ -68,7 +77,7 @@ export function fairShare(total: number, others: number[]): number {
   return rem / k;
 }
 
-const T_MACHINE = 1, T_EXTRACT = 2, T_GEN = 3, T_SOURCE = 4, T_SPLIT = 5, T_MERGE = 6, T_STORE = 7, T_SINK = 8, T_AWESOME = 9, T_NONE = 0;
+const T_MACHINE = 1, T_EXTRACT = 2, T_GEN = 3, T_SOURCE = 4, T_SPLIT = 5, T_MERGE = 6, T_STORE = 7, T_SINK = 8, T_AWESOME = 9, T_STATION = 10, T_NONE = 0;
 
 interface Info {
   n: NodeEntity;
@@ -89,6 +98,8 @@ interface Info {
   mixConst?: Rates;
   /** Pipeline-Kreuzung */
   junc?: boolean;
+  /** Station: Entladen/Aufnahme aus den Routen */
+  st?: StationParam;
 }
 
 export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, EdgeEntity>, opt: SimOptions): SimResult {
@@ -97,7 +108,9 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
   for (const n of nodeMap.values()) {
     if (n.kind === 'note') continue;
     index.set(n.id, infos.length);
-    infos.push(makeInfo(n));
+    const I = makeInfo(n);
+    if (I.t === T_STATION) I.st = opt.stations?.get(n.id);
+    infos.push(I);
   }
 
   // Rohre zwischen Kreuzungen: Richtung ergibt sich aus der Anlage (wie im Spiel)
@@ -181,6 +194,9 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
         for (const p of I.prod) for (const k of I.outByPort.get(p.port) || []) types[k] = new Set([p.item]);
       } else if ((I.t === T_EXTRACT || I.t === T_SOURCE) && I.item) {
         for (const k of I.outs) types[k] = new Set([I.item]);
+      } else if (I.t === T_STATION && I.st?.mix && (I.st.rate ?? 0) > 0) {
+        const its = Object.keys(I.st.mix).filter((it) => I.st!.mix![it] > 0);
+        if (its.length) for (const k of I.outs) types[k] = new Set(its);
       }
     }
     for (let pass = 0; pass < 50; pass++) {
@@ -213,7 +229,7 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
   const NN = infos.length;
   const dirtyF = new Uint8Array(NN).fill(1), dirtyB = new Uint8Array(NN).fill(1);
   const isMergeLike = new Uint8Array(NN);
-  for (let i = 0; i < NN; i++) isMergeLike[i] = infos[i].t === T_MERGE || infos[i].t === T_STORE || (infos[i].t === T_SPLIT && infos[i].ins.length > 1) ? 1 : 0;
+  for (let i = 0; i < NN; i++) isMergeLike[i] = infos[i].t === T_MERGE || infos[i].t === T_STORE || infos[i].t === T_STATION || (infos[i].t === T_SPLIT && infos[i].ins.length > 1) ? 1 : 0;
   const TOL = 1e-7;
   const touchDown = (k: number) => { dirtyF[to[k]] = 1; dirtyB[to[k]] = 1; };
   const setOffer = (k: number, v: number) => {
@@ -289,6 +305,13 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
           if (I.prod.length > 1 && !nominal) for (const q of I.prod) if (q !== p) e = Math.min(e, portAccept(I, q.port) / q.rate);
           for (const k of lst) { setOffer(k, e * p.rate / lst.length); setMix(k, I.mixConst && I.prod.length === 1 ? I.mixConst : p.mix); }
         }
+        break;
+      }
+      case T_STATION: {
+        // Entladen: was die Route hier abliefert (gemischt, wie im Spiel)
+        const st = I.st, r = st?.rate ?? 0;
+        const m = st?.mix && r > 0 ? st.mix : null;
+        for (const k of I.outs) { setOffer(k, !m ? 0 : r === INF ? cap[k] : r / I.outs.length); setMix(k, m || {}); }
         break;
       }
       case T_EXTRACT: case T_SOURCE: {
@@ -388,6 +411,19 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
         for (const k of I.ins) setAcc(k, INF);
         break;
       }
+      case T_STATION: {
+        // Beladen: nimmt auf, was die Route mitnehmen kann (fair auf die Eingänge verteilt); Treibstoff immer
+        const A = I.st?.accept;
+        const cargo = I.ins.filter((k) => !I.ports[tpA[k]]?.fuel);
+        for (const k of I.ins) if (I.ports[tpA[k]]?.fuel) setAcc(k, INF);
+        for (const k of cargo) {
+          if (A === undefined) { setAcc(k, INF); continue; }
+          const others: number[] = [];
+          for (const k2 of cargo) if (k2 !== k) others.push(supply(k2));
+          setAcc(k, fairShare(Math.max(0, A), others));
+        }
+        break;
+      }
       case T_AWESOME: {
         for (const k of I.ins) {
           const m = mix[k]; let bad: string | undefined;
@@ -485,6 +521,12 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
       res.power = I.powerMax;
       if (!I.item) res.issues.push({ kind: 'noRecipe', node: n.id });
       else if (res.eff < 0.995) blockedCause(I, res, I.item, 0);
+    } else if (I.t === T_STATION) {
+      res.out = outR; res.power = I.powerMax;
+      for (const k of I.ins) {
+        const its = edges.get(E[k].id)!.items, tgt = I.ports[tpA[k]]?.fuel ? (res.fuel ||= {}) : res.in;
+        for (const it in its) tgt[it] = (tgt[it] || 0) + its[it];
+      }
     } else if (I.t === T_SOURCE) {
       res.out = outR; res.nomOut = I.item ? { [I.item]: I.rate } : {};
       const got = I.item ? outR[I.item] || 0 : 0;
@@ -742,6 +784,7 @@ function makeInfo(n: NodeEntity): Info {
       break;
     }
     case 'sink': I.t = T_SINK; I.rate = n.rate || 0; break;
+    case 'station': I.t = T_STATION; I.powerMax = BUILDINGS[n.building || '']?.p || 0; break;
     case 'awesome': I.t = T_AWESOME; I.powerMax = BUILDINGS['Desc_ResourceSink_C']?.p || 30; break;
     case 'splitter': I.t = T_SPLIT; break;
     case 'psplit': case 'pjunc': I.t = T_SPLIT; I.junc = true; break;

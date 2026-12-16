@@ -1,4 +1,4 @@
-import type { EdgeEntity, Entity, FactoryEntity, FactoryLinkEntity, LineEntity, NodeEntity, Op, SettingsEntity } from './types';
+import type { EdgeEntity, Entity, FactoryEntity, FactoryLinkEntity, LineEntity, NodeEntity, Op, RouteEntity, SettingsEntity } from './types';
 import { SETTINGS_ID } from './types';
 
 type Listener = () => void;
@@ -15,6 +15,8 @@ export class Doc {
   edgesByFactory = new Map<string, Map<string, EdgeEntity>>();
   /** Lieferungen zwischen Fabriken */
   flinkMap = new Map<string, FactoryLinkEntity>();
+  /** Transportrouten (Zug, Drohne, Lkw) */
+  routeMap = new Map<string, RouteEntity>();
   rev = 0;
   factoryRev = new Map<string, number>();
   userId = 'local';
@@ -64,11 +66,13 @@ export class Doc {
     return out.sort((a, b) => a.name.localeCompare(b.name));
   }
   flinks(): FactoryLinkEntity[] { return [...this.flinkMap.values()]; }
+  routes(): RouteEntity[] { return [...this.routeMap.values()].sort((a, b) => a.name.localeCompare(b.name)); }
   nodes(factoryId: string) { return this.nodesByFactory.get(factoryId) || new Map<string, NodeEntity>(); }
   edges(factoryId: string) { return this.edgesByFactory.get(factoryId) || new Map<string, EdgeEntity>(); }
 
   private index(e: Entity, add: boolean) {
     if (e.type === 'flink') { if (add) this.flinkMap.set(e.id, e); else this.flinkMap.delete(e.id); return; }
+    if (e.type === 'route') { if (add) this.routeMap.set(e.id, e); else this.routeMap.delete(e.id); return; }
     if (e.type === 'node' || e.type === 'edge') {
       const idx = e.type === 'node' ? this.nodesByFactory : this.edgesByFactory;
       let m = idx.get(e.factoryId) as Map<string, Entity> | undefined;
@@ -166,7 +170,7 @@ export class Doc {
 
   /** Vollständiger Zustand ersetzen (Laden). */
   load(entities: Entity[]) {
-    this.entities.clear(); this.tombs.clear(); this.nodesByFactory.clear(); this.edgesByFactory.clear(); this.flinkMap.clear();
+    this.entities.clear(); this.tombs.clear(); this.nodesByFactory.clear(); this.edgesByFactory.clear(); this.flinkMap.clear(); this.routeMap.clear();
     this.undoStack = []; this.redoStack = [];
     for (const e of entities) { this.entities.set(e.id, e); this.index(e, true); }
     for (const f of this.nodesByFactory.keys()) this.factoryRev.set(f, (this.factoryRev.get(f) || 0) + 1);
@@ -180,6 +184,8 @@ export class Doc {
     const ids = [id, ...this.nodes(id).keys(), ...this.edges(id).keys(), ...this.lines(id).map((l) => l.id)];
     for (const l of this.flinkMap.values()) if (l.from === id || l.to === id) ids.push(l.id);
     this.del(ids);
+    // Halte in dieser Fabrik aus den Routen nehmen
+    for (const r of this.routeMap.values()) if (r.stops.some((s) => s.factoryId === id)) this.put({ ...r, stops: r.stops.filter((s) => s.factoryId !== id) });
   }
 
   /** Löscht Knoten inklusive anhängender Verbindungen. */
