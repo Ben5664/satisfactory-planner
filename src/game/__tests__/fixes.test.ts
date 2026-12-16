@@ -81,4 +81,28 @@ describe('Lösungsvorschläge', () => {
     f[0].apply!();
     expect(factoryResult(doc, 'F').nodes.get(m.id)!.eff).toBeCloseTo(1, 4);
   });
+  it('Eisenbarren an Schrauben-Konstruktor → auf freigeschaltete Gussschrauben umstellen (auch alle gleichen)', () => {
+    const settings = { id: 'settings', type: 'settings', alts: ['Recipe_Alternate_Screw_C'], v: 1 } as unknown as Entity;
+    const ms: Entity[] = [];
+    for (let i = 0; i < 2; i++) {
+      const src = node({ kind: 'source', item: 'Desc_IronIngot_C', rate: 15 });
+      const m = node({ recipe: 'Recipe_Screw_C', building: 'Desc_ConstructorMk1_C' });
+      const snk = node({ kind: 'sink' });
+      ms.push(src, m, snk, edge(src, m, 0, 0), edge(m, snk, 1, 0));
+    }
+    load([settings, ...ms]);
+    const f = fixesFor('wrongItem');
+    expect(f[0].label).toBe('Umstellen');
+    expect(f[1].label).toBe('Alle 2');
+    f[1].apply!();
+    const r = factoryResult(doc, 'F');
+    expect(r.issues.filter((i) => i.kind === 'wrongItem').length).toBe(0);
+    for (const n of doc.nodes('F').values()) if (n.kind === 'machine') { expect(n.recipe).toBe('Recipe_Alternate_Screw_C'); expect(r.nodes.get(n.id)!.eff).toBeCloseTo(1); }
+  });
+  it('ohne Freischaltung kein Umstell-Vorschlag', () => {
+    const src = node({ kind: 'source', item: 'Desc_IronIngot_C', rate: 15 });
+    const m = node({ recipe: 'Recipe_Screw_C', building: 'Desc_ConstructorMk1_C' });
+    load([src, m, edge(src, m, 0, 0)]);
+    expect(fixesFor('wrongItem').some((x) => x.label === 'Umstellen')).toBe(false);
+  });
 });

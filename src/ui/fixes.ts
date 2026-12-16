@@ -3,7 +3,7 @@ import { uid, type EdgeEntity, type FactoryEntity, type NodeEntity } from '../mo
 import { useUI } from '../state/ui';
 import { factoryResult } from '../game/calc';
 import type { Issue } from '../game/sim';
-import { BELTS, PIPES, CRAFTABLE_ITEMS, RESOURCES, BUILDINGS, MAX_TIER, maxBelt, maxPipe, fmt, itemName, isFluid, extractRate } from '../game/data';
+import { BELTS, PIPES, CRAFTABLE_ITEMS, RESOURCES, BUILDINGS, RECIPES, MAX_TIER, maxBelt, maxPipe, fmt, itemName, recipeName, recipeUnlocked, isFluid, extractRate } from '../game/data';
 import { tierFor } from '../game/layout';
 import { ports, portPos, portItem, isLogistic } from '../game/geometry';
 import { getLang } from '../game/data';
@@ -136,6 +136,47 @@ function attachIO(n: NodeEntity, item: string, rate: number, out: boolean): (() 
   };
 }
 
+/**
+ * Maschine bekommt ein Item, das ihr Rezept nicht braucht – gibt es ein freigeschaltetes Rezept
+ * im selben Gebäude, das dasselbe herstellt und genau dieses Item verarbeitet (z. B. Gussschrauben
+ * aus Eisenbarren statt Schrauben aus Eisenstangen), auf dieses umstellen.
+ */
+function recipeSwitchFixes(factoryId: string, n: NodeEntity, item: string): Fix[] {
+  if (n.kind !== 'machine' || !n.recipe || !RECIPES[n.recipe]) return [];
+  const cur = RECIPES[n.recipe];
+  const set = doc.settings();
+  const alts = new Set(set.alts), tier = set.tier ?? MAX_TIER;
+  const mainOut = cur.out[0]?.[0];
+  const edges = [...doc.edges(factoryId).values()];
+  // Alle Anschlüsse, die belegt sind, müssen beim neuen Rezept noch passen
+  const fits = (m: NodeEntity, rid: string) => {
+    const ps = ports({ ...m, recipe: rid });
+    return edges.every((e) => (e.from !== m.id || (ps[e.fp ?? 0]?.out ?? false)) && (e.to !== m.id || (ps[e.tp ?? 0] ? !ps[e.tp ?? 0].out : false)));
+  };
+  const cands = Object.keys(RECIPES).filter((id) => {
+    const r = RECIPES[id];
+    return id !== n.recipe && r.b === cur.b && r.out.some(([it]) => it === mainOut) && r.in.some(([it]) => it === item) && recipeUnlocked(id, tier, alts) && fits(n, id);
+  });
+  const out: Fix[] = [];
+  for (const rid of cands.slice(0, 2)) {
+    out.push({
+      text: L(`Rezept auf „${recipeName(rid)}“ umstellen – das verarbeitet ${itemName(item)}.`, `Switch the recipe to “${recipeName(rid)}”, which uses ${itemName(item)}.`),
+      label: L('Umstellen', 'Switch'),
+      apply: () => doc.patch<NodeEntity>(n.id, { recipe: rid }),
+    });
+    // Gleiche Maschinen in der Fabrik, die ebenfalls dieses Item falsch bekommen
+    const fr = factoryResult(doc, factoryId);
+    const same = [...doc.nodes(factoryId).values()].filter((m) => m.kind === 'machine' && m.recipe === n.recipe
+      && fr.nodes.get(m.id)?.issues.some((q) => q.kind === 'wrongItem' && q.item === item) && fits(m, rid));
+    if (same.length > 1) out.push({
+      text: L(`Alle ${same.length} Maschinen mit „${recipeName(n.recipe)}“, bei denen ${itemName(item)} ankommt, auf „${recipeName(rid)}“ umstellen.`, `Switch all ${same.length} machines on “${recipeName(n.recipe)}” that receive ${itemName(item)} to “${recipeName(rid)}”.`),
+      label: L(`Alle ${same.length}`, `All ${same.length}`),
+      apply: () => doc.commit(same.map((m) => ({ t: 'put' as const, e: { ...m, recipe: rid } }))),
+    });
+  }
+  return out;
+}
+
 /** Lösungsvorschläge für ein Problem (aus der Simulation abgeleitet). */
 export function suggestFixes(factoryId: string, is: Issue): Fix[] {
   const n = is.node ? doc.nodes(factoryId).get(is.node) : undefined;
@@ -206,6 +247,7 @@ export function suggestFixes(factoryId: string, is: Issue): Fix[] {
       break;
     }
     case 'wrongItem':
+      if (n) fixes.push(...recipeSwitchFixes(factoryId, n, item));
       if (is.edge) fixes.push({ text: L(`Hier kommt ${itemName(item)} an, das nicht gebraucht wird: Sortierung am Splitter prüfen oder die Verbindung entfernen.`, `${itemName(item)} arrives here but isn't needed: check the splitter sorting or remove the connection.`), label: L('Entfernen', 'Remove'), apply: () => doc.del([is.edge!]) });
       break;
     case 'portType':
