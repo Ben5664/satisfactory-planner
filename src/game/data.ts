@@ -26,7 +26,13 @@ interface GameData {
   limits: Record<string, number>;
   beltUnlock: number[];
   pipeUnlock: number[];
+  mam: ResearchDef[];
 }
+/**
+ * M.A.M.-Forschung, die Rezepte oder Gebäude des Planers freischaltet. tree: Forschungsbaum (Caterium, Quartz …),
+ * r: Rezepte, b: Gebäude, mt: Rezepte, die zusätzlich ein Meilenstein ab dieser Stufe freischaltet.
+ */
+export interface ResearchDef { id: string; tree: string; n: string; r: string[]; b: string[]; mt?: Record<string, number> }
 
 export const GAME = raw as unknown as GameData;
 export const ITEMS = GAME.items;
@@ -75,20 +81,37 @@ export const MAX_TIER = 9;
 export const maxBelt = (tier: number) => Math.max(1, GAME.beltUnlock.filter((u) => u <= tier).length);
 export const maxPipe = (tier: number) => Math.max(1, GAME.pipeUnlock.filter((u) => u <= tier).length);
 export const buildingUnlocked = (id: string, tier: number) => (BUILDINGS[id]?.u ?? 0) <= tier;
+
 /**
- * Gebäude aus der M.A.M.-Forschung: im Spiel nicht an einen Meilenstein gebunden, sondern einzeln erforscht.
- * Sie gelten erst als vorhanden, wenn sie unter Freischaltungen angehakt sind (und die Stufe reicht).
+ * M.A.M.-Forschung: im Spiel nicht an einen Meilenstein gebunden, sondern einzeln erforscht. Rezepte und Gebäude
+ * daraus gelten erst als vorhanden, wenn die Forschung unter Freischaltungen angehakt ist.
  */
-export const RESEARCH: Record<string, { de: string; en: string }> = {
-  Desc_ConveyorAttachmentSplitterSmart_C: { de: 'Caterium-Forschung (KI-Begrenzer → Intelligenter Splitter)', en: 'Caterium research (AI Limiter → Smart Splitter)' },
-};
+export const MAM: ResearchDef[] = GAME.mam || [];
+export const MAM_RECIPE: Record<string, string> = {};
+export const MAM_BUILDING: Record<string, string> = {};
+for (const m of MAM) { for (const r of m.r) MAM_RECIPE[r] = m.id; for (const b of m.b) MAM_BUILDING[b] = m.id; }
+
+/**
+ * Was in einer Welt freigeschaltet ist, als eine Menge: Alternativrezepte und erforschte M.A.M.-Forschungen.
+ * (Ältere Welten speicherten statt der Forschung das Gebäude, z. B. den Intelligenten Splitter.)
+ */
+export function unlockSet(s: { alts: string[]; research?: string[] }): Set<string> {
+  const set = new Set([...s.alts, ...(s.research || [])]);
+  for (const x of s.research || []) if (MAM_BUILDING[x]) set.add(MAM_BUILDING[x]);
+  return set;
+}
 /** Gebäude in dieser Welt baubar? Stufe reicht und – bei M.A.M.-Gebäuden – erforscht. */
-export const buildingAvailable = (id: string, tier: number, research?: string[]) =>
-  buildingUnlocked(id, tier) && (!RESEARCH[id] || !!research?.includes(id));
-export function recipeUnlocked(id: string, tier: number, alts: Set<string>): boolean {
+export const buildingAvailable = (id: string, tier: number, unlocked: Set<string>) =>
+  buildingUnlocked(id, tier) && (!MAM_BUILDING[id] || unlocked.has(MAM_BUILDING[id]));
+/** unlocked: Alternativrezepte und Forschungen der Welt (unlockSet) */
+export function recipeUnlocked(id: string, tier: number, unlocked: Set<string>): boolean {
   const r = RECIPES[id];
   if (!r) return false;
-  if (r.alt && !alts.has(id)) return false;
+  const rid = MAM_RECIPE[id];
+  if (rid) {
+    const mt = MAM.find((m) => m.id === rid)?.mt?.[id];
+    if (!unlocked.has(rid) && !unlocked.has(id) && !(mt !== undefined && tier >= mt)) return false;
+  } else if (r.alt && !unlocked.has(id)) return false;
   return (r.u ?? 0) <= tier && buildingUnlocked(r.b, tier);
 }
 export const isFluid = (item?: string) => !!(item && ITEMS[item]?.liq);

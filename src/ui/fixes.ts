@@ -3,7 +3,7 @@ import { uid, type EdgeEntity, type FactoryEntity, type NodeEntity } from '../mo
 import { useUI } from '../state/ui';
 import { factoryResult } from '../game/calc';
 import type { Issue } from '../game/sim';
-import { BELTS, PIPES, CRAFTABLE_ITEMS, RESOURCES, BUILDINGS, RECIPES, MAX_TIER, maxBelt, maxPipe, fmt, itemName, recipeName, recipeUnlocked, isFluid, extractRate } from '../game/data';
+import { BELTS, PIPES, CRAFTABLE_ITEMS, RESOURCES, BUILDINGS, RECIPES, MAX_TIER, maxBelt, maxPipe, fmt, itemName, recipeName, recipeUnlocked, isFluid, extractRate, unlockSet } from '../game/data';
 import { tierFor } from '../game/layout';
 import { ports, portPos, portItem, isLogistic } from '../game/geometry';
 import { getLang } from '../game/data';
@@ -145,7 +145,7 @@ function recipeSwitchFixes(factoryId: string, n: NodeEntity, item: string): Fix[
   if (n.kind !== 'machine' || !n.recipe || !RECIPES[n.recipe]) return [];
   const cur = RECIPES[n.recipe];
   const set = doc.settings();
-  const alts = new Set(set.alts), tier = set.tier ?? MAX_TIER;
+  const alts = unlockSet(set), tier = set.tier ?? MAX_TIER;
   const mainOut = cur.out[0]?.[0];
   const edges = [...doc.edges(factoryId).values()];
   // Alle Anschlüsse, die belegt sind, müssen beim neuen Rezept noch passen

@@ -5,7 +5,7 @@ import { useUI } from '../state/ui';
 import { t } from '../i18n';
 import { Picker } from './Picker';
 import { itemOptions } from './options';
-import { itemName, itemColor, MAX_TIER, buildingName, buildingAvailable } from '../game/data';
+import { itemName, itemColor, MAX_TIER, buildingName, buildingAvailable, unlockSet } from '../game/data';
 import { SMART_SPLITTER } from '../game/geometry';
 import { buildHub, belowExisting, hubCandidates, hubItemOk, hubItems, hubLinks, sinkable, HUB_BLOCK } from '../game/hub';
 
@@ -21,7 +21,7 @@ export function HubDialog() {
   const hubId = target === 'new' ? undefined : target;
   const [name, setName] = useState(t('hubDefaultName'));
   const tier = doc.settings().tier ?? MAX_TIER;
-  const smart = buildingAvailable(SMART_SPLITTER, tier, doc.settings().research);
+  const smart = buildingAvailable(SMART_SPLITTER, tier, unlockSet(doc.settings()));
   const canOver = tier >= 2 && smart;
   const [overflow, setOverflow] = useState(true);
   const [autoLink, setAutoLink] = useState(true);

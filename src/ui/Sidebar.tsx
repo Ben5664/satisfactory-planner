@@ -5,7 +5,7 @@ import { useUI } from '../state/ui';
 import { useDocRev } from './hooks';
 import { t } from '../i18n';
 import { CATALOG, CATEGORIES } from '../game/catalog';
-import { getLang, MAX_TIER, maxBelt, maxPipe, BELTS, PIPES, RESEARCH } from '../game/data';
+import { getLang, MAX_TIER, maxBelt, maxPipe, BELTS, PIPES, MAM_BUILDING, unlockSet } from '../game/data';
 import { canvasRef } from './CanvasPane';
 import { groupStats } from '../game/calc';
 import { StatusPill } from './factoryStatus';
@@ -155,7 +155,7 @@ function Palette() {
           {open[c.id] && (
             <div className="palette">
               {CATALOG.filter((e) => e.category === c.id).map((e) => {
-                const needRes = !!e.spec.building && !!RESEARCH[e.spec.building] && !doc.settings().research?.includes(e.spec.building);
+                const needRes = !!e.spec.building && !!MAM_BUILDING[e.spec.building] && !unlockSet(doc.settings()).has(MAM_BUILDING[e.spec.building]);
                 const locked = e.u > tier || needRes;
                 const on = ui.place && ui.place.kind === e.spec.kind && ui.place.building === e.spec.building;
                 return (

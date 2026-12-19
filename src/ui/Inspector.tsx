@@ -6,7 +6,7 @@ import { SETTINGS_ID } from '../model/types';
 import { useUI } from '../state/ui';
 import { useDocRev } from './hooks';
 import { t, issueText } from '../i18n';
-import { BUILDINGS, RECIPES, RESOURCES, fmt, itemName, itemColor, buildingName, shardsFor, recipeName, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER, extractorFor, extractRate } from '../game/data';
+import { BUILDINGS, RECIPES, RESOURCES, fmt, itemName, itemColor, buildingName, shardsFor, recipeName, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER, extractorFor, extractRate, unlockSet } from '../game/data';
 import { factoryResult, groupStats, worldFlow, type GroupStats, type Rates } from '../game/calc';
 import type { Issue } from '../game/sim';
 import { nodeBuilding, ports, SMART_SPLITTER, splitRule } from '../game/geometry';
@@ -367,7 +367,7 @@ function NodeEditor({ n }: { n: NodeEntity }) {
   const fr = factoryResult(doc, n.factoryId);
   const r = fr.nodes.get(n.id);
   const set = doc.settings();
-  const alts = new Set(set.alts);
+  const alts = unlockSet(set);
   const b = nodeBuilding(n);
   const bdef = b ? BUILDINGS[b] : undefined;
   const hasClock = n.kind === 'machine' || n.kind === 'extractor' || n.kind === 'pressurizer' || (n.kind === 'generator' && !!bdef?.fuel?.length);
