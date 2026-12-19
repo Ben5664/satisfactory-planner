@@ -5,7 +5,8 @@ import { useUI } from '../state/ui';
 import { t } from '../i18n';
 import { Picker } from './Picker';
 import { itemOptions } from './options';
-import { itemName, itemColor, MAX_TIER, buildingName } from '../game/data';
+import { itemName, itemColor, MAX_TIER, buildingName, buildingAvailable } from '../game/data';
+import { SMART_SPLITTER } from '../game/geometry';
 import { buildHub, belowExisting, hubCandidates, hubItemOk, hubItems, hubLinks, sinkable, HUB_BLOCK } from '../game/hub';
 
 /**
@@ -20,7 +21,9 @@ export function HubDialog() {
   const hubId = target === 'new' ? undefined : target;
   const [name, setName] = useState(t('hubDefaultName'));
   const tier = doc.settings().tier ?? MAX_TIER;
-  const [overflow, setOverflow] = useState(tier >= 2);
+  const smart = buildingAvailable(SMART_SPLITTER, tier, doc.settings().research);
+  const canOver = tier >= 2 && smart;
+  const [overflow, setOverflow] = useState(true);
   const [autoLink, setAutoLink] = useState(true);
   const have = useMemo(() => (hubId ? hubItems(doc, hubId) : new Set<string>()), [hubId]);
   const cands = useMemo(() => hubCandidates(doc, hubId).filter((c) => !have.has(c.item)), [hubId, have]);
@@ -29,7 +32,7 @@ export function HubDialog() {
   const fname = (id: string) => doc.get<FactoryEntity>(id)?.name || '?';
   const toggle = (it: string) => { const s = new Set(sel); if (s.has(it)) s.delete(it); else s.add(it); setSel(s); };
   const items = [...sel].filter((it) => !have.has(it));
-  const nOver = overflow && tier >= 2 ? items.filter(sinkable).length : 0;
+  const nOver = overflow && canOver ? items.filter(sinkable).length : 0;
   const nSinks = Math.ceil(nOver / HUB_BLOCK);
   const nLinks = autoLink ? cands.filter((c) => sel.has(c.item)).reduce((a, c) => a + c.producers.length + c.consumers.length, 0) : 0;
   const opts = useMemo(() => itemOptions().filter((o) => hubItemOk(o.value)), []);
@@ -50,7 +53,7 @@ export function HubDialog() {
         fid = f.id;
       }
       const at = belowExisting(doc, fid);
-      const { nodes, edges } = buildHub({ factoryId: fid, items, tier, overflow, originX: at.x, originY: at.y });
+      const { nodes, edges } = buildHub({ factoryId: fid, items, tier, overflow, smart, originX: at.x, originY: at.y });
       const links = autoLink ? hubLinks(doc, fid, items) : [];
       doc.commit([...nodes, ...edges, ...links].map((e) => ({ t: 'put' as const, e })));
     });
@@ -64,7 +67,7 @@ export function HubDialog() {
       <input type="checkbox" checked={sel.has(it)} onChange={() => toggle(it)} />
       <i className="dot" style={{ background: itemColor(it) }} />
       <span className="grow">{itemName(it)}{sub && <small className="muted"> · {sub}</small>}</span>
-      {overflow && tier >= 2 && !sinkable(it) && <small className="muted" title={t('hubNoSinkHint')}>{t('hubNoSink')}</small>}
+      {overflow && canOver && !sinkable(it) && <small className="muted" title={t('hubNoSinkHint')}>{t('hubNoSink')}</small>}
     </label>
   );
 
@@ -105,9 +108,10 @@ export function HubDialog() {
           </div>
           <div className="hub-opts">
           <label className="check" title={t('hubOverflowHint')}>
-            <input type="checkbox" disabled={tier < 2} checked={overflow && tier >= 2} onChange={(e) => setOverflow(e.target.checked)} /> {t('hubOverflow')}
+            <input type="checkbox" disabled={!canOver} checked={overflow && canOver} onChange={(e) => setOverflow(e.target.checked)} /> {t('hubOverflow')}
             {tier < 2 && <small className="muted"> ({t('lockedFrom')} 2)</small>}
           </label>
+          {tier >= 2 && !smart && <div className="warn small">{t('hubNoSmart')} <button className="link" onClick={() => { close(); ui.setView('recipes'); }}>{t('change')}</button></div>}
           <label className="check" title={t('hubLinkHint')}>
             <input type="checkbox" checked={autoLink} onChange={(e) => setAutoLink(e.target.checked)} /> {t('hubLink')}
           </label>

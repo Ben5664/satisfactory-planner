@@ -22,8 +22,10 @@ export interface HubOptions {
   items: string[];
   /** Freischaltstufe der Welt */
   tier: number;
-  /** Überschuss in den AWESOME-Schredder (braucht Stufe 2) */
+  /** Überschuss in den AWESOME-Schredder (braucht Stufe 2 und den Intelligenten Splitter) */
   overflow: boolean;
+  /** Intelligenter Splitter erforscht (M.A.M.); ohne ihn gibt es keinen Überlauf, das Lager puffert nur */
+  smart?: boolean;
   originX?: number;
   originY?: number;
 }
@@ -39,7 +41,7 @@ export function buildHub(o: HubOptions): { nodes: NodeEntity[]; edges: EdgeEntit
   const x0 = o.originX ?? 0;
   let y = o.originY ?? 0;
   const container = o.tier >= 4 ? 'Desc_StorageContainerMk2_C' : 'Desc_StorageContainerMk1_C';
-  const overflowOk = o.overflow && o.tier >= 2;
+  const overflowOk = o.overflow && o.tier >= 2 && o.smart !== false;
   const mk = (q: Partial<NodeEntity> & Pick<NodeEntity, 'kind'>): NodeEntity => {
     const n: NodeEntity = { id: uid(), type: 'node', factoryId: o.factoryId, v: 0, clock: 1, sloops: 0, x: 0, y: 0, ...q };
     nodes.push(n);

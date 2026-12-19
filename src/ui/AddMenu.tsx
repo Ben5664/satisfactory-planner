@@ -9,7 +9,7 @@ import { itemOptions, recipeOptions } from './options';
 import { RESOURCES, itemName, itemColor, buildingName, extractorFor } from '../game/data';
 import { createLineFromSelection } from './lineActions';
 import { CATALOG } from '../game/catalog';
-import { RECIPES, MAX_TIER } from '../game/data';
+import { RECIPES, MAX_TIER, buildingAvailable } from '../game/data';
 
 export function AddMenu({ x, y, wx, wy, node, factoryId, onClose }: {
   x: number; y: number; wx: number; wy: number; node: string | null; factoryId: string; onClose(): void;
@@ -30,7 +30,7 @@ export function AddMenu({ x, y, wx, wy, node, factoryId, onClose }: {
   const tier = set.tier ?? MAX_TIER;
   const alts = new Set(set.alts);
   const act = (f: () => void) => () => { f(); onClose(); };
-  const buildingOpts = CATALOG.filter((e) => e.u <= tier).map((e) => ({ value: e.key, label: e.label(), sub: e.icon }));
+  const buildingOpts = CATALOG.filter((e) => e.u <= tier && (!e.spec.building || buildingAvailable(e.spec.building, tier, set.research))).map((e) => ({ value: e.key, label: e.label(), sub: e.icon }));
 
   if (ro) return null;
   return (

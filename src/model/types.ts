@@ -147,6 +147,8 @@ export interface SettingsEntity extends Base {
   alts: string[];
   /** Höchste freigeschaltete Meilensteinstufe (0–9) */
   tier?: number;
+  /** Erforschte Gebäude aus dem M.A.M. (z. B. Intelligenter Splitter); gilt zusätzlich zur Stufe */
+  research?: string[];
   /** Unverbundene Ausgänge stauen (wie im Spiel) */
   blockOut?: boolean;
   /** Unverbundene Eingänge gelten als von außen versorgt */

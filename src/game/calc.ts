@@ -258,6 +258,9 @@ export function worldFlow(d: Doc): WorldFlow {
     (m.get(n.item) || m.set(n.item, []).get(n.item)!).push(n.id);
   }
   const pot = new Map<string, Rates>();
+  // „Nimmt, was kommt“: was die Fabrik tatsächlich aufnimmt, wenn es weniger ist als geliefert wird
+  // (z. B. Zentrallager ohne Überlauf, das nur so viel durchlässt, wie abgeholt wird)
+  const absorb = new Map<string, number>();
   for (const f of pullF.keys()) pot.set(f, { ...sup.get(f)! });
   const potOf = (f: string) => pot.get(f) || sup.get(f)!;
   const offerAt = new Map<string, Rates>();
@@ -278,7 +281,7 @@ export function worldFlow(d: Doc): WorldFlow {
       const caps = ls.map((l) => potOf(l.from)[l.item] || 0);
       const tot = caps.reduce((a, b) => a + b, 0);
       // „Nimmt, was kommt“ (Zentrallager): Bedarf = was die Lieferanten haben
-      if (takeItems(d, ls[0].to).has(ls[0].item)) want = Math.min(want, tot);
+      if (takeItems(d, ls[0].to).has(ls[0].item)) want = Math.min(want, tot, absorb.get(ls[0].to + '|' + ls[0].item) ?? Infinity);
       ls.forEach((l, i) => req.set(l.id, tot > 1e-9 ? want * caps[i] / tot : want / ls.length));
     }
     // Zuteilung: reicht die Menge des Lieferanten nicht, bekommt jeder anteilig
@@ -425,11 +428,28 @@ export function worldFlow(d: Doc): WorldFlow {
       for (const it of new Set([...Object.keys(s), ...Object.keys(old)])) if (Math.abs((s[it] || 0) - (old[it] || 0)) > 1e-6 * (1 + Math.abs(old[it] || 0))) changed = true;
       sup.set(f, { ...s });
     }
+    // Was Lieferanten anbieten könnten: bei „nimmt, was kommt“ rechnen Durchsatz und Aufnahme damit statt mit
+    // der (vielleicht schon gedrosselten) Zuteilung – sonst schaukelt sich ein Lager ohne Überlauf auf 0 herunter
+    const offered = (f: string): Rates => {
+      const a: Rates = { ...(avail.get(f) || {}) };
+      const tk = takeItems(d, f);
+      if (tk.size) for (const it of tk) { let v = 0; for (const l of links) if (l.to === f && l.item === it) v += potOf(l.from)[it] || 0; a[it] = v; }
+      return a;
+    };
+    for (const f of consumers) {
+      const tk = takeItems(d, f);
+      if (!tk.size) continue;
+      const out = factoryIO(d, f, limitedResult(d, f, offered(f), params.get(f))).dem;
+      for (const it of tk) {
+        const o = out[it] || 0, key = f + '|' + it;
+        if (Math.abs((absorb.get(key) ?? Infinity) - o) > 1e-6 * (1 + o)) { absorb.set(key, o); changed = true; }
+      }
+    }
     // Möglicher Durchsatz der Ausgänge mit Abnahme nach Gesamtplan (ohne deren Drosselung)
     for (const [f, m] of pullF) {
       const pm = new Map(params.get(f) || []);
       for (const ids of m.values()) for (const id of ids) { const q = pm.get(id); if (q) { const { accept: _a, ...rest } = q; if (Object.keys(rest).length) pm.set(id, rest); else pm.delete(id); } }
-      const p = factoryIO(d, f, limitedResult(d, f, avail.get(f) || {}, pm.size ? pm : undefined)).sup;
+      const p = factoryIO(d, f, limitedResult(d, f, offered(f), pm.size ? pm : undefined)).sup;
       const old = pot.get(f)!;
       for (const it of new Set([...Object.keys(p), ...Object.keys(old)])) if (Math.abs((p[it] || 0) - (old[it] || 0)) > 1e-6 * (1 + Math.abs(old[it] || 0))) changed = true;
       pot.set(f, { ...p });

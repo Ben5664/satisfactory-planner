@@ -75,6 +75,16 @@ export const MAX_TIER = 9;
 export const maxBelt = (tier: number) => Math.max(1, GAME.beltUnlock.filter((u) => u <= tier).length);
 export const maxPipe = (tier: number) => Math.max(1, GAME.pipeUnlock.filter((u) => u <= tier).length);
 export const buildingUnlocked = (id: string, tier: number) => (BUILDINGS[id]?.u ?? 0) <= tier;
+/**
+ * Gebäude aus der M.A.M.-Forschung: im Spiel nicht an einen Meilenstein gebunden, sondern einzeln erforscht.
+ * Sie gelten erst als vorhanden, wenn sie unter Freischaltungen angehakt sind (und die Stufe reicht).
+ */
+export const RESEARCH: Record<string, { de: string; en: string }> = {
+  Desc_ConveyorAttachmentSplitterSmart_C: { de: 'Caterium-Forschung (KI-Begrenzer → Intelligenter Splitter)', en: 'Caterium research (AI Limiter → Smart Splitter)' },
+};
+/** Gebäude in dieser Welt baubar? Stufe reicht und – bei M.A.M.-Gebäuden – erforscht. */
+export const buildingAvailable = (id: string, tier: number, research?: string[]) =>
+  buildingUnlocked(id, tier) && (!RESEARCH[id] || !!research?.includes(id));
 export function recipeUnlocked(id: string, tier: number, alts: Set<string>): boolean {
   const r = RECIPES[id];
   if (!r) return false;
