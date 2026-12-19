@@ -3,9 +3,19 @@ import { doc } from '../model/doc';
 import { SETTINGS_ID } from '../model/types';
 import { useDocRev } from './hooks';
 import { t } from '../i18n';
-import { RECIPES, BUILDINGS, RESEARCH, buildingName, recipeName, itemName, fmt, MAX_TIER, maxBelt, maxPipe, getLang } from '../game/data';
+import { RECIPES, BUILDINGS, MAM, MAM_BUILDING, MAM_RECIPE, buildingName, recipeName, itemName, fmt, MAX_TIER, maxBelt, maxPipe, getLang, unlockSet, type ResearchDef } from '../game/data';
 
-const ALT_IDS = Object.keys(RECIPES).filter((id) => RECIPES[id].alt);
+// Alternativrezepte von Festplatten; die aus dem M.A.M. (z. B. Verdichtete Kohle) stehen bei der M.A.M.-Forschung
+const ALT_IDS = Object.keys(RECIPES).filter((id) => RECIPES[id].alt && !MAM_RECIPE[id]);
+
+const TREES: { id: string; de: string; en: string }[] = [
+  { id: 'Caterium', de: 'Caterium', en: 'Caterium' }, { id: 'Quartz', de: 'Quarz', en: 'Quartz' }, { id: 'Sulfur', de: 'Schwefel', en: 'Sulfur' },
+  { id: 'Alien', de: 'Außerirdische Technologie', en: 'Alien technology' }, { id: 'Organisms', de: 'Außerirdische Organismen', en: 'Alien organisms' },
+  { id: 'Mycelia', de: 'Myzel', en: 'Mycelia' }, { id: 'PowerSlugs', de: 'Power-Slugs', en: 'Power slugs' },
+];
+/** Was eine Forschung im Planer freischaltet, mit deutschen Namen (Gebäude, sonst Produkt des Rezepts) */
+const unlockNames = (m: ResearchDef) => [...m.b.map(buildingName), ...m.r.map((r) => RECIPES[r].alt ? recipeName(r) : itemName(RECIPES[r].out[0][0]))]
+  .filter((x, i, a) => a.indexOf(x) === i);
 
 export function Recipes() {
   useDocRev();
@@ -25,12 +35,19 @@ export function Recipes() {
 
   const tier = settings.tier ?? MAX_TIER;
   const byTier: string[][] = Array.from({ length: MAX_TIER + 1 }, () => []);
-  const research = new Set(settings.research || []);
-  const setResearch = (id: string, on: boolean) => {
-    const n = new Set(research); if (on) n.add(id); else n.delete(id);
-    doc.put({ ...settings, id: SETTINGS_ID, type: 'settings', research: [...n].sort() });
+  const unl = unlockSet(settings);
+  const isOn = (m: ResearchDef) => unl.has(m.id) || m.r.some((r) => alts.has(r));
+  /** Forschungen an-/abhaken (abhaken entfernt auch alte Einträge: Gebäude-IDs, M.A.M.-Alternativrezepte) */
+  const setResearch = (ms: ResearchDef[], on: boolean) => {
+    const res = new Set(settings.research || []), al = new Set(settings.alts);
+    for (const m of ms) {
+      if (on) res.add(m.id);
+      else { res.delete(m.id); m.b.forEach((b) => res.delete(b)); m.r.forEach((r) => al.delete(r)); }
+    }
+    doc.put({ ...settings, id: SETTINGS_ID, type: 'settings', research: [...res].sort(), alts: [...al].sort() });
   };
-  for (const [id, b] of Object.entries(BUILDINGS)) if ((b.k !== 'logistic' || b.u > 0) && !RESEARCH[id]) byTier[Math.min(MAX_TIER, b.u ?? 0)].push(id);
+  const nOn = MAM.filter(isOn).length;
+  for (const [id, b] of Object.entries(BUILDINGS)) if ((b.k !== 'logistic' || b.u > 0) && !MAM_BUILDING[id]) byTier[Math.min(MAX_TIER, b.u ?? 0)].push(id);
   return (
     <div className="recipes-view">
       <section className="progress-box">
@@ -48,18 +65,33 @@ export function Recipes() {
         </div>
       </section>
       <section className="progress-box">
-        <h2>{t('mamResearch')}</h2>
+        <h2>{t('mamResearch')} <small className="muted">{nOn} / {MAM.length}</small></h2>
         <p className="muted small">{t('mamHint')}</p>
-        {Object.entries(RESEARCH).map(([id, r]) => {
-          const tooEarly = (BUILDINGS[id]?.u ?? 0) > tier;
+        {TREES.map((tr) => {
+          const ms = MAM.filter((m) => m.tree === tr.id);
+          if (!ms.length) return null;
           return (
-            <label key={id} className={'recipe-card' + (research.has(id) ? ' on' : '')}>
-              <input type="checkbox" disabled={ro} checked={research.has(id)} onChange={(e) => setResearch(id, e.target.checked)} />
-              <div>
-                <b>{buildingName(id)}</b> <small className="muted">{getLang() === 'de' ? r.de : r.en}</small>
-                {tooEarly && <div className="small muted">{t('lockedFrom')} {t('tier')} {BUILDINGS[id].u}</div>}
+            <div key={tr.id} className="mam-tree">
+              <h4>{getLang() === 'de' ? tr.de : tr.en} <small className="muted">{ms.filter(isOn).length} / {ms.length}</small>
+                {!ro && <button className="link" onClick={() => setResearch(ms, true)}>{t('all')}</button>}
+                {!ro && <button className="link" onClick={() => setResearch(ms, false)}>{t('noneShort')}</button>}
+              </h4>
+              <div className="recipe-grid">
+                {ms.map((m) => {
+                  const on = isOn(m);
+                  const mt = m.mt ? Math.min(...Object.values(m.mt)) : undefined;
+                  return (
+                    <label key={m.id} className={'recipe-card' + (on ? ' on' : '')}>
+                      <input type="checkbox" disabled={ro} checked={on} onChange={(e) => setResearch([m], e.target.checked)} />
+                      <div>
+                        <b>{unlockNames(m).join(', ')}</b> <small className="muted">{m.n}</small>
+                        {mt !== undefined && <div className="small muted">{t('orFromTier').replace('{t}', String(mt))}</div>}
+                      </div>
+                    </label>
+                  );
+                })}
               </div>
-            </label>
+            </div>
           );
         })}
       </section>

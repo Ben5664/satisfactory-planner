@@ -9,7 +9,7 @@ import { itemOptions, recipeOptions } from './options';
 import { RESOURCES, itemName, itemColor, buildingName, extractorFor } from '../game/data';
 import { createLineFromSelection } from './lineActions';
 import { CATALOG } from '../game/catalog';
-import { RECIPES, MAX_TIER, buildingAvailable } from '../game/data';
+import { RECIPES, MAX_TIER, buildingAvailable, unlockSet } from '../game/data';
 
 export function AddMenu({ x, y, wx, wy, node, factoryId, onClose }: {
   x: number; y: number; wx: number; wy: number; node: string | null; factoryId: string; onClose(): void;
@@ -28,9 +28,9 @@ export function AddMenu({ x, y, wx, wy, node, factoryId, onClose }: {
   const style = { left: Math.min(x, window.innerWidth - 320), top: Math.min(y, window.innerHeight - 360) };
   const set = doc.settings();
   const tier = set.tier ?? MAX_TIER;
-  const alts = new Set(set.alts);
+  const alts = unlockSet(set);
   const act = (f: () => void) => () => { f(); onClose(); };
-  const buildingOpts = CATALOG.filter((e) => e.u <= tier && (!e.spec.building || buildingAvailable(e.spec.building, tier, set.research))).map((e) => ({ value: e.key, label: e.label(), sub: e.icon }));
+  const buildingOpts = CATALOG.filter((e) => e.u <= tier && (!e.spec.building || buildingAvailable(e.spec.building, tier, alts))).map((e) => ({ value: e.key, label: e.label(), sub: e.icon }));
 
   if (ro) return null;
   return (

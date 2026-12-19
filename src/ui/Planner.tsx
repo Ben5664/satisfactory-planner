@@ -7,7 +7,7 @@ import { itemOptions, targetOptions } from './options';
 import { NumberField } from './Inspector';
 import { solvePlan, type PlanResult } from '../game/solver';
 import { buildFromPlan, LINE_COLORS, newLine } from '../game/layout';
-import { BUILDINGS, BELTS, PIPES, fmt, itemName, buildingName, itemColor, machinePower, FOUNDATION, MAX_TIER, maxBelt, maxPipe, extractorFor, extractRate, buildingUnlocked, isFluid, type Purity } from '../game/data';
+import { BUILDINGS, BELTS, PIPES, fmt, itemName, buildingName, itemColor, machinePower, FOUNDATION, MAX_TIER, maxBelt, maxPipe, extractorFor, extractRate, buildingUnlocked, isFluid, unlockSet, type Purity } from '../game/data';
 import { footprint, PRESSURIZER } from '../game/geometry';
 import { canvasRef } from './CanvasPane';
 import { recipeDef, planRecipeName, targetName, isPowerItem, isGenRecipe, genRecipe, genRecipeFor } from '../game/power';
@@ -32,7 +32,7 @@ export function Planner() {
   const close = () => ui.set({ plannerOpen: false, plannerPreset: undefined, plannerAt: undefined });
 
   const calc = () => {
-    setRes(solvePlan({ targets, inputs, alts: new Set(alts), objective, tier }));
+    setRes(solvePlan({ targets, inputs, alts: unlockSet(doc.settings()), objective, tier }));
   };
 
   const insert = () => {

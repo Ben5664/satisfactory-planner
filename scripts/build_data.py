@@ -7,7 +7,7 @@ Quellen (vorher herunterladen):
 
 Aufruf: python3 scripts/build_data.py data1.0.json item_display_names_de.json src/data/gamedata.json
 """
-import json, sys
+import json, sys, re
 
 src, de_path, out_path = sys.argv[1:4]
 d = json.load(open(src, encoding="utf-8"))
@@ -157,13 +157,50 @@ buildings["Desc_FluidTruckStation_C"] = {**buildings["Desc_TruckStation_C"], "n"
 
 # Intelligenter Splitter (MAM, Caterium-Forschung, frühestens ab Stufe 2): wie der Splitter, Ausgänge mit Regeln
 buildings["Desc_ConveyorAttachmentSplitterSmart_C"] = {**buildings["Desc_ConveyorAttachmentSplitter_C"], "n": "Smart Splitter",
-                                                      "de": "Intelligenter Splitter", "u": 2}
+                                                      "de": "Intelligenter Splitter", "u": 1}
 
 # Korrekturen deutscher Namen
 buildings["Desc_SmelterMk1_C"]["de"] = "Schmelzofen"
 buildings["Desc_GeneratorNuclear_C"]["waste"] = {"Desc_NuclearFuelRod_C": ["Desc_NuclearWaste_C", 50], "Desc_PlutoniumFuelRod_C": ["Desc_PlutoniumWaste_C", 10]}
 
-buildings["Desc_GeneratorGeoThermal_C"]["u"] = 5  # MAM (Caterium), praktisch ab Stufe 5 nutzbar
+buildings["Desc_GeneratorGeoThermal_C"]["u"] = 1  # M.A.M. (Caterium) – freigeschaltet über Freischaltungen → M.A.M.-Forschung
+def build_mam(d, recipes, buildings):
+    """M.A.M.-Forschungen, die Rezepte (in Maschinen) oder Gebäude des Planers freischalten."""
+    # Rezepte, die auch ein Meilenstein freischaltet: Stufe merken (dann reicht Forschung ODER Stufe)
+    other = {}
+    for sch in d["schematics"].values():
+        if sch["type"] in ("EST_Milestone", "EST_Tutorial"):
+            t = sch["tier"] if sch["type"] == "EST_Milestone" else 0
+            for rc in sch["unlock"]["recipes"]:
+                other[rc] = min(other.get(rc, 99), t)
+    out = []
+    for sch in d["schematics"].values():
+        if sch["type"] != "EST_MAM":
+            continue
+        rs, bs = [], []
+        mt = {}
+        for rc in sch["unlock"]["recipes"]:
+            if other.get(rc, 99) <= 1:
+                continue
+            if rc in other:
+                mt[rc] = other[rc]
+            rr = d["recipes"].get(rc)
+            if not rr:
+                continue
+            if rr.get("forBuilding"):
+                bs += [p["item"] for p in rr["products"] if p["item"] in buildings]
+            elif rc in recipes:
+                rs.append(rc)
+        if not rs and not bs:
+            continue
+        m = re.match(r"Research_([A-Za-z]+?)(?:_|$)", sch["className"])
+        tree = m.group(1) if m else "Other"
+        if tree in ("ACarapace", "AOrgans", "AO"): tree = "Organisms"
+        out.append({"id": sch["className"], "tree": tree, "n": sch["name"], "r": rs, "b": bs, **({"mt": mt} if mt else {})})
+    return out
+
+mam = build_mam(d, recipes, buildings)
+
 resources = list(d["resources"].keys())
 belts = [UNLOCK_B.get("Desc_ConveyorBeltMk%d_C" % i, 0) for i in range(1, 7)]
 pipes = [UNLOCK_B.get("Desc_Pipeline_C", 3), UNLOCK_B.get("Desc_PipelineMK2_C", 6)]
@@ -174,6 +211,6 @@ limits = {"Desc_OreIron_C": 92100, "Desc_OreCopper_C": 36900, "Desc_Stone_C": 69
           "Desc_Water_C": 9007199254740991}
 
 out = {"version": "1.0/1.1", "items": items, "recipes": recipes, "buildings": buildings,
-       "resources": resources, "limits": limits, "beltUnlock": belts, "pipeUnlock": pipes}
+       "resources": resources, "mam": mam, "limits": limits, "beltUnlock": belts, "pipeUnlock": pipes}
 json.dump(out, open(out_path, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 print(len(items), "items", len(recipes), "recipes", len(buildings), "buildings")

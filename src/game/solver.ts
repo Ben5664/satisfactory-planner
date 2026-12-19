@@ -1,5 +1,5 @@
 import solver from 'javascript-lp-solver';
-import { GAME, ITEMS, RECIPES, RESOURCES, recipeUnlocked, buildingUnlocked, itemName, type RecipeDef } from './data';
+import { GAME, ITEMS, RECIPES, RESOURCES, MAM_RECIPE, recipeUnlocked, buildingUnlocked, itemName, type RecipeDef } from './data';
 import { isPowerItem, genRecipe, genRecipeFor, parsePowerItem } from './power';
 
 export interface PlanRequest {
@@ -45,7 +45,7 @@ export function solvePlan(req: PlanRequest): PlanResult {
     variables['r_' + id] = v;
   };
   for (const [id, r] of Object.entries(RECIPES)) {
-    if (r.alt && !req.alts.has(id)) continue;
+    if (r.alt && !MAM_RECIPE[id] && !req.alts.has(id)) continue;
     if (req.blocked?.has(id)) continue;
     if (req.tier !== undefined && !recipeUnlocked(id, req.tier, req.alts)) continue;
     addRecipe(id, r);

@@ -5,7 +5,7 @@ import { simulate } from '../sim';
 import { factoryResult, worldFlow } from '../calc';
 import { buildHub, hubCandidates, hubLinks } from '../hub';
 import { SMART_SPLITTER, footprint } from '../geometry';
-import { buildingAvailable } from '../data';
+import { buildingAvailable, unlockSet } from '../data';
 
 beforeAll(() => { (globalThis as unknown as { requestAnimationFrame: (cb: () => void) => void }).requestAnimationFrame = (cb) => setTimeout(cb, 0); });
 
@@ -155,10 +155,10 @@ describe('Zentrallager', () => {
   });
 
   it('Intelligenter Splitter gilt erst als vorhanden, wenn er erforscht ist', () => {
-    expect(buildingAvailable(SMART_SPLITTER, 9, [])).toBe(false);
-    expect(buildingAvailable(SMART_SPLITTER, 9, [SMART_SPLITTER])).toBe(true);
-    expect(buildingAvailable(SMART_SPLITTER, 1, [SMART_SPLITTER])).toBe(false);
-    expect(buildingAvailable('Desc_ConveyorAttachmentSplitter_C', 9, [])).toBe(true);
+    expect(buildingAvailable(SMART_SPLITTER, 9, unlockSet({ alts: [] }))).toBe(false);
+    expect(buildingAvailable(SMART_SPLITTER, 9, unlockSet({ alts: [], research: ['Research_Caterium_4_1_1_C'] }))).toBe(true);
+    expect(buildingAvailable(SMART_SPLITTER, 0, unlockSet({ alts: [], research: [SMART_SPLITTER] }))).toBe(false);
+    expect(buildingAvailable('Desc_ConveyorAttachmentSplitter_C', 9, new Set())).toBe(true);
   });
 
   it('vor Stufe 2: ohne Überlauf, Lagercontainer Mk.1', () => {
