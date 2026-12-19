@@ -21,6 +21,8 @@ interface UIState {
   statusMsg?: string;
   snap8: boolean;
   plannerOpen: boolean;
+  /** Dialog „Zentrallager anlegen“ */
+  hubOpen: boolean;
   plannerPreset?: { item: string; rate: number };
   plannerAt?: { x: number; y: number };
   focusLine: string | null;
@@ -50,6 +52,7 @@ export const useUI = create<UIState>((set) => ({
   status: 'offline',
   snap8: false,
   plannerOpen: false,
+  hubOpen: false,
   focusLine: null,
   routeId: null,
   level: null,

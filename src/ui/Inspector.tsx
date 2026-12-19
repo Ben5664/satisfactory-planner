@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { StatusSelect } from './factoryStatus';
 import { doc } from '../model/doc';
-import type { EdgeEntity, FactoryEntity, NodeEntity, SettingsEntity } from '../model/types';
+import type { EdgeEntity, FactoryEntity, NodeEntity, SettingsEntity, SplitRule } from '../model/types';
 import { SETTINGS_ID } from '../model/types';
 import { useUI } from '../state/ui';
 import { useDocRev } from './hooks';
@@ -9,7 +9,7 @@ import { t, issueText } from '../i18n';
 import { BUILDINGS, RECIPES, RESOURCES, fmt, itemName, itemColor, buildingName, shardsFor, recipeName, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER, extractorFor, extractRate } from '../game/data';
 import { factoryResult, groupStats, worldFlow, type GroupStats, type Rates } from '../game/calc';
 import type { Issue } from '../game/sim';
-import { nodeBuilding, ports } from '../game/geometry';
+import { nodeBuilding, ports, SMART_SPLITTER, splitRule } from '../game/geometry';
 import { Picker } from './Picker';
 import { buildingRecipeOptions, extractorOptions, fuelOptions, itemOptions, resourceOptions } from './options';
 import { canvasRef } from './CanvasPane';
@@ -425,6 +425,16 @@ function NodeEditor({ n }: { n: NodeEntity }) {
           <div className="field"><label>{n.kind === 'sink' ? t('sinkRate') : `${t('rate')} (0 = ${t('unlimited')})`}</label>
             <NumberField disabled={ro} value={n.rate || 0} min={0} onCommit={(rate) => p({ rate })} />
           </div>
+          {n.kind === 'sink' && (
+            <label className="check" title={t('pullHint')}>
+              <input type="checkbox" disabled={ro} checked={!!n.pull} onChange={(e) => p({ pull: e.target.checked || undefined })} /> {t('pull')}
+            </label>
+          )}
+          {n.kind === 'source' && (
+            <label className="check" title={t('takeHint')}>
+              <input type="checkbox" disabled={ro} checked={!!n.take} onChange={(e) => p({ take: e.target.checked || undefined })} /> {t('take')}
+            </label>
+          )}
           {n.item && <FactoryLinks n={n} />}
           {n.kind === 'source' && <div className="muted small">{t('supplyHint')}</div>}
           {n.kind === 'source' && !ro && n.item && RESOURCES.includes(n.item) && (
@@ -433,6 +443,32 @@ function NodeEditor({ n }: { n: NodeEntity }) {
         </>
       )}
       {n.kind === 'station' && <StationFields n={n} p={p} />}
+      {n.kind === 'splitter' && n.building === SMART_SPLITTER && (
+        <div className="field"><label title={t('smartHint')}>{t('splitRules')}</label>
+          <div className="grid3">
+            {([1, 2, 3] as const).map((port) => (
+              <label key={port} className="small">{t(port === 1 ? 'front' : port === 2 ? 'left' : 'right')}
+                <select disabled={ro} value={splitRule(n, port)} onChange={(e) => {
+                  const rules: SplitRule[] = [1, 2, 3].map((q) => splitRule(n, q));
+                  rules[port - 1] = e.target.value as SplitRule;
+                  p({ rules });
+                }}>
+                  <option value="any">{t('ruleAny')}</option>
+                  <option value="overflow">{t('ruleOverflow')}</option>
+                  <option value="none">{t('ruleNone')}</option>
+                </select>
+              </label>
+            ))}
+          </div>
+          <div className="muted small">{t('smartHint')}</div>
+        </div>
+      )}
+      {(n.kind === 'storage' || n.kind === 'tank') && (
+        <div className="field"><label>{t('sign')}</label>
+          <input disabled={ro} defaultValue={n.label || ''} key={n.id + n.v} placeholder={t('signHint')}
+            onBlur={(e) => { if (e.target.value !== (n.label || '')) p({ label: e.target.value || undefined }); }} />
+        </div>
+      )}
       {(n.kind === 'note' || n.kind === 'source' || n.kind === 'sink') && (
         <div className="field"><label>{t('label')}</label>
           {n.kind === 'note' ? (

@@ -6,6 +6,7 @@ import { Sidebar } from './ui/Sidebar';
 import { CanvasPane } from './ui/CanvasPane';
 import { Inspector } from './ui/Inspector';
 import { Planner } from './ui/Planner';
+import { HubDialog } from './ui/HubDialog';
 import { Overview } from './ui/Overview';
 import { GlobalPlan } from './ui/GlobalPlan';
 import { Recipes } from './ui/Recipes';
@@ -17,6 +18,7 @@ export default function App() {
   const world = useUI((s) => s.world);
   const view = useUI((s) => s.view);
   const plannerOpen = useUI((s) => s.plannerOpen);
+  const hubOpen = useUI((s) => s.hubOpen);
 
   useEffect(() => {
     // Zuletzt geöffnete Welt wieder öffnen
@@ -41,6 +43,7 @@ export default function App() {
         {view === 'world' && <div className="page"><WorldPanel /></div>}
       </div>
       {plannerOpen && <Planner />}
+      {hubOpen && <HubDialog />}
     </div>
   );
 }

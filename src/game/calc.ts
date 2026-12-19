@@ -41,7 +41,7 @@ export function baseResult(d: Doc, factoryId: string): SimResult {
 
 /** Simulationsergebnis einer Fabrik – mit den Lieferungen aus anderen Fabriken (Gesamtplan). */
 export function factoryResult(d: Doc, factoryId: string): SimResult {
-  if (!d.flinkMap.size && !d.routeMap.size) return baseResult(d, factoryId);
+  if (!d.flinkMap.size && !d.routeMap.size) return hasTake(d, factoryId) ? limitedResult(d, factoryId, {}) : baseResult(d, factoryId);
   return worldFlow(d).results.get(factoryId) || limitedResult(d, factoryId, {});
 }
 
@@ -115,6 +115,9 @@ function limitedResult(d: Doc, factoryId: string, avail: Rates, st?: StationPara
   const base = baseResult(d, factoryId);
   const dem = factoryIO(d, factoryId, base).dem;
   const scale: Rates = {};
+  // Zulieferungen „nimmt, was kommt“ ohne Lieferung bekommen nichts
+  const take = takeItems(d, factoryId);
+  for (const it of take) if (!(it in avail) && (dem[it] || 0) > 1e-9) scale[it] = 0;
   for (const it in avail) {
     const want = dem[it] || 0;
     if (want > 1e-9 && avail[it] < want * (1 - 1e-6)) scale[it] = Math.max(0, avail[it] / want);
@@ -143,6 +146,7 @@ function limitedResult(d: Doc, factoryId: string, avail: Rates, st?: StationPara
   const res = simulate(nodes, d.edges(factoryId), { ...simOptions(d), stations: params });
   markNoRoute(d, factoryId, res, off);
   for (const l of limited) {
+    if (take.has(l.item)) continue;
     const got = res.nodes.get(l.id)?.out[l.item] || 0;
     const is: Issue = { kind: 'supplyShort', node: l.id, item: l.item, a: got, b: l.want };
     res.issues.unshift(is);
@@ -245,6 +249,17 @@ export function worldFlow(d: Doc): WorldFlow {
     const io = factoryIO(d, f, baseResult(d, f));
     dem.set(f, io.dem); sup.set(f, { ...factoryIO(d, f, r).sup });
   }
+  // Ausgänge mit Abnahme nach Gesamtplan (z. B. Zentrallager): je Fabrik und Item die Ausgangsknoten.
+  // pot = was dort ankäme, wenn sie alles nähmen – danach richtet sich die Verteilung auf die Abnehmer.
+  const pullF = new Map<string, Map<string, string[]>>();
+  for (const f of fids) for (const n of d.nodes(f).values()) {
+    if (n.kind !== 'sink' || !n.pull || !n.item) continue;
+    let m = pullF.get(f); if (!m) pullF.set(f, (m = new Map()));
+    (m.get(n.item) || m.set(n.item, []).get(n.item)!).push(n.id);
+  }
+  const pot = new Map<string, Rates>();
+  for (const f of pullF.keys()) pot.set(f, { ...sup.get(f)! });
+  const potOf = (f: string) => pot.get(f) || sup.get(f)!;
   const offerAt = new Map<string, Rates>();
   const loadF = new Map<string, Set<string>>();
   for (const x of routes) for (const s of x.stops) for (const c of s.cargo) if (c.load) { let m = loadF.get(s.stop.factoryId); if (!m) loadF.set(s.stop.factoryId, (m = new Set())); m.add(c.node.id); }
@@ -259,16 +274,18 @@ export function worldFlow(d: Doc): WorldFlow {
     const byTo = new Map<string, typeof links>();
     for (const l of links) { const k = l.to + '|' + l.item; (byTo.get(k) || byTo.set(k, []).get(k)!).push(l); }
     for (const ls of byTo.values()) {
-      const want = dem.get(ls[0].to)![ls[0].item] || 0;
-      const caps = ls.map((l) => sup.get(l.from)![l.item] || 0);
+      let want = dem.get(ls[0].to)![ls[0].item] || 0;
+      const caps = ls.map((l) => potOf(l.from)[l.item] || 0);
       const tot = caps.reduce((a, b) => a + b, 0);
+      // „Nimmt, was kommt“ (Zentrallager): Bedarf = was die Lieferanten haben
+      if (takeItems(d, ls[0].to).has(ls[0].item)) want = Math.min(want, tot);
       ls.forEach((l, i) => req.set(l.id, tot > 1e-9 ? want * caps[i] / tot : want / ls.length));
     }
     // Zuteilung: reicht die Menge des Lieferanten nicht, bekommt jeder anteilig
     const byFrom = new Map<string, typeof links>();
     for (const l of links) { const k = l.from + '|' + l.item; (byFrom.get(k) || byFrom.set(k, []).get(k)!).push(l); }
     for (const ls of byFrom.values()) {
-      const have = sup.get(ls[0].from)![ls[0].item] || 0;
+      const have = potOf(ls[0].from)[ls[0].item] || 0;
       const tot = ls.reduce((a, l) => a + req.get(l.id)!, 0);
       for (const l of ls) alloc.set(l.id, tot <= have + 1e-9 ? req.get(l.id)! : req.get(l.id)! * have / tot);
     }
@@ -387,6 +404,12 @@ export function worldFlow(d: Doc): WorldFlow {
         }
       });
     }
+    // Ausgänge mit Abnahme nach Gesamtplan nehmen nur, was die Abnehmer bekommen (anteilig je Ausgang)
+    for (const [f, m] of pullF) for (const [item, ids] of m) {
+      let need = 0;
+      for (const l of links) if (l.from === f && l.item === item) need += alloc.get(l.id) || 0;
+      for (const id of ids) setP(f, id, { accept: need / ids.length });
+    }
     let changed = false;
     for (const f of fids) if (paramKey(params.get(f)) !== paramKey(nextParams.get(f))) changed = true;
     params.clear();
@@ -402,6 +425,15 @@ export function worldFlow(d: Doc): WorldFlow {
       for (const it of new Set([...Object.keys(s), ...Object.keys(old)])) if (Math.abs((s[it] || 0) - (old[it] || 0)) > 1e-6 * (1 + Math.abs(old[it] || 0))) changed = true;
       sup.set(f, { ...s });
     }
+    // Möglicher Durchsatz der Ausgänge mit Abnahme nach Gesamtplan (ohne deren Drosselung)
+    for (const [f, m] of pullF) {
+      const pm = new Map(params.get(f) || []);
+      for (const ids of m.values()) for (const id of ids) { const q = pm.get(id); if (q) { const { accept: _a, ...rest } = q; if (Object.keys(rest).length) pm.set(id, rest); else pm.delete(id); } }
+      const p = factoryIO(d, f, limitedResult(d, f, avail.get(f) || {}, pm.size ? pm : undefined)).sup;
+      const old = pot.get(f)!;
+      for (const it of new Set([...Object.keys(p), ...Object.keys(old)])) if (Math.abs((p[it] || 0) - (old[it] || 0)) > 1e-6 * (1 + Math.abs(old[it] || 0))) changed = true;
+      pot.set(f, { ...p });
+    }
     if (!changed && pass > 0) break;
   }
   for (const l of links) wf.links.set(l.id, { flow: alloc.get(l.id) || 0, want: req.get(l.id) || 0 });
@@ -410,10 +442,26 @@ export function worldFlow(d: Doc): WorldFlow {
     const e = m[l.item] || (m[l.item] = { want: dem.get(l.to)![l.item] || 0, got: 0 });
     e.got += alloc.get(l.id) || 0;
   }
+  for (const [f, m] of wf.ins) { const tk = takeItems(d, f); for (const it in m) if (tk.has(it)) m[it].want = m[it].got; }
   addRouteIssues(d, wf, routes.map((x) => x.r));
   dc.wf = { rev: d.rev, sv: d.settings().v, wf };
   return wf;
 }
+
+const takeCache = new WeakMap<Map<string, NodeEntity>, Set<string>>();
+/** Items, deren Zulieferungen in dieser Fabrik alle „nimmt, was kommt“ sind */
+export function takeItems(d: Doc, factoryId: string): Set<string> {
+  const nodes = d.nodes(factoryId);
+  let s = takeCache.get(nodes);
+  if (s && (s as Set<string> & { rev?: number }).rev === (d.factoryRev.get(factoryId) || 0)) return s;
+  const yes = new Set<string>(), no = new Set<string>();
+  for (const n of nodes.values()) if (n.kind === 'source' && n.item) (n.take ? yes : no).add(n.item);
+  s = new Set([...yes].filter((it) => !no.has(it)));
+  (s as Set<string> & { rev?: number }).rev = d.factoryRev.get(factoryId) || 0;
+  takeCache.set(nodes, s);
+  return s;
+}
+const hasTake = (d: Doc, factoryId: string) => takeItems(d, factoryId).size > 0;
 
 function findFactory(d: Doc, nodeId: string, fids: Set<string>) {
   for (const f of fids) if (d.nodes(f).has(nodeId)) return f;

@@ -1,6 +1,18 @@
 import { getLang } from './game/data';
 
 const de = {
+  hubButton: 'Zentrallager…', hubButtonHint: 'Zentrallager (Versorgungsknoten) anlegen oder erweitern', hubTitle: 'Zentrallager als Versorgungsknoten', hubDefaultName: 'Zentrallager',
+  hubIntro: 'Je Item eine Reihe auf einem Fundament: Zulieferung → Lagercontainer → Intelligenter Splitter. Vorne geht es an die Fabriken (Ausgang nimmt nur, was die Fabriken im Gesamtplan abholen), der Überlauf läuft über ein Sammelband in den AWESOME-Schredder. So staut nie etwas zu den Lieferanten zurück.',
+  hubTarget: 'Lager', hubNew: 'Neues Zentrallager', hubExtend: 'Erweitern', hubSuggest: 'Vorschläge aus deinen Fabriken (noch nicht verbunden)', hubNoCands: 'Keine offenen Ein-/Ausgänge in deinen Fabriken – füge unten Items von Hand hinzu.',
+  hubManual: 'von Hand', hubAddItem: 'Weiteres Item hinzufügen', hubOverflow: 'Überschuss in den AWESOME-Schredder (Überlauf)', hubOverflowHint: 'Intelligenter Splitter mit Überlauf-Ausgang; ein AWESOME-Schredder je 12 Reihen',
+  hubLink: 'Fabriken im Gesamtplan anschließen', hubLinkHint: 'Verbindet noch freie Ausgänge der Fabriken mit dem Lager und das Lager mit noch freien Zulieferungen (gleiches Item). Bestehende Verbindungen bleiben.',
+  hubSummary: '{rows} Reihen mit {box} · {sinks} AWESOME-Schredder · {links} neue Verbindungen im Gesamtplan', hubDoCreate: 'Zentrallager anlegen', hubDoExtend: 'Reihen hinzufügen',
+  hubNoSink: 'kein Überlauf', hubNoSinkHint: 'Der AWESOME-Schredder nimmt dieses Item nicht an – die Reihe staut, wenn niemand abholt.',
+  hubNotes: 'Zentrallager: Lieferanten → Zulieferung je Item → Lagercontainer → Intelligenter Splitter (vorne Beliebig → Ausgang an die Fabriken, rechts Überlauf → AWESOME-Schredder). Die Ausgänge geben nur ab, was die verbundenen Fabriken im Gesamtplan abholen.',
+  pull: 'Nur abgeben, was Fabriken abholen', pullHint: 'Nimmt nur so viel auf, wie die im Gesamtplan verbundenen Fabriken bekommen. Der Rest staut oder geht über einen Überlauf (Intelligenter Splitter) weiter, z. B. in den AWESOME-Schredder.',
+  splitRules: 'Regeln je Ausgang', smartHint: 'Beliebig = verteilt gleichmäßig · Überlauf = bekommt nur, was die anderen Ausgänge nicht abnehmen · Nichts = gesperrt', ruleAny: 'Beliebig', ruleOverflow: 'Überlauf', ruleNone: 'Nichts',
+  take: 'Nimmt alles, was geliefert wird', takeHint: 'Bedarf = was die im Gesamtplan verbundenen Fabriken liefern (z. B. Zentrallager). Ohne Verbindung kommt nichts an.',
+  left: 'Links', right: 'Rechts', sign: 'Schild', signHint: 'z. B. Name des Items',
   load: 'Beladen', unload: 'Entladen', stationName: 'Name der Station', stationMode: 'Modus', belongsTo: 'Gehört zu Bahnhof', autoStation: 'automatisch',
   routes: 'Routen', newRoute: 'Neue Route', routeName: 'Name der Route', vehicle: 'Fahrzeug', vehicleCount: 'Anzahl', freightCars: 'Güterwagen je Zug', fluidCars: 'Flüssigkeitswagen je Zug', locos: 'Loks je Zug',
   roundTrip: 'Rundfahrt', minutes: 'min', seconds: 's', stops: 'Halte', addStop: 'Halt hinzufügen…', noStationsHint: 'Setze zuerst in den Fabriken passende Stationen (Palette → Transport).',
@@ -70,6 +82,18 @@ const de = {
 };
 type Dict = typeof de;
 const en: Dict = {
+  hubButton: 'Central storage…', hubButtonHint: 'Create or extend a central storage (supply hub)', hubTitle: 'Central storage as supply hub', hubDefaultName: 'Central storage',
+  hubIntro: 'One row per item on one foundation: supply → storage container → smart splitter. The front output goes to the factories (the output only takes what the linked factories pick up in the global plan); overflow runs on a collector belt into the AWESOME Sink, so nothing ever backs up to the suppliers.',
+  hubTarget: 'Storage', hubNew: 'New central storage', hubExtend: 'Extend', hubSuggest: 'Suggestions from your factories (not linked yet)', hubNoCands: 'No open inputs/outputs in your factories – add items by hand below.',
+  hubManual: 'manual', hubAddItem: 'Add another item', hubOverflow: 'Surplus into the AWESOME Sink (overflow)', hubOverflowHint: 'Smart splitter with an overflow output; one AWESOME Sink per 12 rows',
+  hubLink: 'Link factories in the global plan', hubLinkHint: 'Links open factory outputs to the storage and the storage to open supplies (same item). Existing links stay.',
+  hubSummary: '{rows} rows with {box} · {sinks} AWESOME Sink(s) · {links} new links in the global plan', hubDoCreate: 'Create central storage', hubDoExtend: 'Add rows',
+  hubNoSink: 'no overflow', hubNoSinkHint: 'The AWESOME Sink does not accept this item – the row backs up if nobody picks it up.',
+  hubNotes: 'Central storage: suppliers → supply per item → storage container → smart splitter (front Any → output to factories, right Overflow → AWESOME Sink). Outputs only hand out what the linked factories pick up in the global plan.',
+  pull: 'Only hand out what factories pick up', pullHint: 'Only takes as much as the factories linked in the global plan receive. The rest backs up or continues via an overflow (smart splitter), e.g. into the AWESOME Sink.',
+  splitRules: 'Rules per output', smartHint: 'Any = splits evenly · Overflow = only gets what the other outputs refuse · None = blocked', ruleAny: 'Any', ruleOverflow: 'Overflow', ruleNone: 'None',
+  take: 'Takes everything delivered', takeHint: 'Demand = what the factories linked in the global plan deliver (e.g. central storage). Without a link nothing arrives.',
+  left: 'Left', right: 'Right', sign: 'Sign', signHint: 'e.g. item name',
   load: 'Load', unload: 'Unload', stationName: 'Station name', stationMode: 'Mode', belongsTo: 'Belongs to station', autoStation: 'automatic',
   routes: 'Routes', newRoute: 'New route', routeName: 'Route name', vehicle: 'Vehicle', vehicleCount: 'Count', freightCars: 'Freight cars per train', fluidCars: 'Fluid cars per train', locos: 'Locomotives per train',
   roundTrip: 'Round trip', minutes: 'min', seconds: 's', stops: 'Stops', addStop: 'Add stop…', noStationsHint: 'First place matching stations in your factories (palette → Transport).',

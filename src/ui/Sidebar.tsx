@@ -35,7 +35,7 @@ export function Sidebar() {
   return (
     <aside className="sidebar">
       <section>
-        <header><h3>{t('factories')}</h3>{!ro && <button className="icon" title={t('newFactory')} onClick={addFactory}>＋</button>}</header>
+        <header><h3>{t('factories')}</h3>{!ro && <span><button className="icon" title={t('hubButtonHint')} onClick={() => ui.set({ hubOpen: true })}>🏬</button><button className="icon" title={t('newFactory')} onClick={addFactory}>＋</button></span>}</header>
         <ul className="list">
           {factories.map((f) => (
             <li key={f.id} className={f.id === fid ? 'on' : ''} onClick={() => ui.setFactory(f.id)}>
@@ -45,7 +45,7 @@ export function Sidebar() {
                   onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') (e.target as HTMLInputElement).blur(); }} />
               ) : (
                 <>
-                  <span className="grow" onDoubleClick={() => !ro && setEditing(f.id)}>{f.name}</span>
+                  <span className="grow" onDoubleClick={() => !ro && setEditing(f.id)}>{f.hub ? '🏬 ' : ''}{f.name}</span>
                   <StatusPill s={f.status} small />
                   <small className="muted">{doc.nodes(f.id).size}</small>
                   {!ro && f.id === fid && (

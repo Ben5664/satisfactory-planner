@@ -1,8 +1,9 @@
 import { BUILDINGS, RECIPES, isFluid } from './data';
-import type { EdgeEntity, NodeEntity, NodeKind } from '../model/types';
+import type { EdgeEntity, NodeEntity, NodeKind, SplitRule } from '../model/types';
 
 /** Maße in Metern. Alle Positionen im Plan sind echte Spielmeter (1 Fundament = 8 m). */
 export const SPLITTER = 'Desc_ConveyorAttachmentSplitter_C';
+export const SMART_SPLITTER = 'Desc_ConveyorAttachmentSplitterSmart_C';
 export const MERGER = 'Desc_ConveyorAttachmentMerger_C';
 export const JUNCTION = 'Desc_PipelineJunction_Cross_C';
 export const JUNCTION_T = 'Desc_PipelineJunction_T_C';
@@ -22,6 +23,12 @@ export const NOTE_SIZE: [number, number] = [16, 10];
 export function nodeBuilding(n: NodeEntity): string | undefined {
   if (n.kind === 'machine' && n.recipe) return RECIPES[n.recipe]?.b ?? n.building;
   return n.building ?? KIND_BUILDING[n.kind];
+}
+
+/** Regel eines Splitter-Ausgangs (Anschluss 1 = vorne, 2 = links, 3 = rechts); normaler Splitter: immer Beliebig */
+export function splitRule(n: NodeEntity, port: number): SplitRule {
+  if (n.kind !== 'splitter' || n.building !== SMART_SPLITTER) return 'any';
+  return n.rules?.[port - 1] ?? 'any';
 }
 
 export const isVirtual = (n: NodeEntity) => n.kind === 'source' || n.kind === 'sink' || n.kind === 'note';
