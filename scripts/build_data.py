@@ -155,6 +155,10 @@ buildings["Desc_PipelineJunction_T_C"] = {**buildings["Desc_PipelineJunction_Cro
 buildings["Desc_FluidTruckStation_C"] = {**buildings["Desc_TruckStation_C"], "n": "Fluid Truck Station",
                                          "de": de_name("Desc_FluidTruckStation_C", "Tanklaster-Station"), "io": (1, 2, 0, 2), "u": 5}
 
+# Intelligenter Splitter (MAM, Caterium-Forschung, frühestens ab Stufe 2): wie der Splitter, Ausgänge mit Regeln
+buildings["Desc_ConveyorAttachmentSplitterSmart_C"] = {**buildings["Desc_ConveyorAttachmentSplitter_C"], "n": "Smart Splitter",
+                                                      "de": "Intelligenter Splitter", "u": 2}
+
 # Korrekturen deutscher Namen
 buildings["Desc_SmelterMk1_C"]["de"] = "Schmelzofen"
 buildings["Desc_GeneratorNuclear_C"]["waste"] = {"Desc_NuclearFuelRod_C": ["Desc_NuclearWaste_C", 50], "Desc_PlutoniumFuelRod_C": ["Desc_PlutoniumWaste_C", 10]}

@@ -1327,7 +1327,7 @@ export class FactoryCanvas {
   }
 
   private shortTitle(n: NodeEntity) {
-    if (n.kind === 'station' && n.label) return n.label;
+    if ((n.kind === 'station' || n.kind === 'storage' || n.kind === 'tank') && n.label) return n.label;
     if (n.kind === 'machine') return n.recipe ? itemName(RECIPES[n.recipe].out[0][0]) : t('chooseRecipe');
     if (n.kind === 'extractor') return n.item ? itemName(n.item) : '';
     if (n.kind === 'generator') return n.item ? itemName(n.item) : buildingName(n.building || '');

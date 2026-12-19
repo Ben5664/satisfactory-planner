@@ -1,5 +1,5 @@
 import { BUILDINGS, ITEMS, PURITY, RECIPES, BELTS, PIPES, machinePower, shardsFor } from './data';
-import { nodeBuilding, ports, portItem, isJunction, type PortDef } from './geometry';
+import { nodeBuilding, ports, portItem, isJunction, splitRule, SMART_SPLITTER, type PortDef } from './geometry';
 import type { EdgeEntity, NodeEntity } from '../model/types';
 
 /**
@@ -98,8 +98,10 @@ interface Info {
   mixConst?: Rates;
   /** Pipeline-Kreuzung */
   junc?: boolean;
-  /** Station: Entladen/Aufnahme aus den Routen */
+  /** Station: Entladen/Aufnahme aus den Routen; Ausgang mit Abnahme nach Gesamtplan: accept */
   st?: StationParam;
+  /** Intelligenter Splitter (Ausgänge mit Regeln) */
+  smart?: boolean;
 }
 
 export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, EdgeEntity>, opt: SimOptions): SimResult {
@@ -109,7 +111,7 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
     if (n.kind === 'note') continue;
     index.set(n.id, infos.length);
     const I = makeInfo(n);
-    if (I.t === T_STATION) I.st = opt.stations?.get(n.id);
+    if (I.t === T_STATION || I.t === T_SINK) I.st = opt.stations?.get(n.id);
     infos.push(I);
   }
 
@@ -338,6 +340,22 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
           for (const k of onward) { setOffer(k, fairShare(rest, onward.filter((q) => q !== k).map(accept))); setMix(k, mm); }
           break;
         }
+        if (I.smart) {
+          // Intelligenter Splitter: „Beliebig“ verteilt gleichmäßig, „Überlauf“ bekommt nur den Rest, „Nichts“ nichts
+          const rule = (k: number) => splitRule(I.n, fpA[k]);
+          const any = I.outs.filter((k) => rule(k) === 'any'), over = I.outs.filter((k) => rule(k) === 'overflow');
+          let taken = 0;
+          for (const k of any) taken += accept(k);
+          const rest = any.length ? Math.max(0, X - Math.min(X, taken)) : X;
+          for (const k of I.outs) {
+            const r = rule(k);
+            if (r === 'none') { setOffer(k, 0); setMix(k, {}); continue; }
+            const grp = r === 'any' ? any : over;
+            setOffer(k, fairShare(r === 'any' ? X : rest, grp.filter((q) => q !== k).map(accept)));
+            setMix(k, mm);
+          }
+          break;
+        }
         const a = I.outs.map(accept);
         for (let j = 0; j < I.outs.length; j++) {
           const others = a.filter((_, q) => q !== j);
@@ -389,7 +407,7 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
         break;
       }
       case T_SPLIT: {
-        let A = 0; for (const k of I.outs) A += accept(k);
+        let A = 0; for (const k of I.outs) if (!I.smart || splitRule(I.n, fpA[k]) !== 'none') A += accept(k);
         for (const k of I.ins) setAcc(k, I.ins.length > 1 ? fairShare(A, I.ins.filter((x) => x !== k).map(supply)) : A);
         break;
       }
@@ -407,8 +425,15 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
         break;
       }
       case T_SINK: {
-        // Ausgänge nehmen alles auf; eine Zielmenge ist nur eine Vorgabe zur Kontrolle
-        for (const k of I.ins) setAcc(k, INF);
+        // Ausgänge nehmen alles auf; eine Zielmenge ist nur eine Vorgabe zur Kontrolle.
+        // Ausnahme: Abnahme nach Gesamtplan (accept = was die Abnehmer-Fabriken abholen)
+        const A = I.st?.accept;
+        for (const k of I.ins) {
+          if (A === undefined) { setAcc(k, INF); continue; }
+          const others: number[] = [];
+          for (const k2 of I.ins) if (k2 !== k) others.push(supply(k2));
+          setAcc(k, fairShare(Math.max(0, A), others));
+        }
         break;
       }
       case T_STATION: {
@@ -786,7 +811,7 @@ function makeInfo(n: NodeEntity): Info {
     case 'sink': I.t = T_SINK; I.rate = n.rate || 0; break;
     case 'station': I.t = T_STATION; I.powerMax = BUILDINGS[n.building || '']?.p || 0; break;
     case 'awesome': I.t = T_AWESOME; I.powerMax = BUILDINGS['Desc_ResourceSink_C']?.p || 30; break;
-    case 'splitter': I.t = T_SPLIT; break;
+    case 'splitter': I.t = T_SPLIT; I.smart = n.building === SMART_SPLITTER; break;
     case 'psplit': case 'pjunc': I.t = T_SPLIT; I.junc = true; break;
     case 'merger': I.t = T_MERGE; break;
     case 'pmerge': I.t = T_MERGE; I.junc = true; break;

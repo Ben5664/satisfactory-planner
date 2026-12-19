@@ -10,11 +10,19 @@ export interface FactoryEntity extends Base {
   name: string;
   notes?: string;
   status?: FactoryStatus;
+  /** Zentrallager (Versorgungsknoten): sammelt Waren aus Fabriken und gibt sie an Fabriken weiter */
+  hub?: boolean;
   order?: number;
   /** Position des Kastens im Gesamtplan (Pixel bei Zoom 1) */
   gx?: number;
   gy?: number;
 }
+
+/**
+ * Regel eines Ausgangs am Intelligenten Splitter (wie im Spiel): any = Beliebig (verteilt wie ein normaler
+ * Splitter), overflow = Überlauf (bekommt nur, was die anderen Ausgänge nicht abnehmen), none = Nichts.
+ */
+export type SplitRule = 'any' | 'overflow' | 'none';
 
 export type NodeKind =
   | 'machine' | 'extractor' | 'generator' | 'pressurizer'
@@ -57,6 +65,18 @@ export interface NodeEntity extends Base {
   mode?: 'load' | 'unload';
   /** Frachtplattform: gehört zu diesem Bahnhof (Knoten-ID in derselben Fabrik) */
   station?: string;
+  /** Intelligenter Splitter: Regel je Ausgang [vorne, links, rechts]; fehlt = Beliebig */
+  rules?: SplitRule[];
+  /**
+   * Ausgang: nimmt nur so viel auf, wie die verbundenen Fabriken im Gesamtplan abholen (Rest staut bzw.
+   * geht über einen Überlauf z. B. zur AWESOME-Senke). Ohne Verbindung im Gesamtplan nimmt er alles.
+   */
+  pull?: boolean;
+  /**
+   * Zulieferung: nimmt alles, was die im Gesamtplan verbundenen Fabriken liefern (Bedarf = Angebot, nie
+   * „zu wenig geliefert“). Ohne Verbindung kommt nichts an.
+   */
+  take?: boolean;
 }
 
 export interface EdgeEntity extends Base {

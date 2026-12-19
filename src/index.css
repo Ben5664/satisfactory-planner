@@ -259,3 +259,12 @@ ol.stops li.bad { box-shadow: inset 2px 0 0 var(--bad); }
 .gp-st { font: 11px system-ui, sans-serif; }
 small.bad { color: var(--bad); }
 .gplan .canvas-hint { right: 336px; }
+
+/* Zentrallager-Dialog */
+.modal.hub-dialog { width: min(640px, 96vw); }
+.hub-body { padding: 12px 16px; overflow: auto; }
+.hub-list { max-height: 38vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 4px 0; margin-bottom: 10px; }
+.hub-item { display: flex; align-items: center; gap: 8px; padding: 4px 10px; cursor: pointer; }
+.hub-item:hover { background: rgba(255,255,255,.03); }
+.grid3 label.small select { width: 100%; }
+.hub-opts { display: flex; flex-direction: column; }

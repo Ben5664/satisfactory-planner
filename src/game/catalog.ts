@@ -42,6 +42,7 @@ export const CATALOG: CatalogEntry[] = [
   b('encoder', 'production', 'machine', 'Desc_QuantumEncoder_C', {}, '▣'),
 
   b('splitter', 'logistics', 'splitter', 'Desc_ConveyorAttachmentSplitter_C', {}, '⑂'),
+  b('smartsplit', 'logistics', 'splitter', 'Desc_ConveyorAttachmentSplitterSmart_C', {}, '⑂'),
   b('merger', 'logistics', 'merger', 'Desc_ConveyorAttachmentMerger_C', {}, '⑃'),
   b('pjunc', 'logistics', 'pjunc', 'Desc_PipelineJunction_Cross_C', {}, '✚'),
   b('pjunct', 'logistics', 'pjunc', 'Desc_PipelineJunction_T_C', {}, '┳'),

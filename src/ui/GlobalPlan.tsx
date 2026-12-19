@@ -4,7 +4,7 @@ import { uid, type FactoryEntity, type FactoryLinkEntity, type FactoryStatus } f
 import { useUI } from '../state/ui';
 import { useDocRev } from './hooks';
 import { t } from '../i18n';
-import { factoryIO, factoryResult, worldFlow, baseResult, stopCargo } from '../game/calc';
+import { factoryIO, factoryResult, worldFlow, baseResult, stopCargo, takeItems } from '../game/calc';
 import { isStopStation, VEHICLES } from '../game/transport';
 import { RoutePanel, stationName, stopNode } from './Routes';
 import type { NodeEntity } from '../model/types';
@@ -53,7 +53,8 @@ export function GlobalPlan() {
         if (n.kind === 'source' && n.item) inItems.add(n.item);
         if (n.kind === 'sink' && n.item) outItems.add(n.item);
       }
-      const ins = [...inItems].sort((a, b) => itemName(a).localeCompare(itemName(b))).map((item, k) => ({ item, rate: io.dem[item] || 0, y: HEAD + 10 + k * ROW + ROW / 2 }));
+      const take = takeItems(doc, f.id);
+      const ins = [...inItems].sort((a, b) => itemName(a).localeCompare(itemName(b))).map((item, k) => ({ item, rate: take.has(item) ? 0 : io.dem[item] || 0, y: HEAD + 10 + k * ROW + ROW / 2 }));
       // Eingänge oben (Anschluss links), Ausgänge darunter (Anschluss rechts) – jede Zeile volle Breite
       const outs = [...outItems].sort((a, b) => itemName(a).localeCompare(itemName(b))).map((item, k) => ({ item, rate: outIO.sup[item] || 0, y: HEAD + 10 + (ins.length + k) * ROW + ROW / 2 + (ins.length ? 6 : 0) }));
       // Haltestationen (Bahnhof, Drohnenlandeplatz, Lkw-Station) mit Lade-/Entlademenge
@@ -296,7 +297,7 @@ export function GlobalPlan() {
                 <rect x={0.8} y={0.8} width={W - 1.6} height={HEAD - 0.8} rx={7.5} fill={headFill} />
                 <rect x={0.8} y={HEAD - 8} width={W - 1.6} height={8} fill={headFill} />
                 {st === 'building' && <rect x={0.8} y={0.8} width={W - 1.6} height={HEAD - 0.8} rx={7.5} fill="url(#gp-build)" />}
-                <text x={12} y={19} className="gp-title">{clipText(b.f.name, st ? 17 : 28)}</text>
+                <text x={12} y={19} className="gp-title">{(b.f.hub ? '🏬 ' : '') + clipText(b.f.name, st ? (b.f.hub ? 15 : 17) : 26)}</text>
                 {st && (
                   <g transform={`translate(${W - pw - 8},6)`}>
                     <title>{statusHint(st)}</title>
@@ -319,7 +320,7 @@ export function GlobalPlan() {
                     <g key={'i' + q.item}>
                       <circle cx={0} cy={q.y} r={5.5} fill={st ? itemColor(q.item) : '#15171b'} stroke={itemColor(q.item)} strokeWidth={2} />
                       <text x={14} y={q.y + 4} className="gp-port" fill={bad ? '#ffb0b0' : st ? '#e6e8eb' : 'var(--muted)'}>{'→ ' + clipText(itemName(q.item), 22)}</text>
-                      <text x={W - 14} y={q.y + 4} textAnchor="end" className="gp-port gp-num" fill={bad ? '#ffb0b0' : st ? '#e6e8eb' : 'var(--muted)'}>{st ? `${fmt(st.got)} / ${fmt(q.rate)}` : fmt(q.rate)}</text>
+                      <text x={W - 14} y={q.y + 4} textAnchor="end" className="gp-port gp-num" fill={bad ? '#ffb0b0' : st ? '#e6e8eb' : 'var(--muted)'}>{st ? `${fmt(st.got)} / ${fmt(st.want)}` : fmt(q.rate)}</text>
                     </g>
                   );
                 })}
@@ -354,6 +355,7 @@ export function GlobalPlan() {
       </svg>
       <div className="gplan-tools">
         <button onClick={fit} title="F">⤢ {t('fit').replace(' (F)', '')}</button>
+        {!ro && <button onClick={() => ui.set({ hubOpen: true })} title={t('hubButtonHint')}>🏬 {t('hubButton')}</button>}
         {(() => {
           // Strom je Stand der Umsetzung: aufgebaut zuerst (das läuft ingame), dann Baustellen, Konzepte, ohne Status;
           // am Ende die Bilanz, wenn alles fertig wäre
