@@ -5,6 +5,7 @@ import { simulate } from '../sim';
 import { factoryResult, worldFlow } from '../calc';
 import { buildHub, hubCandidates, hubLinks } from '../hub';
 import { SMART_SPLITTER, footprint } from '../geometry';
+import { buildingAvailable } from '../data';
 
 beforeAll(() => { (globalThis as unknown as { requestAnimationFrame: (cb: () => void) => void }).requestAnimationFrame = (cb) => setTimeout(cb, 0); });
 
@@ -136,6 +137,28 @@ describe('Zentrallager', () => {
       const overlap = a[0] < b[2] - 1e-6 && b[0] < a[2] - 1e-6 && a[1] < b[3] - 1e-6 && b[1] < a[3] - 1e-6;
       expect(overlap, `${nodes[i].kind} / ${nodes[j].kind}`).toBe(false);
     }
+  });
+
+  it('ohne Intelligenten Splitter: kein Überlauf, Lager lässt nur durch, was abgeholt wird', () => {
+    const d = world();
+    const { nodes, edges } = buildHub({ factoryId: 'H', items: [PLATE], tier: 9, overflow: true, smart: false });
+    expect(nodes.some((n) => n.kind === 'awesome' || n.kind === 'splitter')).toBe(false);
+    d.load([...d.snapshot(), { id: 'H', type: 'factory', name: 'Lager', hub: true, v: 1 }, ...nodes, ...edges]);
+    d.load([...d.snapshot(), ...hubLinks(d, 'H', [PLATE])]);
+    const wf = worldFlow(d);
+    const pToH = [...d.flinkMap.values()].find((l) => l.from === 'P')!, hToC = [...d.flinkMap.values()].find((l) => l.to === 'C')!;
+    expect(wf.links.get(hToC.id)!.flow).toBeCloseTo(20, 3);
+    // Der Rest staut: über die Verbindung zum Lager laufen nur die 20, die abgeholt werden
+    expect(wf.links.get(pToH.id)!.flow).toBeCloseTo(20, 3);
+    expect(wf.links.get(pToH.id)!.want).toBeCloseTo(20, 3);
+    expect(factoryResult(d, 'H').issues.filter((i) => i.kind === 'supplyShort')).toHaveLength(0);
+  });
+
+  it('Intelligenter Splitter gilt erst als vorhanden, wenn er erforscht ist', () => {
+    expect(buildingAvailable(SMART_SPLITTER, 9, [])).toBe(false);
+    expect(buildingAvailable(SMART_SPLITTER, 9, [SMART_SPLITTER])).toBe(true);
+    expect(buildingAvailable(SMART_SPLITTER, 1, [SMART_SPLITTER])).toBe(false);
+    expect(buildingAvailable('Desc_ConveyorAttachmentSplitter_C', 9, [])).toBe(true);
   });
 
   it('vor Stufe 2: ohne Überlauf, Lagercontainer Mk.1', () => {

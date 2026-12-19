@@ -5,7 +5,7 @@ import { useUI } from '../state/ui';
 import { useDocRev } from './hooks';
 import { t } from '../i18n';
 import { CATALOG, CATEGORIES } from '../game/catalog';
-import { getLang, MAX_TIER, maxBelt, maxPipe, BELTS, PIPES } from '../game/data';
+import { getLang, MAX_TIER, maxBelt, maxPipe, BELTS, PIPES, RESEARCH } from '../game/data';
 import { canvasRef } from './CanvasPane';
 import { groupStats } from '../game/calc';
 import { StatusPill } from './factoryStatus';
@@ -155,12 +155,13 @@ function Palette() {
           {open[c.id] && (
             <div className="palette">
               {CATALOG.filter((e) => e.category === c.id).map((e) => {
-                const locked = e.u > tier;
+                const needRes = !!e.spec.building && !!RESEARCH[e.spec.building] && !doc.settings().research?.includes(e.spec.building);
+                const locked = e.u > tier || needRes;
                 const on = ui.place && ui.place.kind === e.spec.kind && ui.place.building === e.spec.building;
                 return (
-                  <button key={e.key} disabled={locked} className={on ? 'on' : ''} title={locked ? `${t('locked')} · ${t('lockedFrom')} ${e.u}` : e.label()}
+                  <button key={e.key} disabled={locked} className={on ? 'on' : ''} title={locked ? `${t('locked')} · ${e.u > tier ? `${t('lockedFrom')} ${e.u}` : t('needResearch')}` : e.label()}
                     onClick={() => { ui.set({ place: on ? null : { ...e.spec, rot: ui.place?.rot ?? 0 } }); ui.select([]); }}>
-                    <span className="ico">{e.icon}</span><span className="lbl">{e.label()}</span>{locked && <small>🔒{e.u}</small>}
+                    <span className="ico">{e.icon}</span><span className="lbl">{e.label()}</span>{locked && <small>🔒{e.u > tier ? e.u : 'MAM'}</small>}
                   </button>
                 );
               })}

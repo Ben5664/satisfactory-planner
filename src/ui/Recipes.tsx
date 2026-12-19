@@ -3,7 +3,7 @@ import { doc } from '../model/doc';
 import { SETTINGS_ID } from '../model/types';
 import { useDocRev } from './hooks';
 import { t } from '../i18n';
-import { RECIPES, BUILDINGS, buildingName, recipeName, itemName, fmt, MAX_TIER, maxBelt, maxPipe } from '../game/data';
+import { RECIPES, BUILDINGS, RESEARCH, buildingName, recipeName, itemName, fmt, MAX_TIER, maxBelt, maxPipe, getLang } from '../game/data';
 
 const ALT_IDS = Object.keys(RECIPES).filter((id) => RECIPES[id].alt);
 
@@ -25,7 +25,12 @@ export function Recipes() {
 
   const tier = settings.tier ?? MAX_TIER;
   const byTier: string[][] = Array.from({ length: MAX_TIER + 1 }, () => []);
-  for (const [id, b] of Object.entries(BUILDINGS)) if (b.k !== 'logistic' || b.u > 0) byTier[Math.min(MAX_TIER, b.u ?? 0)].push(id);
+  const research = new Set(settings.research || []);
+  const setResearch = (id: string, on: boolean) => {
+    const n = new Set(research); if (on) n.add(id); else n.delete(id);
+    doc.put({ ...settings, id: SETTINGS_ID, type: 'settings', research: [...n].sort() });
+  };
+  for (const [id, b] of Object.entries(BUILDINGS)) if ((b.k !== 'logistic' || b.u > 0) && !RESEARCH[id]) byTier[Math.min(MAX_TIER, b.u ?? 0)].push(id);
   return (
     <div className="recipes-view">
       <section className="progress-box">
@@ -41,6 +46,22 @@ export function Recipes() {
             <div key={i} className={i > tier ? 'locked' : ''}><b>{t('tier')} {i}</b> {ids.map((id) => buildingName(id)).join(' · ')}</div>
           ) : null)}
         </div>
+      </section>
+      <section className="progress-box">
+        <h2>{t('mamResearch')}</h2>
+        <p className="muted small">{t('mamHint')}</p>
+        {Object.entries(RESEARCH).map(([id, r]) => {
+          const tooEarly = (BUILDINGS[id]?.u ?? 0) > tier;
+          return (
+            <label key={id} className={'recipe-card' + (research.has(id) ? ' on' : '')}>
+              <input type="checkbox" disabled={ro} checked={research.has(id)} onChange={(e) => setResearch(id, e.target.checked)} />
+              <div>
+                <b>{buildingName(id)}</b> <small className="muted">{getLang() === 'de' ? r.de : r.en}</small>
+                {tooEarly && <div className="small muted">{t('lockedFrom')} {t('tier')} {BUILDINGS[id].u}</div>}
+              </div>
+            </label>
+          );
+        })}
       </section>
       <header className="ov-head">
         <h2>{t('altRecipes')} <small className="muted">{alts.size} / {ALT_IDS.length}</small></h2>
