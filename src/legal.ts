@@ -5,15 +5,15 @@
  */
 export const LEGAL = {
   /** Vor- und Nachname (keine Abkürzung des Vornamens) */
-  name: '[Vor- und Nachname]',
+  name: 'Ben Niklas Heuer',
   /** Ladungsfähige Anschrift (oder c/o-Anschrift eines Impressum-Dienstes) */
-  street: '[Straße und Hausnummer]',
-  city: '[PLZ und Ort]',
+  street: 'Uhlenweg 41',
+  city: '18146, Rostock',
   country: 'Deutschland',
   /** Kontakt-E-Mail */
-  email: '[E-Mail-Adresse]',
+  email: 'ben.heuer.06@gmail.com',
   /** Region des Supabase-Projekts (Supabase → Project Settings → General → Region) */
-  supabaseRegion: '[Region des Supabase-Projekts, z. B. „Central EU (Frankfurt)“]',
+  supabaseRegion: 'Central EU (Frankfurt)',
   /** Stand der Datenschutzerklärung */
   updated: '20.12.2026',
 };
