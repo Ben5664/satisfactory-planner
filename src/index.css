@@ -281,3 +281,10 @@ small.bad { color: var(--bad); }
 .tbl.delta td.good { color: var(--good); } .tbl.delta td.bad { color: var(--bad); }
 .tbl.delta th { font-size: 11px; color: var(--muted); font-weight: 500; text-align: left; } .tbl.delta th.num { text-align: right; }
 .seg.mode { margin: 3px 0 0 2px; }
+
+.supply-picker { margin: 2px 0 8px; }
+.supply-list { background: var(--panel2); border-radius: 6px; padding: 6px 10px; margin-top: 4px; max-height: 260px; overflow: auto; }
+.supply-f { padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,.05); }
+.supply-f > .check { display: flex; align-items: center; gap: 6px; }
+.supply-it { display: flex; align-items: center; gap: 6px; padding-left: 22px; font-size: 12px; }
+.row-wrap .from { margin: 2px 0 0 4px; }

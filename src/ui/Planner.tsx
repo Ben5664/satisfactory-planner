@@ -6,14 +6,56 @@ import { Picker } from './Picker';
 import { itemOptions, targetOptions } from './options';
 import { NumberField } from './Inspector';
 import { solvePlan, solveScaled, type PlanResult, type PlanRequest } from '../game/solver';
-import { factoryResult } from '../game/calc';
+import { factoryResult, factoryIO, worldFlow } from '../game/calc';
+import { uid, type FactoryEntity, type FactoryLinkEntity, type NodeEntity } from '../model/types';
 import { buildFromPlan, LINE_COLORS, newLine } from '../game/layout';
 import { BUILDINGS, BELTS, PIPES, fmt, itemName, buildingName, itemColor, machinePower, FOUNDATION, MAX_TIER, maxBelt, maxPipe, extractorFor, extractRate, buildingUnlocked, isFluid, unlockSet, type Purity } from '../game/data';
 import { footprint, PRESSURIZER } from '../game/geometry';
 import { canvasRef } from './CanvasPane';
+import { STATUS_STYLE, statusLabel } from './factoryStatus';
 import { recipeDef, planRecipeName, targetName, isPowerItem, isGenRecipe, genRecipe, genRecipeFor } from '../game/power';
 
-interface Row { item: string; rate: number; max?: boolean; own?: boolean }
+interface Row {
+  item: string; rate: number; max?: boolean; own?: boolean;
+  /** Zulieferung aus dieser Fabrik (factoryId); bei der eigenen Fabrik die vorhandene Zulieferung (node) */
+  from?: string; node?: string;
+}
+
+interface SupplyItem { item: string; free: number; node?: string }
+interface Supply { f: FactoryEntity; own: boolean; items: SupplyItem[] }
+
+/**
+ * Was andere Fabriken noch frei abgeben (Ausgänge minus bereits verbundene Lieferungen)
+ * und was in dieser Fabrik an festen Zulieferungen noch unbenutzt ist.
+ */
+function supplyCandidates(fid: string): Supply[] {
+  const wf = worldFlow(doc);
+  const out: Supply[] = [];
+  const me = doc.get<FactoryEntity>(fid);
+  if (me) {
+    const fr = factoryResult(doc, fid);
+    const linked = new Set(doc.flinks().filter((l) => l.to === fid).map((l) => l.item));
+    const items: SupplyItem[] = [];
+    for (const n of doc.nodes(fid).values()) {
+      if (n.kind !== 'source' || !n.item || linked.has(n.item) || !(n.rate && n.rate > 0)) continue;
+      const free = n.rate - (fr.nodes.get(n.id)?.out[n.item] || 0);
+      if (free > 1e-6) items.push({ item: n.item, free, node: n.id });
+    }
+    if (items.length) out.push({ f: me, own: true, items });
+  }
+  for (const f of doc.factories()) {
+    if (f.id === fid) continue;
+    const io = factoryIO(doc, f.id, factoryResult(doc, f.id));
+    const items: SupplyItem[] = [];
+    for (const [item, sup] of Object.entries(io.sup)) {
+      const sent = doc.flinks().filter((l) => l.from === f.id && l.item === item).reduce((a, l) => a + (wf.links.get(l.id)?.flow || 0), 0);
+      const free = sup - sent;
+      if (free > 1e-6) items.push({ item, free });
+    }
+    if (items.length) out.push({ f, own: false, items: items.sort((a, b) => itemName(a.item).localeCompare(itemName(b.item))) });
+  }
+  return out;
+}
 
 /** Glatte Zahl zum Abrunden: < 10 auf 0,1, sonst ganze Zahlen */
 const niceDown = (v: number) => (v < 1 ? Math.floor(v * 100) / 100 : v < 10 ? Math.floor(v * 10) / 10 : Math.floor(v));
@@ -58,24 +100,6 @@ export function Planner() {
   };
   /** Plan, der angezeigt und gebaut wird: angepasst oder das Ergebnis */
   const plan = adj?.ok ? adj : res;
-  /** Freie Menge der Zulieferungen dieser Fabrik als Inputs übernehmen */
-  const takeSupplies = () => {
-    if (!ui.factoryId) return;
-    const fr = factoryResult(doc, ui.factoryId);
-    const rows = new Map<string, number>();
-    for (const n of doc.nodes(ui.factoryId).values()) {
-      if (n.kind !== 'source' || !n.item) continue;
-      const r = fr.nodes.get(n.id);
-      const offer = n.rate && n.rate > 0 ? n.rate : (r?.nomOut[n.item] ?? 0);
-      const free = offer - (r?.out[n.item] || 0);
-      if (free > 1e-6) rows.set(n.item, (rows.get(n.item) || 0) + free);
-    }
-    const next = inputs.filter((x) => x.item && !rows.has(x.item));
-    for (const [item, rate] of rows) next.push({ item, rate: +rate.toFixed(4) });
-    setInputs(next);
-    if (!rows.size) useUI.getState().setStatus(useUI.getState().status, t('noFreeSupply'));
-  };
-
   const insert = () => {
     const res = plan;
     if (!res?.ok || !ui.factoryId) return;
@@ -93,9 +117,31 @@ export function Planner() {
       if (isFinite(maxY)) { oy = Math.ceil((maxY + FOUNDATION * 4) / FOUNDATION) * FOUNDATION; ox = Math.floor(minX / FOUNDATION) * FOUNDATION; }
     }
     const { nodes, edges } = buildFromPlan(res, { factoryId: fid, lineId: line?.id ?? null, maxClock: maxClock / 100, originX: ox, originY: oy, targets: built, beltMax: bmax, pipeMax: pmax, tier, purity, miner: miner || undefined });
+    // Gewählte Zulieferungen anschließen: andere Fabriken per Verbindung im Gesamtplan,
+    // vorhandene feste Zulieferungen dieser Fabrik geben die genutzte Menge ab
+    const left: Record<string, number> = { ...res.inputsUsed };
+    const links: FactoryLinkEntity[] = [];
+    const patch: { n: NodeEntity; rate: number }[] = [];
+    for (const r of inputs) {
+      if (!r.item || !r.from) continue;
+      const use = Math.min(r.rate, left[r.item] || 0);
+      if (use <= 1e-9) continue;
+      left[r.item] -= use;
+      if (r.from === fid) {
+        const n = r.node ? doc.nodes(fid).get(r.node) : undefined;
+        if (n?.kind === 'source' && n.rate) patch.push({ n, rate: Math.max(0, n.rate - use) });
+      } else if (!doc.flinks().some((l) => l.from === r.from && l.to === fid && l.item === r.item) && !links.some((l) => l.from === r.from && l.item === r.item)) {
+        links.push({ id: uid(), type: 'flink', from: r.from, to: fid, item: r.item, v: 0 });
+      }
+    }
+    const edgesOf = (id: string) => [...doc.edges(fid).values()].some((e) => e.from === id || e.to === id);
     doc.batch(() => {
       if (line) doc.put(line);
-      doc.commit([...nodes, ...edges].map((e) => ({ t: 'put' as const, e })));
+      doc.commit([...nodes, ...edges, ...links].map((e) => ({ t: 'put' as const, e })));
+      for (const { n, rate } of patch) {
+        if (rate <= 1e-6 && !edgesOf(n.id)) doc.del([n.id]);
+        else doc.patch<NodeEntity>(n.id, { rate: +rate.toFixed(4) });
+      }
     });
     close();
     const ids = new Set(nodes.map((n) => n.id));
@@ -134,7 +180,7 @@ export function Planner() {
             {anyMax && <div className="muted small">{t('maxHint')}</div>}
             <h4>{t('inputs')}</h4>
             <Rows rows={inputs} setRows={setInputs} opts={itemOptions(true)} allowEmpty kind="input" anyMax={anyMax} />
-            {ui.factoryId && <button className="link" onClick={takeSupplies}>⇣ {t('takeSupplies')}</button>}
+            {ui.factoryId && <SupplyPicker fid={ui.factoryId} rows={inputs} setRows={setInputs} />}
             <div className="grid2">
               <div className="field"><label>{t('objective')}</label>
                 <select value={objective} onChange={(e) => setObjective(e.target.value as typeof objective)}>
@@ -252,6 +298,7 @@ function Rows({ rows, setRows, opts, allowEmpty, kind, anyMax }: { rows: Row[]; 
               <button className={r.max ? 'on' : ''} onClick={() => set(i, { max: true, rate: 1 })}>{t('maximize')}</button>
             </span>
           )}
+          {kind === 'input' && r.from && <div className="muted small from">↳ {r.from === useUI.getState().factoryId ? t('fromHere') : `${t('fromFactory')} ${doc.get<FactoryEntity>(r.from)?.name || '?'}`}</div>}
           {kind === 'input' && r.item && (
             <label className="check small own" title={t('ownHint')}>
               <input type="checkbox" checked={r.own ?? !anyMax} onChange={(e) => set(i, { own: e.target.checked })} /> {t('ownMake')}
@@ -324,6 +371,54 @@ function MaxBox({ res, adj, maxRate, adjRate, item, inputs, setAdjust, others }:
             })}
           </tbody>
         </table>
+      )}
+    </div>
+  );
+}
+
+/** Liefernde Fabriken auswählen: je Fabrik und Ausgang ein Haken; gewählte werden zu festen Inputs */
+function SupplyPicker({ fid, rows, setRows }: { fid: string; rows: Row[]; setRows(r: Row[]): void }) {
+  const [open, setOpen] = useState(false);
+  const cands = useMemo(() => (open ? supplyCandidates(fid) : []), [open, fid]);
+  const has = (f: string, it: string) => rows.some((r) => r.from === f && r.item === it);
+  const toggle = (sp: Supply, items: SupplyItem[], on: boolean) => {
+    let next = rows.filter((r) => !(r.from === sp.f.id && items.some((x) => x.item === r.item)));
+    if (on) {
+      // leere Zeilen weglassen, dann die gewählten Zulieferungen anhängen
+      next = next.filter((r) => r.item);
+      for (const x of items) next.push({ item: x.item, rate: +x.free.toFixed(4), from: sp.f.id, node: x.node });
+    }
+    setRows(next);
+  };
+  return (
+    <div className="supply-picker">
+      <button className="link" onClick={() => setOpen(!open)}>{open ? '▾' : '▸'} {t('chooseSupplies')}</button>
+      {open && (
+        <div className="supply-list">
+          {!cands.length && <div className="muted small">{t('noFreeSupply')}</div>}
+          {cands.map((sp) => {
+            const n = sp.items.filter((x) => has(sp.f.id, x.item)).length;
+            return (
+              <div key={sp.f.id} className="supply-f">
+                <label className="check">
+                  <input type="checkbox" checked={n === sp.items.length} ref={(el) => { if (el) el.indeterminate = n > 0 && n < sp.items.length; }}
+                    onChange={(e) => toggle(sp, sp.items, e.target.checked)} />
+                  <b>{sp.own ? t('fromHere') : sp.f.name}</b>
+                  {sp.f.status && <span className="fstatus small" style={{ color: STATUS_STYLE[sp.f.status].col, background: STATUS_STYLE[sp.f.status].bg }}>{STATUS_STYLE[sp.f.status].icon} {statusLabel(sp.f.status)}</span>}
+                </label>
+                {sp.items.map((x) => (
+                  <label key={x.item} className="check supply-it">
+                    <input type="checkbox" checked={has(sp.f.id, x.item)} onChange={(e) => toggle(sp, [x], e.target.checked)} />
+                    <i className="dot" style={{ background: itemColor(x.item) }} />
+                    <span className="grow">{itemName(x.item)}</span>
+                    <small className="muted">{fmt(x.free)}/min {t('free')}</small>
+                  </label>
+                ))}
+              </div>
+            );
+          })}
+          <div className="muted small">{t('supplyPickHint')}</div>
+        </div>
       )}
     </div>
   );
