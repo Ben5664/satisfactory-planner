@@ -288,3 +288,10 @@ small.bad { color: var(--bad); }
 .supply-f > .check { display: flex; align-items: center; gap: 6px; }
 .supply-it { display: flex; align-items: center; gap: 6px; padding-left: 22px; font-size: 12px; }
 .row-wrap .from { margin: 2px 0 0 4px; }
+
+.ratio { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 13px; }
+.ratio-now { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ratio-now b.good { color: var(--good); } .ratio-now b.warnc { color: #ffcc66; }
+.ratio-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.ratio-chips button { padding: 2px 8px; font-size: 12px; }
+.ratio-expl { margin-top: 6px; line-height: 1.45; }

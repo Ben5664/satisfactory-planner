@@ -41,3 +41,20 @@ describe('Planer: Maximum aus festem Input', () => {
     expect(cb / pc).toBeCloseTo(2, 4);
   });
 });
+
+import { perfectRate, utilAt, ratioSuggestions } from '../ratio';
+describe('Auslastung / perfekte Mengen', () => {
+  it('Verstärkte Eisenplatten: bei 10/min laufen alle Maschinen voll', () => {
+    const r = solvePlan({ targets: [{ item: 'Desc_IronPlateReinforced_C', rate: 1, max: true }], inputs: [{ item: 'Desc_IronPlate_C', rate: 60 }], alts: new Set(), objective: 'resources' });
+    const a = r.recipes.map((x) => x.machines / r.maxT!);
+    expect(perfectRate(a)).toBeCloseTo(10, 6);
+    expect(utilAt(a, 10).util).toBeCloseTo(1, 6);
+  });
+  it('Adaptive Steuereinheit: genau voll erst bei 60/min; Vorschläge haben höhere Auslastung', () => {
+    const r = solvePlan(req());
+    const a = r.recipes.map((x) => x.machines / r.maxT!);
+    expect(perfectRate(a)).toBeCloseTo(60, 4);
+    const s = ratioSuggestions(a, r.maxT! * 10);
+    for (let i = 1; i < s.length; i++) expect(s[i].util).toBeGreaterThan(s[i - 1].util);
+  });
+});

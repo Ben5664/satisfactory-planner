@@ -5,6 +5,7 @@ import { t } from '../i18n';
 import { Picker } from './Picker';
 import { itemOptions, targetOptions } from './options';
 import { NumberField } from './Inspector';
+import { perfectRate, ratioSuggestions, bestIn, utilAt } from '../game/ratio';
 import { solvePlan, solveScaled, type PlanResult, type PlanRequest } from '../game/solver';
 import { factoryResult, factoryIO, worldFlow } from '../game/calc';
 import { uid, type FactoryEntity, type FactoryLinkEntity, type NodeEntity } from '../model/types';
@@ -57,6 +58,15 @@ function supplyCandidates(fid: string): Supply[] {
   return out;
 }
 
+/** Plan linear skalieren (alle Mengen × k) */
+function scalePlan(p: PlanResult, k: number): PlanResult {
+  const sc = (r: Record<string, number>) => Object.fromEntries(Object.entries(r).map(([i, v]) => [i, v * k]));
+  return {
+    ...p, recipes: p.recipes.map((r) => ({ ...r, machines: r.machines * k })), mined: sc(p.mined), inputsUsed: sc(p.inputsUsed),
+    surplus: sc(p.surplus), targets: p.targets?.map((x) => ({ ...x, rate: x.rate * k })), inputsExtra: undefined, maxT: undefined, limitedBy: undefined,
+  };
+}
+
 /** Glatte Zahl zum Abrunden: < 10 auf 0,1, sonst ganze Zahlen */
 const niceDown = (v: number) => (v < 1 ? Math.floor(v * 100) / 100 : v < 10 ? Math.floor(v * 10) / 10 : Math.floor(v));
 
@@ -94,9 +104,12 @@ export function Planner() {
   const mainW = mainMax ? Math.max(0, mainMax.rate || 1) : 1;
   const maxRate = res?.maxT !== undefined ? res.maxT * mainW : 0;
   const setAdjust = (v: number | null) => {
-    if (!maxReq || v === null || Math.abs(v - maxRate) < 1e-6) { setAdjRate(null); setAdj(null); return; }
+    if (!maxReq || !res || v === null || Math.abs(v - maxRate) < 1e-6) { setAdjRate(null); setAdj(null); return; }
     setAdjRate(v);
-    setAdj(solveScaled(maxReq, v / mainW));
+    // Bis zum Maximum: den Max-Plan einfach verkleinern (gleiche Rezepte, Verhältnisse bleiben exakt);
+    // darüber oder mit weiteren festen Zielen neu rechnen
+    const onlyMax = !maxReq.targets.some((x) => x.item && !x.max);
+    setAdj(onlyMax && v <= maxRate + 1e-9 ? scalePlan(res, v / maxRate) : solveScaled(maxReq, v / mainW));
   };
   /** Plan, der angezeigt und gebaut wird: angepasst oder das Ergebnis */
   const plan = adj?.ok ? adj : res;
@@ -223,7 +236,7 @@ export function Planner() {
             {!res && <div className="muted">{t('calculate')} …</div>}
             {res && !res.ok && <div className="warn">{res.message}</div>}
             {res?.ok && res.maxT !== undefined && mainMax && (
-              <MaxBox res={res} adj={adj} maxRate={maxRate} adjRate={adjRate} item={mainMax.item} inputs={maxReq!.inputs} setAdjust={setAdjust} others={maxReq!.targets.filter((x) => x.max && x.item && x !== mainMax).map((x) => ({ item: x.item, w: Math.max(0, x.rate || 1) / mainW }))} />
+              <MaxBox clock={maxClock / 100} res={res} adj={adj} maxRate={maxRate} adjRate={adjRate} item={mainMax.item} inputs={maxReq!.inputs} setAdjust={setAdjust} others={maxReq!.targets.filter((x) => x.max && x.item && x !== mainMax).map((x) => ({ item: x.item, w: Math.max(0, x.rate || 1) / mainW }))} />
             )}
             {plan?.ok && (() => { const res = plan; return (
               <>
@@ -312,8 +325,8 @@ function Rows({ rows, setRows, opts, allowEmpty, kind, anyMax }: { rows: Row[]; 
 }
 
 /** Ergebnis beim Maximieren: Höchstmenge, was sie begrenzt, und Menge zum Anpassen mit Mehr-/Minderbedarf */
-function MaxBox({ res, adj, maxRate, adjRate, item, inputs, setAdjust, others }: {
-  res: PlanResult; adj: PlanResult | null; maxRate: number; adjRate: number | null; item: string;
+function MaxBox({ res, adj, maxRate, adjRate, item, inputs, setAdjust, others, clock }: {
+  clock: number; res: PlanResult; adj: PlanResult | null; maxRate: number; adjRate: number | null; item: string;
   inputs: { item: string; rate: number }[]; setAdjust(v: number | null): void; others: { item: string; w: number }[];
 }) {
   const cur = adjRate ?? maxRate;
@@ -340,6 +353,7 @@ function MaxBox({ res, adj, maxRate, adjRate, item, inputs, setAdjust, others }:
         {nice > 0 && Math.abs(nice - cur) > 1e-6 && <button onClick={() => setAdjust(nice)} title={t('roundDownHint')}>↓ {fmt(nice)}</button>}
         {adjRate !== null && <button onClick={() => setAdjust(null)}>↺ max</button>}
       </div>
+      <RatioHint res={res} maxRate={maxRate} cur={cur} clock={clock} inputs={inputs} setAdjust={setAdjust} />
       {adj && !adj.ok && <div className="warn">{adj.message}</div>}
       {adj?.ok && (
         <table className="tbl delta">
@@ -420,6 +434,54 @@ function SupplyPicker({ fid, rows, setRows }: { fid: string; rows: Row[]; setRow
           <div className="muted small">{t('supplyPickHint')}</div>
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Hinweis zur Auslastung: Wie voll laufen die Maschinen bei dieser Menge, bei welchen Mengen
+ * laufen (fast) alle auf voller Taktrate, und was bräuchte man dafür an Input.
+ */
+function RatioHint({ res, maxRate, cur, clock, inputs, setAdjust }: {
+  res: PlanResult; maxRate: number; cur: number; clock: number; inputs: { item: string; rate: number }[]; setAdjust(v: number | null): void;
+}) {
+  const [open, setOpen] = useState(false);
+  const info = useMemo(() => {
+    const a = res.recipes.map((r) => r.machines / maxRate);
+    return { a, perfect: perfectRate(a, clock), below: ratioSuggestions(a, maxRate, clock), above: bestIn(a, maxRate, maxRate * 1.5, clock) };
+  }, [res, maxRate, clock]);
+  const now = utilAt(info.a, cur, clock);
+  const pct = (u: number) => fmt(u * 100, 1) + ' %';
+  const clockTxt = fmt(clock * 100) + ' %';
+  // Input je 1/min Ziel (aus dem Max-Plan)
+  const need = (R: number) => inputs.filter((x) => x.item && x.rate > 0).map((x) => ({ item: x.item, v: ((res.inputsUsed[x.item] || 0) / maxRate) * R, have: x.rate }));
+  const needTxt = (R: number) => need(R).map((x) => `${fmt(x.v)} ${itemName(x.item)}`).join(', ');
+  const better = info.below.filter((p) => p.util > now.util + 1e-4 && Math.abs(p.rate - cur) > 1e-6);
+  return (
+    <div className="ratio">
+      <div className="ratio-now">
+        <span>{t('utilNow')}: <b className={now.util > 0.995 ? 'good' : now.util < 0.85 ? 'warnc' : ''}>{pct(now.util)}</b> <small className="muted">({now.machines} {t('machines')}, {t('atClock')} {clockTxt})</small></span>
+        <button className="link" onClick={() => setOpen(!open)}>{open ? '▾' : '▸'} {t('ratioHow')}</button>
+      </div>
+      {better.length > 0 && (
+        <div className="ratio-chips">
+          <small className="muted">{t('betterUtil')}:</small>
+          {better.map((p) => <button key={p.rate} onClick={() => setAdjust(p.rate)} title={`${p.machines} ${t('machines')} · ${needTxt(p.rate)}`}>{fmt(p.rate, 3)}/min · {pct(p.util)}</button>)}
+        </div>
+      )}
+      {info.above && info.above.util > now.util + 1e-4 && (
+        <div className="ratio-chips">
+          <small className="muted">{t('withMoreInput')}:</small>
+          <button onClick={() => setAdjust(info.above!.rate)} title={`${info.above.machines} ${t('machines')}`}>{fmt(info.above.rate, 3)}/min · {pct(info.above.util)}</button>
+          <small className="muted">{need(info.above.rate).map((x) => `${itemName(x.item)} +${fmt(Math.max(0, x.v - x.have))}`).join(', ')}</small>
+        </div>
+      )}
+      <div className="small">
+        {info.perfect !== undefined
+          ? <>{t('perfectAt')} <button className="link" onClick={() => setAdjust(info.perfect!)}><b>{fmt(info.perfect, 3)}/min</b></button> {t('andMultiples')} <span className="muted">({t('needs')} {needTxt(info.perfect)})</span></>
+          : <span className="muted">{t('perfectNever')}</span>}
+      </div>
+      {open && <div className="muted small ratio-expl">{t('ratioExplain')}</div>}
     </div>
   );
 }
