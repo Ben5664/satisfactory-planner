@@ -270,3 +270,14 @@ small.bad { color: var(--bad); }
 .hub-opts { display: flex; flex-direction: column; }
 .hub-hours input[type=number] { width: 64px; margin: 0 4px; }
 .mam-tree h4 { display: flex; gap: 10px; align-items: baseline; margin: 14px 0 6px; }
+/* Planer: Maximieren */
+.row-wrap { margin: 4px 0 6px; } .row-wrap .row { margin: 0; }
+.check.own { margin: 2px 0 0 4px; font-size: 11px; color: var(--muted); }
+.max-pill { width: 130px; display: inline-flex; align-items: center; justify-content: center; font-weight: 600; color: var(--accent); border: 1px dashed var(--line); border-radius: 6px; padding: 4px 0; }
+.maxbox { background: var(--panel2); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; border-left: 3px solid var(--accent); }
+.maxbox-head small { display: block; color: var(--muted); font-size: 10px; text-transform: uppercase; }
+.maxbox-head b { font-size: 20px; }
+.maxbox .row.adj { margin-top: 8px; } .maxbox .row.adj label { font-size: 12px; color: var(--muted); }
+.tbl.delta td.good { color: var(--good); } .tbl.delta td.bad { color: var(--bad); }
+.tbl.delta th { font-size: 11px; color: var(--muted); font-weight: 500; text-align: left; } .tbl.delta th.num { text-align: right; }
+.seg.mode { margin: 3px 0 0 2px; }

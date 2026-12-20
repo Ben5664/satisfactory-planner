@@ -5,14 +5,18 @@ import { t } from '../i18n';
 import { Picker } from './Picker';
 import { itemOptions, targetOptions } from './options';
 import { NumberField } from './Inspector';
-import { solvePlan, type PlanResult } from '../game/solver';
+import { solvePlan, solveScaled, type PlanResult, type PlanRequest } from '../game/solver';
+import { factoryResult } from '../game/calc';
 import { buildFromPlan, LINE_COLORS, newLine } from '../game/layout';
 import { BUILDINGS, BELTS, PIPES, fmt, itemName, buildingName, itemColor, machinePower, FOUNDATION, MAX_TIER, maxBelt, maxPipe, extractorFor, extractRate, buildingUnlocked, isFluid, unlockSet, type Purity } from '../game/data';
 import { footprint, PRESSURIZER } from '../game/geometry';
 import { canvasRef } from './CanvasPane';
 import { recipeDef, planRecipeName, targetName, isPowerItem, isGenRecipe, genRecipe, genRecipeFor } from '../game/power';
 
-interface Row { item: string; rate: number }
+interface Row { item: string; rate: number; max?: boolean; own?: boolean }
+
+/** Glatte Zahl zum Abrunden: < 10 auf 0,1, sonst ganze Zahlen */
+const niceDown = (v: number) => (v < 1 ? Math.floor(v * 100) / 100 : v < 10 ? Math.floor(v * 10) / 10 : Math.floor(v));
 
 export function Planner() {
   const ui = useUI();
@@ -25,20 +29,59 @@ export function Planner() {
   const [asLine, setAsLine] = useState(true);
   const [lineName, setLineName] = useState('');
   const [res, setRes] = useState<PlanResult | null>(null);
+  /** Maximieren: die gerechnete Anfrage, die gewählte Menge des ersten Max-Ziels und der Plan dafür */
+  const [maxReq, setMaxReq] = useState<PlanRequest | null>(null);
+  const [adjRate, setAdjRate] = useState<number | null>(null);
+  const [adj, setAdj] = useState<PlanResult | null>(null);
   const alts = doc.settings().alts;
   const tier = doc.settings().tier ?? MAX_TIER;
   const opts = useMemo(() => targetOptions(tier), [tier]);
   const bmax = maxBelt(tier), pmax = maxPipe(tier);
   const close = () => ui.set({ plannerOpen: false, plannerPreset: undefined, plannerAt: undefined });
 
+  const anyMax = targets.some((x) => x.max && x.item);
   const calc = () => {
-    setRes(solvePlan({ targets, inputs, alts: unlockSet(doc.settings()), objective, tier }));
+    const req: PlanRequest = { targets, inputs, alts: unlockSet(doc.settings()), objective, tier };
+    const r = solvePlan(req);
+    setRes(r);
+    setMaxReq(r.ok && r.maxT ? req : null);
+    setAdjRate(null); setAdj(null);
+  };
+  // Erstes Maximierungsziel: daran wird die Menge angepasst (weitere Max-Ziele im Verhältnis)
+  const mainMax = maxReq?.targets.find((x) => x.max && x.item);
+  const mainW = mainMax ? Math.max(0, mainMax.rate || 1) : 1;
+  const maxRate = res?.maxT !== undefined ? res.maxT * mainW : 0;
+  const setAdjust = (v: number | null) => {
+    if (!maxReq || v === null || Math.abs(v - maxRate) < 1e-6) { setAdjRate(null); setAdj(null); return; }
+    setAdjRate(v);
+    setAdj(solveScaled(maxReq, v / mainW));
+  };
+  /** Plan, der angezeigt und gebaut wird: angepasst oder das Ergebnis */
+  const plan = adj?.ok ? adj : res;
+  /** Freie Menge der Zulieferungen dieser Fabrik als Inputs übernehmen */
+  const takeSupplies = () => {
+    if (!ui.factoryId) return;
+    const fr = factoryResult(doc, ui.factoryId);
+    const rows = new Map<string, number>();
+    for (const n of doc.nodes(ui.factoryId).values()) {
+      if (n.kind !== 'source' || !n.item) continue;
+      const r = fr.nodes.get(n.id);
+      const offer = n.rate && n.rate > 0 ? n.rate : (r?.nomOut[n.item] ?? 0);
+      const free = offer - (r?.out[n.item] || 0);
+      if (free > 1e-6) rows.set(n.item, (rows.get(n.item) || 0) + free);
+    }
+    const next = inputs.filter((x) => x.item && !rows.has(x.item));
+    for (const [item, rate] of rows) next.push({ item, rate: +rate.toFixed(4) });
+    setInputs(next);
+    if (!rows.size) useUI.getState().setStatus(useUI.getState().status, t('noFreeSupply'));
   };
 
   const insert = () => {
+    const res = plan;
     if (!res?.ok || !ui.factoryId) return;
     const fid = ui.factoryId;
     const name = lineName.trim() || targets.filter((x) => x.item).map((x) => targetName(x.item)).join(', ');
+    const built = res.targets ?? targets;
     const used = new Set(doc.lines().map((l) => l.color));
     const line = asLine ? newLine(fid, name, LINE_COLORS.find((c) => !used.has(c)) || LINE_COLORS[0]) : null;
     // Unterhalb der bestehenden Knoten platzieren
@@ -49,7 +92,7 @@ export function Planner() {
       for (const n of doc.nodes(fid).values()) { maxY = Math.max(maxY, n.y + footprint(n)[1]); minX = Math.min(minX, n.x); }
       if (isFinite(maxY)) { oy = Math.ceil((maxY + FOUNDATION * 4) / FOUNDATION) * FOUNDATION; ox = Math.floor(minX / FOUNDATION) * FOUNDATION; }
     }
-    const { nodes, edges } = buildFromPlan(res, { factoryId: fid, lineId: line?.id ?? null, maxClock: maxClock / 100, originX: ox, originY: oy, targets, beltMax: bmax, pipeMax: pmax, tier, purity, miner: miner || undefined });
+    const { nodes, edges } = buildFromPlan(res, { factoryId: fid, lineId: line?.id ?? null, maxClock: maxClock / 100, originX: ox, originY: oy, targets: built, beltMax: bmax, pipeMax: pmax, tier, purity, miner: miner || undefined });
     doc.batch(() => {
       if (line) doc.put(line);
       doc.commit([...nodes, ...edges].map((e) => ({ t: 'put' as const, e })));
@@ -60,7 +103,7 @@ export function Planner() {
     setTimeout(() => canvasRef.current?.fit(ids), 50);
   };
 
-  const power = res?.recipes.reduce((s, r) => {
+  const power = plan?.recipes.reduce((s, r) => {
     const m = Math.ceil(r.machines / (maxClock / 100) - 1e-6);
     return s + machinePower(recipeDef(r.recipe)!.b, r.machines / m, 0, r.recipe) * m;
   }, 0) || 0;
@@ -75,10 +118,10 @@ export function Planner() {
     if (BUILDINGS[b].well) p += Math.ceil(n / 8) * machinePower(PRESSURIZER, 1, 0);
     return { b, n, power: p };
   };
-  const minePower = res?.ok ? Object.entries(res.mined).reduce((s, [it, v]) => s + extractors(it, v).power, 0) : 0;
+  const minePower = plan?.ok ? Object.entries(plan.mined).reduce((s, [it, v]) => s + extractors(it, v).power, 0) : 0;
   const use = power + minePower;
   // Generatoren: Leistung wächst linear mit der Taktrate
-  const gen = res?.recipes.reduce((s, r) => s + (genRecipe(r.recipe)?.out[0][1] || 0) * r.machines, 0) || 0;
+  const gen = plan?.recipes.reduce((s, r) => s + (genRecipe(r.recipe)?.out[0][1] || 0) * r.machines, 0) || 0;
 
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
@@ -87,9 +130,11 @@ export function Planner() {
         <div className="planner-body">
           <section>
             <h4>{t('targets')}</h4>
-            <Rows rows={targets} setRows={setTargets} opts={opts} />
+            <Rows rows={targets} setRows={setTargets} opts={opts} kind="target" />
+            {anyMax && <div className="muted small">{t('maxHint')}</div>}
             <h4>{t('inputs')}</h4>
-            <Rows rows={inputs} setRows={setInputs} opts={itemOptions(true)} allowEmpty />
+            <Rows rows={inputs} setRows={setInputs} opts={itemOptions(true)} allowEmpty kind="input" anyMax={anyMax} />
+            {ui.factoryId && <button className="link" onClick={takeSupplies}>⇣ {t('takeSupplies')}</button>}
             <div className="grid2">
               <div className="field"><label>{t('objective')}</label>
                 <select value={objective} onChange={(e) => setObjective(e.target.value as typeof objective)}>
@@ -125,13 +170,16 @@ export function Planner() {
             {asLine && <input placeholder={t('lineName')} value={lineName} onChange={(e) => setLineName(e.target.value)} />}
             <div className="btnrow">
               <button className="primary" onClick={calc}>{t('calculate')}</button>
-              <button className="primary" disabled={!res?.ok || doc.readOnly || !ui.factoryId} onClick={insert}>{t('buildIt')}</button>
+              <button className="primary" disabled={!plan?.ok || doc.readOnly || !ui.factoryId} onClick={insert}>{t('buildIt')}</button>
             </div>
           </section>
           <section className="planner-result">
             {!res && <div className="muted">{t('calculate')} …</div>}
             {res && !res.ok && <div className="warn">{res.message}</div>}
-            {res?.ok && (
+            {res?.ok && res.maxT !== undefined && mainMax && (
+              <MaxBox res={res} adj={adj} maxRate={maxRate} adjRate={adjRate} item={mainMax.item} inputs={maxReq!.inputs} setAdjust={setAdjust} others={maxReq!.targets.filter((x) => x.max && x.item && x !== mainMax).map((x) => ({ item: x.item, w: Math.max(0, x.rate || 1) / mainW }))} />
+            )}
+            {plan?.ok && (() => { const res = plan; return (
               <>
                 <div className="kpis">
                   <div><small>{t('machines')}</small><b>{res.recipes.reduce((s, r) => s + Math.ceil(r.machines / (maxClock / 100) - 1e-6), 0)}</b></div>
@@ -163,14 +211,14 @@ export function Planner() {
                   );
                 })}
                 {Object.entries(res.inputsUsed).map(([it, v]) => (
-                  <div key={it} className="rate"><i className="dot" style={{ background: itemColor(it) }} /><span>{itemName(it)}<small className="muted"> · {t('source')}</small></span><b>{fmt(v)}</b></div>
+                  <div key={it} className={'rate' + (res.inputsExtra?.[it] ? ' bad' : '')}><i className="dot" style={{ background: itemColor(it) }} /><span>{itemName(it)}<small className="muted"> · {t('source')}</small></span><b>{fmt(v)}</b></div>
                 ))}
                 {Object.keys(res.surplus).length > 0 && <h4>{t('resultSurplus')}</h4>}
                 {Object.entries(res.surplus).map(([it, v]) => (
                   <div key={it} className="rate"><i className="dot" style={{ background: itemColor(it) }} /><span>{itemName(it)}</span><b>{fmt(v)}</b></div>
                 ))}
               </>
-            )}
+            ); })()}
           </section>
         </div>
       </div>
@@ -184,17 +232,99 @@ function switchRate(prev: Row, item: string): number {
   return isPowerItem(item) ? genRecipe(genRecipeFor(item))?.out[0][1] ?? prev.rate : 60;
 }
 
-function Rows({ rows, setRows, opts, allowEmpty }: { rows: Row[]; setRows(r: Row[]): void; opts: ReturnType<typeof itemOptions>; allowEmpty?: boolean }) {
+function Rows({ rows, setRows, opts, allowEmpty, kind, anyMax }: { rows: Row[]; setRows(r: Row[]): void; opts: ReturnType<typeof itemOptions>; allowEmpty?: boolean; kind: 'target' | 'input'; anyMax?: boolean }) {
+  const set = (i: number, p: Partial<Row>) => setRows(rows.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  const nMax = rows.filter((x) => x.max).length;
   return (
     <div className="rows">
       {rows.map((r, i) => (
-        <div key={i} className="row">
-          <Picker value={r.item} options={opts} placeholder={t('item')} onChange={(item) => setRows(rows.map((x, j) => (j === i ? { ...x, item, rate: switchRate(x, item) } : x)))} />
-          <NumberField value={r.rate} min={0} onCommit={(rate) => setRows(rows.map((x, j) => (j === i ? { ...x, rate } : x)))} suffix={isPowerItem(r.item) ? 'MW' : '/min'} />
-          {(allowEmpty || rows.length > 1) && <button className="x" onClick={() => setRows(rows.filter((_, j) => j !== i))}>×</button>}
+        <div key={i} className="row-wrap">
+          <div className="row">
+            <Picker value={r.item} options={opts} placeholder={t('item')} onChange={(item) => set(i, { item, rate: r.max ? r.rate : switchRate(r, item) })} />
+            {r.max
+              ? (nMax > 1 ? <NumberField value={r.rate} min={0.0001} onCommit={(rate) => set(i, { rate })} suffix={t('ratio')} /> : <span className="numfield max-pill">max</span>)
+              : <NumberField value={r.rate} min={0} onCommit={(rate) => set(i, { rate })} suffix={isPowerItem(r.item) ? 'MW' : '/min'} />}
+            {(allowEmpty || rows.length > 1) && <button className="x" onClick={() => setRows(rows.filter((_, j) => j !== i))}>×</button>}
+          </div>
+          {kind === 'target' && r.item && !isPowerItem(r.item) && (
+            <span className="seg small mode" title={t('maxModeHint')}>
+              <button className={r.max ? '' : 'on'} onClick={() => set(i, { max: false, rate: r.max ? 60 : r.rate })}>{t('fixedAmount')}</button>
+              <button className={r.max ? 'on' : ''} onClick={() => set(i, { max: true, rate: 1 })}>{t('maximize')}</button>
+            </span>
+          )}
+          {kind === 'input' && r.item && (
+            <label className="check small own" title={t('ownHint')}>
+              <input type="checkbox" checked={r.own ?? !anyMax} onChange={(e) => set(i, { own: e.target.checked })} /> {t('ownMake')}
+            </label>
+          )}
         </div>
       ))}
       <button className="link" onClick={() => setRows([...rows, { item: '', rate: 60 }])}>{t('addRow')}</button>
+    </div>
+  );
+}
+
+/** Ergebnis beim Maximieren: Höchstmenge, was sie begrenzt, und Menge zum Anpassen mit Mehr-/Minderbedarf */
+function MaxBox({ res, adj, maxRate, adjRate, item, inputs, setAdjust, others }: {
+  res: PlanResult; adj: PlanResult | null; maxRate: number; adjRate: number | null; item: string;
+  inputs: { item: string; rate: number }[]; setAdjust(v: number | null): void; others: { item: string; w: number }[];
+}) {
+  const cur = adjRate ?? maxRate;
+  const nice = niceDown(maxRate);
+  const world = (res.limitedBy || []).filter((l) => l.kind === 'world');
+  const byInput = (res.limitedBy || []).filter((l) => l.kind === 'input');
+  const p = adj?.ok ? adj : res;
+  // Differenzen gegenüber dem Maximum: Inputs (gegen die vorhandene Menge) und Rohstoffe
+  const inRows = inputs.filter((x) => x.item && x.rate > 0);
+  const raws = [...new Set([...Object.keys(res.mined), ...Object.keys(p.mined)])];
+  const sign = (v: number) => (v > 0 ? '+' : v < 0 ? '−' : '±') + fmt(Math.abs(v));
+  return (
+    <div className="maxbox">
+      <div className="maxbox-head">
+        <small>{t('maxResult')}</small>
+        <b>{fmt(maxRate, 3)}/min</b> <span>{itemName(item)}</span>
+        {others.map((o) => <span key={o.item} className="muted"> + {fmt(maxRate * o.w, 3)}/min {itemName(o.item)}</span>)}
+      </div>
+      {byInput.length > 0 && <div className="small">{t('limitedBy')}: {byInput.map((l) => itemName(l.item)).join(', ')}</div>}
+      {world.length > 0 && <div className="warn small">{t('limitedWorld')}: {world.map((l) => itemName(l.item)).join(', ')}</div>}
+      <div className="row adj">
+        <label>{t('adjustRate')}</label>
+        <NumberField value={+cur.toFixed(4)} min={0.0001} onCommit={(v) => setAdjust(v)} suffix="/min" />
+        {nice > 0 && Math.abs(nice - cur) > 1e-6 && <button onClick={() => setAdjust(nice)} title={t('roundDownHint')}>↓ {fmt(nice)}</button>}
+        {adjRate !== null && <button onClick={() => setAdjust(null)}>↺ max</button>}
+      </div>
+      {adj && !adj.ok && <div className="warn">{adj.message}</div>}
+      {adj?.ok && (
+        <table className="tbl delta">
+          <thead><tr><th>{t('item')}</th><th className="num">{t('needed')}</th><th className="num">{t('vsMax')}</th><th className="num">{t('available')}</th></tr></thead>
+          <tbody>
+            {inRows.map((x) => {
+              const used = adj.inputsUsed[x.item] || 0, extra = adj.inputsExtra?.[x.item] || 0;
+              const left = x.rate - used;
+              return (
+                <tr key={'i' + x.item}>
+                  <td><i className="dot" style={{ background: itemColor(x.item) }} /> {itemName(x.item)}</td>
+                  <td className="num">{fmt(used)}</td>
+                  <td className="num">{sign(used - (res.inputsUsed[x.item] || 0))}</td>
+                  <td className={'num ' + (extra > 1e-6 ? 'bad' : 'good')}>{extra > 1e-6 ? `${t('missing')} ${fmt(extra)}` : `${fmt(left)} ${t('leftOver')}`}</td>
+                </tr>
+              );
+            })}
+            {raws.map((it) => {
+              const a = res.mined[it] || 0, b = p.mined[it] || 0;
+              if (Math.abs(b - a) < 1e-6 && b < 1e-6) return null;
+              return (
+                <tr key={'m' + it}>
+                  <td><i className="dot" style={{ background: itemColor(it) }} /> {itemName(it)} <small className="muted">({t('resultRaw')})</small></td>
+                  <td className="num">{fmt(b)}</td>
+                  <td className="num">{sign(b - a)}</td>
+                  <td />
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
     </div>
   );
 }
