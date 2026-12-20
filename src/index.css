@@ -311,3 +311,14 @@ small.bad { color: var(--bad); }
 .sft-plans li { background: var(--panel2); border-radius: 6px; padding: 6px 10px; }
 .sft-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 3px 0 0 22px; }
 .sft-body > .check { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+/* Kompaktansicht (Flussdiagramm) */
+.cview { flex: 1; position: relative; min-width: 0; display: flex; background: #181a1e; }
+.cv-box { cursor: pointer; }
+.cv-title { font: 600 12.5px system-ui, sans-serif; }
+.cv-sub { font: 12px system-ui, sans-serif; fill: #e6e8eb; }
+.cv-num { font-weight: 600; }
+.cv-clock { font: 11.5px system-ui, sans-serif; fill: #b9c0c8; }
+.cv-bad { font: 600 11px system-ui, sans-serif; fill: #ff8a84; }
+.cv-lname { font: 11px system-ui, sans-serif; fill: #c9ced4; }
+.cv-lrate { font: 600 11px system-ui, sans-serif; fill: #f0f2f5; }
+.cv-link { pointer-events: none; }

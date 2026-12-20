@@ -37,6 +37,8 @@ interface UIState {
   anim: boolean;
   /** Im Gesamtplan geöffnete Route */
   routeId: string | null;
+  /** Fabrikplan: Detailplan (alle Gebäude) oder Kompaktansicht (Flussdiagramm je Rezept) */
+  planMode: 'detail' | 'compact';
   setView(v: View): void;
   setFactory(id: string | null): void;
   select(ids: Iterable<string>, add?: boolean): void;
@@ -58,6 +60,7 @@ export const useUI = create<UIState>((set) => ({
   sftOpen: false,
   focusLine: null,
   routeId: null,
+  planMode: typeof localStorage !== 'undefined' && localStorage.getItem('sp.planMode') === 'compact' ? 'compact' : 'detail',
   level: null,
   place: null,
   beltTier: Number(typeof localStorage !== 'undefined' && localStorage.getItem('sp.beltTier')) || 1,

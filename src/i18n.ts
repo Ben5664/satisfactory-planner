@@ -1,6 +1,9 @@
 import { getLang } from './game/data';
 
 const de = {
+  planDetail: 'Detail', planCompact: 'Kompakt', planModeHint: 'Detailplan: jedes Gebäude und Band · Kompakt: Flussdiagramm, gleiche Maschinen je Rezept zusammengefasst',
+  compactHint: 'Klick: Gebäude auswählen · Doppelklick: im Detailplan zeigen · Mausrad: zoomen · Ziehen: verschieben · F: alles zeigen',
+  compactEmpty: 'Noch keine Gebäude in dieser Fabrik.', cSource: 'Zulieferung', cSink: 'Ausgang', cByproduct: 'Nebenprodukt', cRuns: 'läuft mit', cIssues: 'Probleme', cAwesome: 'AWESOME-Schredder', cStation: 'Station', cPower: 'Strom', cBuildingsTip: 'Gebäude · Klick wählt sie aus, Doppelklick zeigt sie im Detailplan',
   hubButton: 'Zentrallager…', hubButtonHint: 'Zentrallager (Endlager oder Verteilungslager) anlegen oder erweitern', hubTitle: 'Zentrallager', hubDefaultName: 'Zentrallager',
   hubIntro: 'Je Item eine Reihe auf einem Fundament: Zulieferung → Lagercontainer → Intelligenter Splitter. Vorne geht es an die Fabriken (Ausgang nimmt nur, was die Fabriken im Gesamtplan abholen), der Überlauf läuft über ein Sammelband in den AWESOME-Schredder. So staut nie etwas zu den Lieferanten zurück.',
   hubTarget: 'Lager', hubNew: 'Neues Zentrallager', hubExtend: 'Erweitern', hubSuggest: 'Vorschläge aus deinen Fabriken (noch nicht verbunden)', hubNoCands: 'Keine offenen Ein-/Ausgänge in deinen Fabriken – füge unten Items von Hand hinzu.',
@@ -112,6 +115,9 @@ const de = {
 };
 type Dict = typeof de;
 const en: Dict = {
+  planDetail: 'Detail', planCompact: 'Compact', planModeHint: 'Detail plan: every building and belt · Compact: flow chart, same machines grouped per recipe',
+  compactHint: 'Click: select buildings · Double-click: show in detail plan · Wheel: zoom · Drag: pan · F: show all',
+  compactEmpty: 'No buildings in this factory yet.', cSource: 'Supply', cSink: 'Output', cByproduct: 'Byproduct', cRuns: 'running at', cIssues: 'issues', cAwesome: 'AWESOME Sink', cStation: 'Station', cPower: 'Power', cBuildingsTip: 'buildings · click selects them, double-click shows them in the detail plan',
   hubButton: 'Central storage…', hubButtonHint: 'Create or extend a central storage (final or distribution storage)', hubTitle: 'Central storage', hubDefaultName: 'Central storage',
   hubIntro: 'One row per item on one foundation: supply → storage container → smart splitter. The front output goes to the factories (the output only takes what the linked factories pick up in the global plan); overflow runs on a collector belt into the AWESOME Sink, so nothing ever backs up to the suppliers.',
   hubTarget: 'Storage', hubNew: 'New central storage', hubExtend: 'Extend', hubSuggest: 'Suggestions from your factories (not linked yet)', hubNoCands: 'No open inputs/outputs in your factories – add items by hand below.',

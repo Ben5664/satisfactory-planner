@@ -30,3 +30,25 @@ describe('Import aus Satisfactory Tools (.sft)', () => {
     expect(r.nodes.get(sink.id)!.in['Desc_Computer_C']).toBeCloseTo(10, 2);
   });
 });
+
+import { compactGraph } from '../compact';
+describe('Kompaktansicht', () => {
+  it('fasst die importierte Computer-Fabrik nach Rezept zusammen und verfolgt die Flüsse durch Splitter/Merger', async () => {
+    const [p] = await parseSft(text);
+    const d = new Doc();
+    d.load([{ id: 'F', type: 'factory', name: 'F', v: 1 }]);
+    const { nodes, edges } = buildFromPlan(p.plan, { factoryId: 'F', lineId: null, maxClock: 1, originX: 0, originY: 0, targets: p.targets, beltMax: 6, pipeMax: 2 });
+    d.load([...d.snapshot(), ...nodes, ...edges]);
+    const { groups, links } = compactGraph(d, 'F', factoryResult(d, 'F'));
+    const comp = groups.find((g) => g.recipe === 'Recipe_Computer_C')!;
+    expect(comp.count).toBe(4);
+    const cb = groups.find((g) => g.recipe === 'Recipe_Alternate_CircuitBoard_1_C')!;
+    const l = links.find((x) => x.from === cb.key && x.to === comp.key && x.item === 'Desc_CircuitBoard_C')!;
+    expect(l.rate).toBeCloseTo(40, 1);
+    const out = groups.find((g) => g.kind === 'sink' && g.item === 'Desc_Computer_C')!;
+    expect(out.col).toBeGreaterThan(comp.col);
+    expect(links.find((x) => x.from === comp.key && x.to === out.key)!.rate).toBeCloseTo(10, 2);
+    // keine Splitter/Merger als Kasten
+    expect(groups.every((g) => g.kind !== 'other')).toBe(true);
+  });
+});

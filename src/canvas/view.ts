@@ -632,6 +632,8 @@ export class FactoryCanvas {
     if (e.code === 'Space') { this.spaceDown = true; this.canvas.style.cursor = 'grab'; return; }
     if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) doc.redo(); else doc.undo(); return; }
     if (mod && k === 'y') { e.preventDefault(); doc.redo(); return; }
+    // Kompaktansicht: Zeichenfläche ist versteckt, nur Rückgängig/Wiederholen gelten
+    if (ui.planMode === 'compact') { if (e.key === 'Escape') ui.select([]); return; }
     if (mod && k === 'a') { e.preventDefault(); ui.select([...doc.nodes(this.factoryId).keys(), ...doc.edges(this.factoryId).keys()]); return; }
     if (mod && k === 'd') { e.preventDefault(); this.duplicate(); return; }
     if (mod && k === 'c') { this.copy(); return; }

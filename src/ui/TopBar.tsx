@@ -5,6 +5,7 @@ import { getLang, setLang } from '../game/data';
 import { doc } from '../model/doc';
 import { leaveWorld } from './worldActions';
 import { canvasRef } from './CanvasPane';
+import { fitCompact } from './CompactView';
 
 export function LangSwitch() {
   const [, force] = useReducer((x) => x + 1, 0);
@@ -29,10 +30,15 @@ export function TopBar() {
       </nav>
       {ui.view === 'plan' && (
         <div className="tools">
+          <div className="seg small" title={t('planModeHint')}>
+            {(['detail', 'compact'] as const).map((m) => (
+              <button key={m} className={ui.planMode === m ? 'on' : ''} onClick={() => { localStorage.setItem('sp.planMode', m); ui.set({ planMode: m }); }}>{t(m === 'detail' ? 'planDetail' : 'planCompact')}</button>
+            ))}
+          </div>
           <button title={t('undo') + ' (Strg+Z)'} disabled={doc.readOnly} onClick={() => doc.undo()}>↶</button>
           <button title={t('redo') + ' (Strg+Y)'} disabled={doc.readOnly} onClick={() => doc.redo()}>↷</button>
-          <button title={t('fit')} onClick={() => canvasRef.current?.fit()}>⤢</button>
-          <label className="check" title={t('snap8')}><input type="checkbox" checked={ui.snap8} onChange={(e) => ui.set({ snap8: e.target.checked })} /> 8 m</label>
+          <button title={t('fit')} onClick={() => (ui.planMode === 'compact' ? fitCompact() : canvasRef.current?.fit())}>⤢</button>
+          {ui.planMode === 'detail' && <label className="check" title={t('snap8')}><input type="checkbox" checked={ui.snap8} onChange={(e) => ui.set({ snap8: e.target.checked })} /> 8 m</label>}
           <label className="check" title={t('animation')}><input type="checkbox" checked={ui.anim} onChange={(e) => { localStorage.setItem('sp.anim', e.target.checked ? '1' : '0'); ui.set({ anim: e.target.checked }); }} /> ▶</label>
         </div>
       )}

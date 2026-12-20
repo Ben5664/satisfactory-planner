@@ -10,6 +10,7 @@ import { HubDialog } from './ui/HubDialog';
 import { SftImportDialog } from './ui/SftImportDialog';
 import { Overview } from './ui/Overview';
 import { GlobalPlan } from './ui/GlobalPlan';
+import { CompactView } from './ui/CompactView';
 import { Recipes } from './ui/Recipes';
 import { WorldPanel } from './ui/WorldPanel';
 import { openWorldUI } from './ui/worldActions';
@@ -22,6 +23,7 @@ export default function App() {
   const plannerOpen = useUI((s) => s.plannerOpen);
   const hubOpen = useUI((s) => s.hubOpen);
   const sftOpen = useUI((s) => s.sftOpen);
+  const planMode = useUI((s) => s.planMode);
   const legal = useLegalPage();
 
   useEffect(() => {
@@ -40,7 +42,8 @@ export default function App() {
       <TopBar />
       <div className="main">
         {view === 'plan' && <Sidebar />}
-        <div className="center" style={{ display: view === 'plan' ? 'flex' : 'none' }}><CanvasPane /></div>
+        <div className="center" style={{ display: view === 'plan' && planMode === 'detail' ? 'flex' : 'none' }}><CanvasPane /></div>
+        {view === 'plan' && planMode === 'compact' && <div className="center"><CompactView /></div>}
         {view === 'plan' && <Inspector />}
         {view === 'global' && <GlobalPlan />}
         {view === 'overview' && <div className="page"><Overview /></div>}
