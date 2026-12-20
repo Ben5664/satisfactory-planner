@@ -13,12 +13,14 @@ import { Recipes } from './ui/Recipes';
 import { WorldPanel } from './ui/WorldPanel';
 import { openWorldUI } from './ui/worldActions';
 import { supabase } from './sync/supabase';
+import { LegalView, useLegalPage } from './ui/Legal';
 
 export default function App() {
   const world = useUI((s) => s.world);
   const view = useUI((s) => s.view);
   const plannerOpen = useUI((s) => s.plannerOpen);
   const hubOpen = useUI((s) => s.hubOpen);
+  const legal = useLegalPage();
 
   useEffect(() => {
     // Zuletzt geöffnete Welt wieder öffnen
@@ -29,6 +31,7 @@ export default function App() {
     else if (supabase) supabase.auth.getSession().then(({ data }) => { if (data.session) openWorldUI(last, data.session.user.id); });
   }, []);
 
+  if (legal) return <LegalView page={legal} />;
   if (!world) return <StartScreen />;
   return (
     <div className="app">

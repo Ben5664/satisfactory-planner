@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { LegalFooter } from './Legal';
 import { doc } from '../model/doc';
 import type { Entity } from '../model/types';
 import { useUI } from '../state/ui';
@@ -99,6 +100,7 @@ export function WorldPanel() {
           }}>🗑 {t('deleteWorld')}</button>
         </section>
       )}
+      <LegalFooter />
     </div>
   );
 }

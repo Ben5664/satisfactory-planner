@@ -7,6 +7,7 @@ import { hasSupabase, supabase, listRemoteWorlds, createRemoteWorld, joinRemoteW
 import { getMe, setMyName } from '../sync/session';
 import { openWorldUI, deleteWorldUI, worldDate } from './worldActions';
 import { LangSwitch } from './TopBar';
+import { LegalFooter } from './Legal';
 
 export function StartScreen() {
   const [local, setLocal] = useState(listLocalWorlds());
@@ -48,6 +49,7 @@ export function StartScreen() {
           </form>
         </section>
       </div>
+      <LegalFooter />
     </div>
   );
 }
