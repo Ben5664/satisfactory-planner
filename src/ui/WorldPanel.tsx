@@ -56,6 +56,7 @@ export function WorldPanel() {
           {!doc.readOnly && (
             <label className="button">{t('importJson')}<input type="file" accept="application/json,.json" hidden onChange={(e) => e.target.files?.[0] && importJson(e.target.files[0])} /></label>
           )}
+          {!doc.readOnly && <button onClick={() => useUI.getState().set({ sftOpen: true })}>⇪ {t('sftImport')}</button>}
         </div>
       </section>
 

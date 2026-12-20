@@ -35,7 +35,7 @@ export function Sidebar() {
   return (
     <aside className="sidebar">
       <section>
-        <header><h3>{t('factories')}</h3>{!ro && <span><button className="icon" title={t('hubButtonHint')} onClick={() => ui.set({ hubOpen: true })}>🏬</button><button className="icon" title={t('newFactory')} onClick={addFactory}>＋</button></span>}</header>
+        <header><h3>{t('factories')}</h3>{!ro && <span><button className="icon" title={t('sftImportHint')} onClick={() => ui.set({ sftOpen: true })}>⇪</button><button className="icon" title={t('hubButtonHint')} onClick={() => ui.set({ hubOpen: true })}>🏬</button><button className="icon" title={t('newFactory')} onClick={addFactory}>＋</button></span>}</header>
         <ul className="list">
           {factories.map((f) => (
             <li key={f.id} className={f.id === fid ? 'on' : ''} onClick={() => ui.setFactory(f.id)}>

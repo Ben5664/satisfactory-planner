@@ -23,6 +23,8 @@ interface UIState {
   plannerOpen: boolean;
   /** Dialog „Zentrallager anlegen“ */
   hubOpen: boolean;
+  /** Import aus satisfactorytools.com */
+  sftOpen: boolean;
   plannerPreset?: { item: string; rate: number };
   plannerAt?: { x: number; y: number };
   focusLine: string | null;
@@ -53,6 +55,7 @@ export const useUI = create<UIState>((set) => ({
   snap8: false,
   plannerOpen: false,
   hubOpen: false,
+  sftOpen: false,
   focusLine: null,
   routeId: null,
   level: null,

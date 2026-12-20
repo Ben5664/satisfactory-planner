@@ -7,6 +7,7 @@ import { CanvasPane } from './ui/CanvasPane';
 import { Inspector } from './ui/Inspector';
 import { Planner } from './ui/Planner';
 import { HubDialog } from './ui/HubDialog';
+import { SftImportDialog } from './ui/SftImportDialog';
 import { Overview } from './ui/Overview';
 import { GlobalPlan } from './ui/GlobalPlan';
 import { Recipes } from './ui/Recipes';
@@ -20,6 +21,7 @@ export default function App() {
   const view = useUI((s) => s.view);
   const plannerOpen = useUI((s) => s.plannerOpen);
   const hubOpen = useUI((s) => s.hubOpen);
+  const sftOpen = useUI((s) => s.sftOpen);
   const legal = useLegalPage();
 
   useEffect(() => {
@@ -47,6 +49,7 @@ export default function App() {
       </div>
       {plannerOpen && <Planner />}
       {hubOpen && <HubDialog />}
+      {sftOpen && <SftImportDialog />}
     </div>
   );
 }

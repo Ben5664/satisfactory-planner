@@ -1,0 +1,32 @@
+import { describe, it, expect, beforeAll } from 'vitest';
+import text from './fixtures/computer-factory.sft?raw';
+import { parseSft } from '../sftImport';
+import { buildFromPlan } from '../layout';
+import { Doc } from '../../model/doc';
+import { factoryResult } from '../calc';
+
+beforeAll(() => { (globalThis as unknown as { requestAnimationFrame: (cb: () => void) => void }).requestAnimationFrame = (cb) => setTimeout(cb, 0); });
+
+describe('Import aus Satisfactory Tools (.sft)', () => {
+  it('liest den Computer-Plan', async () => {
+    const [p] = await parseSft(text);
+    expect(p.name).toBe('Computer factory');
+    expect(p.targets).toEqual([{ item: 'Desc_Computer_C', rate: 10 }]);
+    expect(p.plan.recipes.find((r) => r.recipe === 'Recipe_Computer_C')!.machines).toBeCloseTo(4, 6);
+    expect(p.plan.recipes.find((r) => r.recipe === 'Recipe_Alternate_CircuitBoard_1_C')!.machines).toBeCloseTo(3.2, 6);
+    expect(p.plan.mined['Desc_LiquidOil_C']).toBeCloseTo(240, 6);
+    expect(p.plan.surplus['Desc_HeavyOilResidue_C']).toBeCloseTo(80, 6);
+    expect(p.alts).toContain('Recipe_Alternate_FusedWire_C');
+    expect(p.warnings).toEqual([]);
+  });
+  it('baut daraus eine laufende Fabrik', async () => {
+    const [p] = await parseSft(text);
+    const d = new Doc();
+    d.load([{ id: 'F', type: 'factory', name: 'F', v: 1 }]);
+    const { nodes, edges } = buildFromPlan(p.plan, { factoryId: 'F', lineId: null, maxClock: 1, originX: 0, originY: 0, targets: p.targets, beltMax: 6, pipeMax: 2 });
+    d.load([...d.snapshot(), ...nodes, ...edges]);
+    const r = factoryResult(d, 'F');
+    const sink = nodes.find((n) => n.kind === 'sink' && n.item === 'Desc_Computer_C')!;
+    expect(r.nodes.get(sink.id)!.in['Desc_Computer_C']).toBeCloseTo(10, 2);
+  });
+});
