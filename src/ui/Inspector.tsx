@@ -5,7 +5,8 @@ import type { EdgeEntity, FactoryEntity, NodeEntity, SettingsEntity, SplitRule }
 import { SETTINGS_ID } from '../model/types';
 import { useUI } from '../state/ui';
 import { useDocRev } from './hooks';
-import { t, issueText } from '../i18n';
+import { t, issueText, fmtDuration } from '../i18n';
+import { storageFill } from '../game/hub';
 import { BUILDINGS, RECIPES, RESOURCES, fmt, itemName, itemColor, buildingName, shardsFor, recipeName, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER, extractorFor, extractRate, unlockSet } from '../game/data';
 import { factoryResult, groupStats, worldFlow, type GroupStats, type Rates } from '../game/calc';
 import type { Issue } from '../game/sim';
@@ -361,6 +362,22 @@ function Purity({ n, p }: { n: NodeEntity; p(patch: Partial<NodeEntity>): void }
   );
 }
 
+/** Lagercontainer: Zufluss, Fassungsvermögen der Kette und wann sie voll ist */
+function StorageFillInfo({ n }: { n: NodeEntity }) {
+  const f = storageFill(doc, n.factoryId, n.id, factoryResult(doc, n.factoryId));
+  if (!f) return null;
+  return (
+    <div className="field"><label>{t('fill')}</label>
+      <div className="small">
+        {f.item && <div><i className="dot" style={{ background: itemColor(f.item) }} /> {itemName(f.item)}</div>}
+        <div>{t('fillIn')}: {fmt(Math.max(0, f.net))}{t('perMin')}</div>
+        {f.item && <div>{t('fillCap')}: {fmt(f.cap, 0)}{f.boxes > 1 ? ` · ${t('fillChain').replace('{n}', String(f.boxes))}` : ''}</div>}
+        {f.item && <div><b>{f.hours === Infinity ? t('fillNever') : `${t('fillFull')} ${fmtDuration(f.hours, fmt)}`}</b></div>}
+      </div>
+    </div>
+  );
+}
+
 function NodeEditor({ n }: { n: NodeEntity }) {
   const ro = doc.readOnly;
   const p = (patch: Partial<NodeEntity>) => doc.patch<NodeEntity>(n.id, patch);
@@ -463,6 +480,7 @@ function NodeEditor({ n }: { n: NodeEntity }) {
           <div className="muted small">{t('smartHint')}</div>
         </div>
       )}
+      {n.kind === 'storage' && <StorageFillInfo n={n} />}
       {(n.kind === 'storage' || n.kind === 'tank') && (
         <div className="field"><label>{t('sign')}</label>
           <input disabled={ro} defaultValue={n.label || ''} key={n.id + n.v} placeholder={t('signHint')}

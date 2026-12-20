@@ -2,16 +2,17 @@ import { useMemo, useState } from 'react';
 import { doc } from '../model/doc';
 import { uid, type FactoryEntity } from '../model/types';
 import { useUI } from '../state/ui';
-import { t } from '../i18n';
+import { t, fmtDuration } from '../i18n';
 import { Picker } from './Picker';
 import { itemOptions } from './options';
-import { itemName, itemColor, MAX_TIER, buildingName, buildingAvailable, unlockSet } from '../game/data';
+import { itemName, itemColor, MAX_TIER, buildingName, buildingAvailable, unlockSet, fmt } from '../game/data';
+import { factoryIO, factoryResult } from '../game/calc';
 import { SMART_SPLITTER } from '../game/geometry';
-import { buildHub, belowExisting, hubCandidates, hubItemOk, hubItems, hubLinks, sinkable, HUB_BLOCK } from '../game/hub';
+import { buildHub, belowExisting, hubCandidates, hubItemOk, hubItems, hubLinks, sinkable, HUB_BLOCK, hubMode, hubContainer, containerCap, containersFor, producerRate, type HubMode } from '../game/hub';
 
 /**
- * Zentrallager anlegen oder erweitern: Items auswählen (Vorschläge aus den Fabriken), Layout bauen,
- * noch freie Ein-/Ausgänge der Fabriken im Gesamtplan anschließen.
+ * Zentrallager anlegen oder erweitern: Design wählen (Endlager oder Verteilungslager), Items auswählen
+ * (Vorschläge aus den Fabriken), Layout bauen, noch freie Ein-/Ausgänge der Fabriken im Gesamtplan anschließen.
  */
 export function HubDialog() {
   const ui = useUI();
@@ -19,14 +20,34 @@ export function HubDialog() {
   const hubs = doc.factories().filter((f) => f.hub);
   const [target, setTarget] = useState<string>(hubs[0]?.id ?? 'new');
   const hubId = target === 'new' ? undefined : target;
+  const [newMode, setNewMode] = useState<HubMode>('store');
+  const mode: HubMode = hubId ? hubMode(doc.get<FactoryEntity>(hubId)) : newMode;
+  const store = mode === 'store';
   const [name, setName] = useState(t('hubDefaultName'));
   const tier = doc.settings().tier ?? MAX_TIER;
   const smart = buildingAvailable(SMART_SPLITTER, tier, unlockSet(doc.settings()));
   const canOver = tier >= 2 && smart;
-  const [overflow, setOverflow] = useState(true);
+  // Endlager: Überlauf nur auf Wunsch; Verteilungslager: Überlauf ist Standard
+  const [overflowDist, setOverflowDist] = useState(true);
+  const [overflowStore, setOverflowStore] = useState(false);
+  const overflow = store ? overflowStore : overflowDist;
+  const setOverflow = store ? setOverflowStore : setOverflowDist;
   const [autoLink, setAutoLink] = useState(true);
+  const [useHours, setUseHours] = useState(false);
+  const [hours, setHours] = useState(24);
   const have = useMemo(() => (hubId ? hubItems(doc, hubId) : new Set<string>()), [hubId]);
-  const cands = useMemo(() => hubCandidates(doc, hubId).filter((c) => !have.has(c.item)), [hubId, have]);
+  // Endlager nimmt nur an: Vorschläge sind Items, die Fabriken ausgeben
+  const cands = useMemo(() => hubCandidates(doc, hubId).filter((c) => !have.has(c.item) && (!store || c.producers.length)), [hubId, have, store]);
+  /** heutige Liefermenge je Item aus den Fabriken mit freiem Ausgang */
+  const rates = useMemo(() => {
+    const io = new Map<string, Record<string, number>>();
+    const sup = (f: string) => { if (!io.has(f)) io.set(f, factoryIO(doc, f, factoryResult(doc, f)).sup); return io.get(f)!; };
+    const m = new Map<string, number>();
+    for (const c of cands) m.set(c.item, producerRate(c, sup));
+    return m;
+  }, [cands]);
+  const box = hubContainer(tier);
+  const boxesFor = (it: string) => (useHours ? containersFor(it, rates.get(it) || 0, hours, tier) : 1);
   const [extra, setExtra] = useState<string[]>([]);
   const [sel, setSel] = useState<Set<string>>(() => new Set(hubCandidates(doc, hubs[0]?.id).filter((c) => c.producers.length).map((c) => c.item)));
   const fname = (id: string) => doc.get<FactoryEntity>(id)?.name || '?';
@@ -34,7 +55,8 @@ export function HubDialog() {
   const items = [...sel].filter((it) => !have.has(it));
   const nOver = overflow && canOver ? items.filter(sinkable).length : 0;
   const nSinks = Math.ceil(nOver / HUB_BLOCK);
-  const nLinks = autoLink ? cands.filter((c) => sel.has(c.item)).reduce((a, c) => a + c.producers.length + c.consumers.length, 0) : 0;
+  const nLinks = autoLink ? cands.filter((c) => sel.has(c.item)).reduce((a, c) => a + c.producers.length + (store ? 0 : c.consumers.length), 0) : 0;
+  const nBoxes = items.reduce((a, it) => a + (store ? boxesFor(it) : 1), 0);
   const opts = useMemo(() => itemOptions().filter((o) => hubItemOk(o.value)), []);
 
   const create = () => {
@@ -42,7 +64,7 @@ export function HubDialog() {
     let fid = hubId;
     doc.batch(() => {
       if (!fid) {
-        const f: FactoryEntity = { id: uid(), type: 'factory', name: name.trim() || t('hubDefaultName'), hub: true, status: 'concept', notes: t('hubNotes'), order: Date.now(), v: 0 };
+        const f: FactoryEntity = { id: uid(), type: 'factory', name: name.trim() || t('hubDefaultName'), hub: true, hubMode: mode, status: 'concept', notes: t(store ? 'hubStoreNotes' : 'hubNotes'), order: Date.now(), v: 0 };
         // Im Gesamtplan mittig unter die bestehenden Fabriken (Lieferanten links, Abnehmer rechts erreichbar)
         const placed = doc.factories().filter((x) => x.gx !== undefined && x.gy !== undefined);
         if (placed.length) {
@@ -53,8 +75,9 @@ export function HubDialog() {
         fid = f.id;
       }
       const at = belowExisting(doc, fid);
-      const { nodes, edges } = buildHub({ factoryId: fid, items, tier, overflow, smart, originX: at.x, originY: at.y });
-      const links = autoLink ? hubLinks(doc, fid, items) : [];
+      const boxes = store ? Object.fromEntries(items.map((it) => [it, boxesFor(it)])) : undefined;
+      const { nodes, edges } = buildHub({ factoryId: fid, mode, boxes, items, tier, overflow, smart, originX: at.x, originY: at.y });
+      const links = autoLink ? hubLinks(doc, fid, items, mode) : [];
       doc.commit([...nodes, ...edges, ...links].map((e) => ({ t: 'put' as const, e })));
     });
     close();
@@ -62,11 +85,21 @@ export function HubDialog() {
     ui.setView('global');
   };
 
+  const fillInfo = (it: string) => {
+    const r = rates.get(it) || 0;
+    const n = boxesFor(it);
+    const parts = [];
+    if (r > 0) parts.push(`${fmt(r)}${t('perMin')}`);
+    if (n > 1) parts.push(t('hubBoxes').replace('{n}', String(n)));
+    if (r > 0) parts.push(t('hubFullIn').replace('{t}', fmtDuration((n * containerCap(box, it)) / r / 60, fmt)));
+    return parts.join(' · ');
+  };
   const row = (it: string, sub?: string) => (
     <label key={it} className="hub-item">
       <input type="checkbox" checked={sel.has(it)} onChange={() => toggle(it)} />
       <i className="dot" style={{ background: itemColor(it) }} />
       <span className="grow">{itemName(it)}{sub && <small className="muted"> · {sub}</small>}</span>
+      {store && sel.has(it) && <small className="muted">{fillInfo(it)}</small>}
       {overflow && canOver && !sinkable(it) && <small className="muted" title={t('hubNoSinkHint')}>{t('hubNoSink')}</small>}
     </label>
   );
@@ -76,7 +109,15 @@ export function HubDialog() {
       <div className="modal hub-dialog">
         <header><h2>🏬 {t('hubTitle')}</h2><button className="x" onClick={close}>×</button></header>
         <div className="hub-body">
-          <p className="muted small">{t('hubIntro')}</p>
+          <div className="field"><label>{t('hubDesign')}</label>
+            <div className="seg">
+              {(['store', 'dist'] as const).map((m) => (
+                <button key={m} className={mode === m ? 'on' : ''} disabled={!!hubId && mode !== m} title={t(m === 'store' ? 'hubStoreHint' : 'hubDistHint')}
+                  onClick={() => setNewMode(m)}>{m === 'store' ? '📦 ' + t('hubStore') : '🔀 ' + t('hubDist')}</button>
+              ))}
+            </div>
+          </div>
+          <p className="muted small">{t(store ? 'hubStoreIntro' : 'hubIntro')}</p>
           <div className="grid2">
             <div className="field"><label>{t('hubTarget')}</label>
               <select value={target} onChange={(e) => setTarget(e.target.value)}>
@@ -95,7 +136,7 @@ export function HubDialog() {
           <div className="hub-list">
             {cands.map((c) => row(c.item, [
               c.producers.length ? `${t('delivers')}: ${c.producers.map(fname).join(', ')}` : '',
-              c.consumers.length ? `${t('needs')}: ${c.consumers.map(fname).join(', ')}` : '',
+              c.consumers.length && !store ? `${t('needs')}: ${c.consumers.map(fname).join(', ')}` : '',
             ].filter(Boolean).join(' · ')))}
             {extra.filter((it) => !cands.some((c) => c.item === it)).map((it) => row(it, t('hubManual')))}
           </div>
@@ -107,17 +148,23 @@ export function HubDialog() {
             }} />
           </div>
           <div className="hub-opts">
-          <label className="check" title={t('hubOverflowHint')}>
-            <input type="checkbox" disabled={!canOver} checked={overflow && canOver} onChange={(e) => setOverflow(e.target.checked)} /> {t('hubOverflow')}
+          {store && (
+            <label className="check hub-hours" title={t('hubRuntimeHint')}>
+              <input type="checkbox" checked={useHours} onChange={(e) => setUseHours(e.target.checked)} /> {t('hubRuntime')}
+              <input type="number" min={1} step={1} value={hours} disabled={!useHours} onChange={(e) => setHours(Math.max(1, +e.target.value || 1))} /> {t('hours')}
+            </label>
+          )}
+          <label className="check" title={t(store ? 'hubStoreOverflowHint' : 'hubOverflowHint')}>
+            <input type="checkbox" disabled={!canOver} checked={overflow && canOver} onChange={(e) => setOverflow(e.target.checked)} /> {t(store ? 'hubStoreOverflow' : 'hubOverflow')}
             {tier < 2 && <small className="muted"> ({t('lockedFrom')} 2)</small>}
           </label>
           {tier >= 2 && !smart && <div className="warn small">{t('hubNoSmart')} <button className="link" onClick={() => { close(); ui.setView('recipes'); }}>{t('change')}</button></div>}
-          <label className="check" title={t('hubLinkHint')}>
-            <input type="checkbox" checked={autoLink} onChange={(e) => setAutoLink(e.target.checked)} /> {t('hubLink')}
+          <label className="check" title={t(store ? 'hubStoreLinkHint' : 'hubLinkHint')}>
+            <input type="checkbox" checked={autoLink} onChange={(e) => setAutoLink(e.target.checked)} /> {t(store ? 'hubStoreLink' : 'hubLink')}
           </label>
           </div>
           <div className="muted small">
-            {t('hubSummary').replace('{rows}', String(items.length)).replace('{box}', buildingName(tier >= 4 ? 'Desc_StorageContainerMk2_C' : 'Desc_StorageContainerMk1_C'))
+            {t(store ? 'hubSummaryStore' : 'hubSummary').replace('{rows}', String(items.length)).replace('{boxes}', String(nBoxes)).replace('{box}', buildingName(box))
               .replace('{sinks}', String(nSinks)).replace('{links}', String(nLinks))}
           </div>
           <div className="btnrow">

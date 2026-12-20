@@ -45,7 +45,7 @@ export function Sidebar() {
                   onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') (e.target as HTMLInputElement).blur(); }} />
               ) : (
                 <>
-                  <span className="grow" onDoubleClick={() => !ro && setEditing(f.id)}>{f.hub ? '🏬 ' : ''}{f.name}</span>
+                  <span className="grow" onDoubleClick={() => !ro && setEditing(f.id)}>{f.hub ? (f.hubMode === 'store' ? '📦 ' : '🏬 ') : ''}{f.name}</span>
                   <StatusPill s={f.status} small />
                   <small className="muted">{doc.nodes(f.id).size}</small>
                   {!ro && f.id === fid && (

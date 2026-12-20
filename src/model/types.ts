@@ -10,8 +10,10 @@ export interface FactoryEntity extends Base {
   name: string;
   notes?: string;
   status?: FactoryStatus;
-  /** Zentrallager (Versorgungsknoten): sammelt Waren aus Fabriken und gibt sie an Fabriken weiter */
+  /** Zentrallager: sammelt Waren aus Fabriken (Design siehe hubMode) */
   hub?: boolean;
+  /** Design des Zentrallagers: Endlager (Waren bleiben liegen) oder Verteilungslager (gibt an Fabriken weiter). Fehlt = Verteilungslager. */
+  hubMode?: 'store' | 'dist';
   order?: number;
   /** Position des Kastens im Gesamtplan (Pixel bei Zoom 1) */
   gx?: number;
