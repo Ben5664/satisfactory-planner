@@ -50,5 +50,20 @@ describe('Kompaktansicht', () => {
     expect(links.find((x) => x.from === comp.key && x.to === out.key)!.rate).toBeCloseTo(10, 2);
     // keine Splitter/Merger als Kasten
     expect(groups.every((g) => g.kind !== 'other')).toBe(true);
+    // Pfeile laufen nicht durch Kästen, Beschriftungen überlappen weder Kästen noch einander
+    const BW = 250;
+    for (const l of links) {
+      for (const [xi, xo, y] of l.way) {
+        for (const g of groups) {
+          const xOverlap = Math.min(xo, g.x + BW) - Math.max(xi, g.x) > 0;
+          if (xOverlap) expect(y < g.y - 1 || y > g.y + g.h + 1).toBe(true);
+        }
+      }
+    }
+    const rects = [...groups.map((g) => [g.x, g.y, g.x + BW, g.y + g.h]), ...links.map((l) => [l.label.x - l.label.w / 2, l.label.y - 15, l.label.x + l.label.w / 2, l.label.y + 15])];
+    for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) {
+      const [a, b] = [rects[i], rects[j]];
+      expect(a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1]).toBe(true);
+    }
   });
 });

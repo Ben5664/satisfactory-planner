@@ -2,6 +2,8 @@ import type { NodeEntity } from '../model/types';
 import type { Doc } from '../model/doc';
 import type { Rates, SimResult } from './sim';
 import { nodeBuilding } from './geometry';
+import { fmt, getLang, itemName } from './data';
+import { isPowerItem } from './power';
 
 /**
  * Kompaktansicht einer Fabrik: gleiche Maschinen (Rezept + Gebäude) werden zu einem Kasten
@@ -32,7 +34,15 @@ export interface CGroup {
   col: number; x: number; y: number; h: number;
 }
 
-export interface CLink { from: string; to: string; item: string; rate: number }
+export interface CLink {
+  from: string; to: string; item: string; rate: number;
+  /** Geometrie: Anschluss am Quell-/Zielkasten, Wegpunkte [x rein, x raus, y], Beschriftung */
+  y1: number; y2: number; way: [number, number, number][];
+  label: { x: number; y: number; w: number };
+  /** Rücklauf (Kreislauf): unten entlang geführt */
+  back?: boolean;
+}
+export interface CGraph { groups: CGroup[]; links: CLink[]; w: number; h: number }
 
 const PASS = new Set(['splitter', 'merger', 'pjunc', 'psplit', 'pmerge', 'storage', 'tank']);
 
@@ -53,10 +63,12 @@ export function groupKey(n: NodeEntity): { key: string; kind: GroupKind } {
 
 const add = (r: Rates, k: string, v: number) => { if (v > 1e-9) r[k] = (r[k] || 0) + v; };
 
-export const COL_W = 400, BOX_W = 224, ROW_GAP = 30;
-export const boxHeight = (g: Pick<CGroup, 'clocks' | 'kind'>) => (g.kind === 'machine' || g.kind === 'generator' || g.kind === 'extractor' ? 46 + Math.min(3, g.clocks.length) * 14 : 50);
+export const BOX_W = 250;
+/** Höhe eines Kastens: Kopfzeile + Symbol/Gebäudezeile + bis zu drei Taktzeilen */
+export const boxHeight = (g: Pick<CGroup, 'clocks' | 'kind'>) =>
+  22 + (g.kind === 'machine' || g.kind === 'generator' || g.kind === 'extractor' ? Math.max(48, 30 + Math.min(3, g.clocks.length) * 14) : 48);
 
-export function compactGraph(d: Doc, factoryId: string, res: SimResult, filter?: (n: NodeEntity) => boolean): { groups: CGroup[]; links: CLink[] } {
+export function compactGraph(d: Doc, factoryId: string, res: SimResult, filter?: (n: NodeEntity) => boolean): CGraph {
   const nodes = d.nodes(factoryId);
   const edges = [...d.edges(factoryId).values()];
   const inSel = (n: NodeEntity | undefined) => !!n && n.kind !== 'note' && (!filter || filter(n) || PASS.has(n.kind));
@@ -106,7 +118,7 @@ export function compactGraph(d: Doc, factoryId: string, res: SimResult, filter?:
     if (from === to || v <= 1e-9) return;
     const k = `${from}|${to}|${item}`;
     const l = linkMap.get(k);
-    if (l) l.rate += v; else linkMap.set(k, { from, to, item, rate: v });
+    if (l) l.rate += v; else linkMap.set(k, { from, to, item, rate: v, y1: 0, y2: 0, way: [], label: { x: 0, y: 0, w: 0 } });
   };
   const follow = (src: string, at: string, item: string, v: number, depth: number) => {
     const g = gOf.get(at);
@@ -119,12 +131,31 @@ export function compactGraph(d: Doc, factoryId: string, res: SimResult, filter?:
   };
   for (const [id, key] of gOf) for (const o of outs.get(id) || []) for (const it in o.items) follow(key, o.to, it, o.items[it], 0);
   const links = [...linkMap.values()];
-  layout([...groups.values()], links);
-  return { groups: [...groups.values()], links };
+  const gs = [...groups.values()];
+  const { w, h } = layout(gs, links);
+  return { groups: gs, links, w, h };
 }
 
-/** Spalten nach Fluss (längster Weg, Kreise aufgebrochen), Zeilen nach Schwerpunkt der Nachbarn */
-function layout(groups: CGroup[], links: CLink[]) {
+/** Text einer Pfeilbeschriftung (Name gekürzt, Menge) */
+export function labelText(item: string, rate: number) {
+  const name = isPowerItem(item) ? (getLang() === 'de' ? 'Strom' : 'Power') : itemName(item);
+  return { name: name.length > 18 ? name.slice(0, 17) + '…' : name, rate: `${fmt(rate)} /min` };
+}
+const labelW = (l: CLink) => { const t = labelText(l.item, l.rate); return 36 + Math.max(t.name.length, t.rate.length) * 6.2; };
+
+/** Knoten im Ebenen-Layout: Kasten oder Hilfspunkt eines Pfeils (Beschriftung bzw. Durchgang) */
+interface LNode {
+  id: string; layer: number; h: number; w: number; y: number; ord: number;
+  g?: CGroup; label?: boolean;
+  up: { n: LNode; w: number }[]; down: { n: LNode; w: number }[];
+}
+
+/**
+ * Ebenen-Layout (Sugiyama): Spalten nach Fluss, zwischen zwei Spalten eine Zwischenebene für die
+ * Beschriftungen. Lange Pfeile bekommen in jeder Ebene einen Hilfspunkt, der wie ein Kasten
+ * einsortiert wird – so laufen Pfeile zwischen den Kästen hindurch statt durch sie.
+ */
+function layout(groups: CGroup[], links: CLink[]): { w: number; h: number } {
   const succ = new Map<string, string[]>(), pred = new Map<string, string[]>();
   for (const l of links) {
     (succ.get(l.from) || succ.set(l.from, []).get(l.from)!).push(l.to);
@@ -147,49 +178,147 @@ function layout(groups: CGroup[], links: CLink[]) {
   for (let it = 0; it < groups.length + 1; it++) {
     let changed = false;
     for (const l of links) {
-      if (back.has(l.from + '>' + l.to) || l.from === l.to) continue;
+      if (back.has(l.from + '>' + l.to)) continue;
       const c = col.get(l.from)! + 1;
       if (c > col.get(l.to)!) { col.set(l.to, c); changed = true; }
     }
     if (!changed) break;
   }
-  // Ausgänge ganz nach rechts, Rohstoffe/Zulieferungen ganz links bleiben bei 0
+  // Ausgänge ganz nach rechts, Quellen direkt vor ihren ersten Abnehmer
   const maxC = Math.max(0, ...col.values());
   for (const g of groups) if ((g.kind === 'sink' || g.kind === 'byproduct' || g.kind === 'awesome') && !(succ.get(g.key) || []).length) col.set(g.key, maxC);
-  // Quellen direkt vor ihren Abnehmer ziehen (kurze Wege)
   for (const g of groups) {
     if ((pred.get(g.key) || []).length) continue;
     const ss = (succ.get(g.key) || []).map((s) => col.get(s)!);
     if (ss.length) col.set(g.key, Math.max(0, Math.min(...ss) - 1));
   }
-  const cols = new Map<number, CGroup[]>();
-  for (const g of groups) { g.col = col.get(g.key)!; (cols.get(g.col) || cols.set(g.col, []).get(g.col)!).push(g); }
-  const idx = new Map<string, number>();
-  const place = () => { for (const list of cols.values()) list.forEach((g, i) => idx.set(g.key, i)); };
-  for (const list of cols.values()) list.sort((a, b) => rank(a) - rank(b) || a.key.localeCompare(b.key));
-  place();
-  const bary = (k: string, nb: Map<string, string[]>) => {
-    const ns = nb.get(k) || [];
-    return ns.length ? ns.reduce((s, n) => s + idx.get(n)!, 0) / ns.length : idx.get(k)!;
+  for (const g of groups) g.col = col.get(g.key)!;
+
+  // Ebenen: Kästen in geraden, Beschriftungen in ungeraden Ebenen
+  const L = 2 * maxC + 1;
+  const layers: LNode[][] = Array.from({ length: L }, () => []);
+  const nodeOf = new Map<string, LNode>();
+  for (const g of order) {
+    const n: LNode = { id: g.key, layer: 2 * g.col, h: g.h, w: BOX_W, y: 0, ord: 0, g, up: [], down: [] };
+    layers[n.layer].push(n);
+    nodeOf.set(g.key, n);
+  }
+  const connect = (a: LNode, b: LNode, w: number) => { a.down.push({ n: b, w }); b.up.push({ n: a, w }); };
+  const chains = new Map<CLink, LNode[]>();
+  const backs: CLink[] = [];
+  for (const l of [...links].sort((a, b) => b.rate - a.rate)) {
+    const a = col.get(l.from)!, b = col.get(l.to)!;
+    if (b <= a) { l.back = true; backs.push(l); continue; }
+    let prev = nodeOf.get(l.from)!;
+    const chain: LNode[] = [];
+    for (let k = 2 * a + 1; k <= 2 * b - 1; k++) {
+      const isLabel = k === 2 * b - 1;
+      const n: LNode = { id: `${l.from}|${l.to}|${l.item}|${k}`, layer: k, h: isLabel ? 30 : 4, w: k % 2 === 0 ? BOX_W : isLabel ? labelW(l) : 0, y: 0, ord: 0, label: isLabel, up: [], down: [] };
+      layers[k].push(n);
+      chain.push(n);
+      connect(prev, n, prev.g ? 1 : 4);
+      prev = n;
+    }
+    connect(prev, nodeOf.get(l.to)!, 1);
+    chains.set(l, chain);
+  }
+
+  // Reihenfolge je Ebene: Schwerpunkt der Nachbarn, abwechselnd von links und rechts
+  const setOrd = (ns: LNode[]) => ns.forEach((n, i) => { n.ord = i; });
+  layers.forEach(setOrd);
+  const bc = (n: LNode, nb: { n: LNode; w: number }[]) => {
+    if (!nb.length) return n.ord;
+    let s = 0, w = 0;
+    for (const e of nb) { s += e.n.ord * e.w; w += e.w; }
+    return s / w;
   };
-  const colKeys = [...cols.keys()].sort((a, b) => a - b);
-  for (let pass = 0; pass < 6; pass++) {
-    const seq = pass % 2 ? [...colKeys].reverse() : colKeys;
-    for (const c of seq) {
-      const list = cols.get(c)!;
-      const nb = pass % 2 ? succ : pred;
-      const v = new Map(list.map((g) => [g.key, bary(g.key, nb)]));
-      list.sort((a, b) => v.get(a.key)! - v.get(b.key)!);
-      list.forEach((g, i) => idx.set(g.key, i));
+  for (let pass = 0; pass < 12; pass++) {
+    const downward = pass % 2 === 0;
+    const ks = [...Array(L).keys()];
+    if (!downward) ks.reverse();
+    for (const k of ks) {
+      const ns = layers[k];
+      const v = new Map(ns.map((n) => [n, bc(n, downward ? n.up : n.down)]));
+      ns.sort((a, b) => v.get(a)! - v.get(b)!);
+      setOrd(ns);
     }
   }
-  // Positionen: Spalten nebeneinander, Kästen untereinander, jede Spalte mittig
-  const heights = colKeys.map((c) => cols.get(c)!.reduce((s, g) => s + g.h + ROW_GAP, -ROW_GAP));
-  const H = Math.max(0, ...heights);
-  colKeys.forEach((c, i) => {
-    let y = (H - heights[i]) / 2;
-    for (const g of cols.get(c)!) { g.x = c * COL_W; g.y = y; y += g.h + ROW_GAP; }
+
+  // Höhe: jeder Knoten möglichst auf Höhe seiner Nachbarn, Reihenfolge und Abstände bleiben (PAV)
+  const gap = (a: LNode, b: LNode) => (a.g && b.g ? 28 : a.g || b.g ? 14 : a.label && b.label ? 6 : 4);
+  const cy = (n: LNode) => n.y + n.h / 2;
+  for (const ns of layers) { let y = 0; ns.forEach((n, i) => { if (i) y += gap(ns[i - 1], n); n.y = y; y += n.h; }); }
+  const place = (ns: LNode[], want: number[]) => {
+    const off: number[] = [];
+    let o = 0;
+    ns.forEach((n, i) => { if (i) o += ns[i - 1].h + gap(ns[i - 1], n); off.push(o); });
+    const blocks: { v: number; w: number; n: number }[] = [];
+    ns.forEach((n, i) => {
+      blocks.push({ v: want[i] - n.h / 2 - off[i], w: n.g ? 2 : 1, n: 1 });
+      while (blocks.length > 1 && blocks[blocks.length - 2].v > blocks[blocks.length - 1].v) {
+        const b = blocks.pop()!, a = blocks.pop()!;
+        blocks.push({ v: (a.v * a.w + b.v * b.w) / (a.w + b.w), w: a.w + b.w, n: a.n + b.n });
+      }
+    });
+    let i = 0;
+    for (const b of blocks) for (let k = 0; k < b.n; k++, i++) ns[i].y = b.v + off[i];
+  };
+  for (let it = 0; it < 24; it++) {
+    const ks = [...Array(L).keys()];
+    if (it % 2) ks.reverse();
+    for (const k of ks) {
+      const ns = layers[k];
+      if (!ns.length) continue;
+      place(ns, ns.map((n) => {
+        const nb = [...n.up, ...n.down];
+        if (!nb.length) return cy(n);
+        let s = 0, w = 0;
+        for (const e of nb) { s += cy(e.n) * e.w; w += e.w; }
+        return s / w;
+      }));
+    }
+  }
+  const all = layers.flat();
+  const minY = Math.min(0, ...all.map((n) => n.y));
+  for (const n of all) n.y -= minY;
+
+  // Spaltenbreite nach der breitesten Beschriftung
+  const gapW = Math.max(180, Math.max(0, ...all.filter((n) => n.label).map((n) => n.w)) + 90);
+  const colX = (c: number) => c * (BOX_W + gapW);
+  const xr = (n: LNode): [number, number] => {
+    if (n.layer % 2 === 0) { const x = colX(n.layer / 2); return [x, x + BOX_W]; }
+    const c = colX((n.layer - 1) / 2) + BOX_W + gapW / 2;
+    return [c - n.w / 2, c + n.w / 2];
+  };
+  for (const g of groups) { const n = nodeOf.get(g.key)!; g.x = colX(g.col); g.y = n.y; }
+  let H = Math.max(0, ...all.map((n) => n.y + n.h));
+
+  // Wegpunkte und Beschriftung je Pfeil
+  for (const [l, chain] of chains) {
+    l.way = chain.map((n) => { const [a, b] = xr(n); return [a, b, cy(n)]; });
+    const lab = chain[chain.length - 1];
+    const [a, b] = xr(lab);
+    l.label = { x: (a + b) / 2, y: cy(lab), w: lab.w };
+  }
+  // Rückläufe unten entlang, jeder auf eigener Spur
+  backs.forEach((l, i) => {
+    const y = H + 34 + i * 40;
+    const a = groups.find((g) => g.key === l.from)!, b = groups.find((g) => g.key === l.to)!;
+    l.way = [];
+    l.label = { x: (a.x + BOX_W + b.x) / 2, y, w: labelW(l) };
   });
+  if (backs.length) H += 34 + backs.length * 40;
+
+  // Anschlusspunkte am Kasten, nach Lage des nächsten Wegpunkts sortiert (Rückläufe unten)
+  const yNext = (l: CLink, out: boolean) => (l.back ? 1e9 : out ? l.way[0][2] : l.way[l.way.length - 1][2]);
+  for (const g of groups) {
+    const top = g.y + 28, span = g.h - 34;
+    const outs = links.filter((l) => l.from === g.key).sort((a, b) => yNext(a, true) - yNext(b, true));
+    const ins = links.filter((l) => l.to === g.key).sort((a, b) => yNext(a, false) - yNext(b, false));
+    outs.forEach((l, i) => { l.y1 = top + (span * (i + 1)) / (outs.length + 1); });
+    ins.forEach((l, i) => { l.y2 = top + (span * (i + 1)) / (ins.length + 1); });
+  }
+  return { w: colX(maxC) + BOX_W, h: H };
 }
 
 const rank = (g: CGroup) => ({ source: 0, extractor: 1, station: 2, other: 3, generator: 4, machine: 5, awesome: 6, byproduct: 7, sink: 8 } as Record<GroupKind, number>)[g.kind];
