@@ -297,7 +297,7 @@ export function GlobalPlan() {
                 <rect x={0.8} y={0.8} width={W - 1.6} height={HEAD - 0.8} rx={7.5} fill={headFill} />
                 <rect x={0.8} y={HEAD - 8} width={W - 1.6} height={8} fill={headFill} />
                 {st === 'building' && <rect x={0.8} y={0.8} width={W - 1.6} height={HEAD - 0.8} rx={7.5} fill="url(#gp-build)" />}
-                <text x={12} y={19} className="gp-title">{(b.f.hub ? '🏬 ' : '') + clipText(b.f.name, st ? (b.f.hub ? 15 : 17) : 26)}</text>
+                <text x={12} y={19} className="gp-title">{(b.f.hub ? (b.f.hubMode === 'store' ? '📦 ' : '🏬 ') : '') + clipText(b.f.name, st ? (b.f.hub ? 15 : 17) : 26)}</text>
                 {st && (
                   <g transform={`translate(${W - pw - 8},6)`}>
                     <title>{statusHint(st)}</title>

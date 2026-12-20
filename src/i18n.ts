@@ -1,7 +1,7 @@
 import { getLang } from './game/data';
 
 const de = {
-  hubButton: 'Zentrallager…', hubButtonHint: 'Zentrallager (Versorgungsknoten) anlegen oder erweitern', hubTitle: 'Zentrallager als Versorgungsknoten', hubDefaultName: 'Zentrallager',
+  hubButton: 'Zentrallager…', hubButtonHint: 'Zentrallager (Endlager oder Verteilungslager) anlegen oder erweitern', hubTitle: 'Zentrallager', hubDefaultName: 'Zentrallager',
   hubIntro: 'Je Item eine Reihe auf einem Fundament: Zulieferung → Lagercontainer → Intelligenter Splitter. Vorne geht es an die Fabriken (Ausgang nimmt nur, was die Fabriken im Gesamtplan abholen), der Überlauf läuft über ein Sammelband in den AWESOME-Schredder. So staut nie etwas zu den Lieferanten zurück.',
   hubTarget: 'Lager', hubNew: 'Neues Zentrallager', hubExtend: 'Erweitern', hubSuggest: 'Vorschläge aus deinen Fabriken (noch nicht verbunden)', hubNoCands: 'Keine offenen Ein-/Ausgänge in deinen Fabriken – füge unten Items von Hand hinzu.',
   hubManual: 'von Hand', hubAddItem: 'Weiteres Item hinzufügen', hubOverflow: 'Überschuss in den AWESOME-Schredder (Überlauf)', hubOverflowHint: 'Intelligenter Splitter mit Überlauf-Ausgang; ein AWESOME-Schredder je 12 Reihen',
@@ -13,6 +13,15 @@ const de = {
   splitRules: 'Regeln je Ausgang', smartHint: 'Beliebig = verteilt gleichmäßig · Überlauf = bekommt nur, was die anderen Ausgänge nicht abnehmen · Nichts = gesperrt', ruleAny: 'Beliebig', ruleOverflow: 'Überlauf', ruleNone: 'Nichts',
   take: 'Nimmt alles, was geliefert wird', takeHint: 'Bedarf = was die im Gesamtplan verbundenen Fabriken liefern (z. B. Zentrallager). Ohne Verbindung kommt nichts an.',
   mamResearch: 'M.A.M.-Forschung', mamHint: 'Forschungen aus dem M.A.M. hängen nicht an einem Meilenstein. Hake an, was du ingame erforscht hast – erst dann stehen Rezepte und Gebäude daraus in der Rezeptauswahl und Palette und werden automatisch eingeplant.', needResearch: 'noch nicht erforscht (Freischaltungen → M.A.M.-Forschung)', noneShort: 'Keine', orFromTier: 'oder ab Stufe {t} über den Meilenstein',
+  hubDesign: 'Design', hubStore: 'Endlager', hubDist: 'Verteilungslager', hubStoreHint: 'Waren bleiben im Lager, du holst sie von Hand raus. Nur Ausgänge der Fabriken werden angeschlossen.',
+  hubDistHint: 'Gibt Waren an andere Fabriken weiter (Ausgang je Item), Überschuss in den AWESOME-Schredder.',
+  hubStoreIntro: 'Je Item eine Reihe: Zulieferung → Lagercontainer (bei Bedarf mehrere hintereinander). Die Waren bleiben liegen, bis du sie von Hand entnimmst. Die Planung rechnet, als nähme das Lager alles an, und zeigt, wann es voll ist.',
+  hubStoreOverflow: 'Wenn alles voll ist: Überschuss in den AWESOME-Schredder', hubStoreOverflowHint: 'Intelligenter Splitter vor den Containern, Überlauf-Ausgang aufs Sammelband zum AWESOME-Schredder (einer je 12 Reihen). Springt erst an, wenn die Container voll sind.',
+  hubRuntime: 'Container für eine Laufzeit von', hubRuntimeHint: 'Stellt je Item so viele Container hintereinander, dass sie bei der heutigen Liefermenge erst nach dieser Zeit voll sind (höchstens 20). Aus = 1 Container je Item.',
+  hours: 'h', hubFullIn: 'voll in {t}', hubBoxes: '{n}× Container', hubSummaryStore: '{rows} Reihen · {boxes}× {box} · {sinks} AWESOME-Schredder · {links} neue Verbindungen im Gesamtplan',
+  hubStoreLink: 'Ausgänge der Fabriken im Gesamtplan anschließen', hubStoreLinkHint: 'Verbindet noch freie Ausgänge der Fabriken mit dem Endlager (gleiches Item). Bestehende Verbindungen bleiben.',
+  hubStoreNotes: 'Endlager: Lieferanten → Zulieferung je Item → Lagercontainer (Kette). Entnahme von Hand; einen Ausgang an andere Fabriken kannst du im Planer selbst anschließen.',
+  fill: 'Füllstand', fillIn: 'Zufluss', fillCap: 'Fassungsvermögen', fillFull: 'Voll in', fillNever: 'füllt sich nicht', fillChain: '{n} Container in Kette', days: 'Tage',
   hubNoSmart: 'Intelligenter Splitter noch nicht erforscht – das Lager puffert nur, Überschuss staut bis zum Lieferanten zurück. Freischalten unter „Freischaltungen“.',
   left: 'Links', right: 'Rechts', sign: 'Schild', signHint: 'z. B. Name des Items',
   load: 'Beladen', unload: 'Entladen', stationName: 'Name der Station', stationMode: 'Modus', belongsTo: 'Gehört zu Bahnhof', autoStation: 'automatisch',
@@ -84,7 +93,7 @@ const de = {
 };
 type Dict = typeof de;
 const en: Dict = {
-  hubButton: 'Central storage…', hubButtonHint: 'Create or extend a central storage (supply hub)', hubTitle: 'Central storage as supply hub', hubDefaultName: 'Central storage',
+  hubButton: 'Central storage…', hubButtonHint: 'Create or extend a central storage (final or distribution storage)', hubTitle: 'Central storage', hubDefaultName: 'Central storage',
   hubIntro: 'One row per item on one foundation: supply → storage container → smart splitter. The front output goes to the factories (the output only takes what the linked factories pick up in the global plan); overflow runs on a collector belt into the AWESOME Sink, so nothing ever backs up to the suppliers.',
   hubTarget: 'Storage', hubNew: 'New central storage', hubExtend: 'Extend', hubSuggest: 'Suggestions from your factories (not linked yet)', hubNoCands: 'No open inputs/outputs in your factories – add items by hand below.',
   hubManual: 'manual', hubAddItem: 'Add another item', hubOverflow: 'Surplus into the AWESOME Sink (overflow)', hubOverflowHint: 'Smart splitter with an overflow output; one AWESOME Sink per 12 rows',
@@ -96,6 +105,15 @@ const en: Dict = {
   splitRules: 'Rules per output', smartHint: 'Any = splits evenly · Overflow = only gets what the other outputs refuse · None = blocked', ruleAny: 'Any', ruleOverflow: 'Overflow', ruleNone: 'None',
   take: 'Takes everything delivered', takeHint: 'Demand = what the factories linked in the global plan deliver (e.g. central storage). Without a link nothing arrives.',
   mamResearch: 'M.A.M. research', mamHint: 'M.A.M. research is not tied to a milestone. Tick what you have researched in-game – only then they appear in the palette and are planned automatically.', needResearch: 'not researched yet (Unlocks → M.A.M. research)', noneShort: 'None', orFromTier: 'or from tier {t} via the milestone',
+  hubDesign: 'Design', hubStore: 'Final storage', hubDist: 'Distribution storage', hubStoreHint: 'Goods stay in storage and you take them out by hand. Only factory outputs are linked.',
+  hubDistHint: 'Hands goods on to other factories (one output per item), surplus into the AWESOME Sink.',
+  hubStoreIntro: 'One row per item: supply → storage container (several in a row if needed). Goods stay until you take them out by hand. The plan treats the storage as accepting everything and shows when it is full.',
+  hubStoreOverflow: 'When everything is full: surplus into the AWESOME Sink', hubStoreOverflowHint: 'Smart splitter in front of the containers, overflow output onto a collector belt to the AWESOME Sink (one per 12 rows). Only kicks in once the containers are full.',
+  hubRuntime: 'Containers for a runtime of', hubRuntimeHint: 'Chains enough containers per item that they are only full after this time at today\'s delivery rate (at most 20). Off = 1 container per item.',
+  hours: 'h', hubFullIn: 'full in {t}', hubBoxes: '{n}× container', hubSummaryStore: '{rows} rows · {boxes}× {box} · {sinks} AWESOME Sink(s) · {links} new links in the global plan',
+  hubStoreLink: 'Link factory outputs in the global plan', hubStoreLinkHint: 'Links open factory outputs to the final storage (same item). Existing links stay.',
+  hubStoreNotes: 'Final storage: suppliers → supply per item → storage containers (chain). Take goods out by hand; you can add an output to other factories yourself in the planner.',
+  fill: 'Fill level', fillIn: 'Inflow', fillCap: 'Capacity', fillFull: 'Full in', fillNever: 'does not fill up', fillChain: '{n} containers in a chain', days: 'days',
   hubNoSmart: 'Smart splitter not researched yet – the storage only buffers, surplus backs up to the supplier. Unlock it under “Unlocks”.',
   left: 'Left', right: 'Right', sign: 'Sign', signHint: 'e.g. item name',
   load: 'Load', unload: 'Unload', stationName: 'Station name', stationMode: 'Mode', belongsTo: 'Belongs to station', autoStation: 'automatic',
@@ -198,4 +216,12 @@ export function issueText(is: { kind: string; item?: string; a?: number; b?: num
     .replace('{a}', is.a !== undefined ? fmt(is.a) : '?')
     .replace('{b}', is.b !== undefined ? fmt(is.b) : '?')
     .replace('{tier}', String(is.tier ?? '?'));
+}
+
+/** Dauer in Stunden lesbar: Minuten, Stunden oder Tage */
+export function fmtDuration(h: number, fmt: (n: number, digits?: number) => string): string {
+  if (!isFinite(h)) return '∞';
+  if (h < 1) return `${fmt(h * 60, 0)} ${t('minutes')}`;
+  if (h < 48) return `${fmt(h, 1)} ${t('hours')}`;
+  return `${fmt(h / 24, 1)} ${t('days')}`;
 }
