@@ -20,8 +20,10 @@ import { createLine, createLineFromSelection, dissolveLine } from './lineActions
 import { LINE_COLORS } from '../game/layout';
 import type { LineEntity } from '../model/types';
 import { suggestFixes } from './fixes';
-import { TRAIN_STATION, VEHICLES, hasMode, isPlatform, modeOf } from '../game/transport';
-import { stopCargo } from '../game/calc';
+import { TRAIN_STATION, EMPTY_PLATFORM, VEHICLES, hasMode, isPlatform, isTrainPart, modeOf } from '../game/transport';
+import { factoryDocks } from '../game/calc';
+import { dockPlatform, dockPosition, stopsAt } from './trainActions';
+import { trainAnchors } from '../game/trainLink';
 
 export function NumberField({ value, onCommit, min, max, step, disabled, suffix }: {
   value: number; onCommit(v: number): void; min?: number; max?: number; step?: number; disabled?: boolean; suffix?: string;
@@ -45,20 +47,20 @@ export function NumberField({ value, onCommit, min, max, step, disabled, suffix 
   );
 }
 
-export function RateList({ rates, empty, title }: { rates: Rates; empty?: string; title?: string }) {
+export function RateList({ rates, empty, title, action }: { rates: Rates; empty?: string; title?: string; action?: (item: string) => React.ReactNode }) {
   const entries = Object.entries(rates).filter(([, v]) => v > 1e-3).sort((a, b) => b[1] - a[1]);
   return (
     <div className="ratelist">
       {title && <h4>{title}</h4>}
       {!entries.length && <div className="muted">{empty || '–'}</div>}
       {entries.map(([it, v]) => (
-        <div key={it} className="rate"><ItemIcon id={it} /><span>{itemName(it)}</span><b>{fmt(v)}</b></div>
+        <div key={it} className="rate"><ItemIcon id={it} /><span>{itemName(it)}</span><b>{fmt(v)}</b>{action?.(it)}</div>
       ))}
     </div>
   );
 }
 
-export function StatsBlock({ s }: { s: GroupStats }) {
+export function StatsBlock({ s, outAction, inAction }: { s: GroupStats; outAction?: (item: string) => React.ReactNode; inAction?: (item: string) => React.ReactNode }) {
   const machines = Object.entries(s.machines).sort((a, b) => b[1] - a[1]);
   return (
     <>
@@ -68,8 +70,8 @@ export function StatsBlock({ s }: { s: GroupStats }) {
         <div><small>{t('shards')}</small><b>{s.shards}</b></div>
         <div><small>{t('sloops')}</small><b>{s.sloops}</b></div>
       </div>
-      <RateList title={t('outputsLabel')} rates={s.outputs} />
-      <RateList title={t('inputsLabel')} rates={s.inputs} />
+      <RateList title={t('outputsLabel')} rates={s.outputs} action={outAction} />
+      <RateList title={t('inputsLabel')} rates={s.inputs} action={inAction} />
       {Object.keys(s.raw).length > 0 && <RateList title={t('raw')} rates={s.raw} />}
       <h4>{t('machineList')}</h4>
       {machines.map(([b, c]) => <div key={b} className="rate"><span>{buildingName(b)}</span><b>{c}</b></div>)}
@@ -198,8 +200,26 @@ function FactoryPanel({ factoryId }: { factoryId: string }) {
       <h4>{t('simulation')}</h4>
       <label className="check"><input type="checkbox" disabled={doc.readOnly} checked={set.blockOut !== false} onChange={(e) => patchSettings({ blockOut: e.target.checked })} /> {t('blockOut')}</label>
       <label className="check"><input type="checkbox" disabled={doc.readOnly} checked={!!set.extIn} onChange={(e) => patchSettings({ extIn: e.target.checked })} /> {t('extIn')}</label>
-      <StatsBlock s={s} />
+      <StatsBlock s={s} outAction={(it) => <TrainLinkButton factoryId={factoryId} item={it} dir="load" />} inAction={(it) => <TrainLinkButton factoryId={factoryId} item={it} dir="unload" />} />
     </>
+  );
+}
+
+/**
+ * Knopf „Per Zug“ hinter einem Ausgang/einer Zulieferung: öffnet „Bahnanbindung planen“.
+ * Geht die Ware schon über eine Station, steht dort stattdessen „per Zug“.
+ */
+function TrainLinkButton({ factoryId, item, dir }: { factoryId: string; item: string; dir: 'load' | 'unload' }) {
+  if (doc.readOnly) return null;
+  if (!trainAnchors(doc, factoryId, item, dir).length) {
+    const fr = factoryResult(doc, factoryId);
+    const viaStation = [...doc.nodes(factoryId).values()].some((n) => n.kind === 'station' && ((dir === 'load' ? fr.nodes.get(n.id)?.in : fr.nodes.get(n.id)?.out)?.[item] || 0) > 1e-6);
+    return viaStation ? <small className="via-train" title={t('viaTrain')}><ItemIcon id="Desc_TrainStation_C" size={14} /></small> : null;
+  }
+  return (
+    <button className="icon tl-btn" title={t('trainLinkBtnHint')} onClick={() => useUI.getState().set({ trainLink: { factoryId, item, dir } })}>
+      <ItemIcon id="Desc_TrainStation_C" size={14} />{t('trainLinkBtn')}
+    </button>
   );
 }
 
@@ -578,14 +598,19 @@ function nodeLabel(n: NodeEntity) {
   return buildingName(nodeBuilding(n) || '') + (n.item ? ` · ${itemName(n.item)}` : '');
 }
 
-/** Bahnhof, Plattform, Drohnenlandeplatz, Lkw-Station: Name, Modus, Zuordnung, Routen */
+/** Bahnhof, Plattform, Drohnenlandeplatz, Lkw-Station: Name, Modus, Andocken, Routen mit Richtung */
 function StationFields({ n, p }: { n: NodeEntity; p: (patch: Partial<NodeEntity>) => void }) {
   const ro = doc.readOnly;
   const nodes = doc.nodes(n.factoryId);
-  const trains = [...nodes.values()].filter((x) => x.kind === 'station' && x.building === TRAIN_STATION);
-  // Routen, an denen diese Station (direkt oder über ihren Bahnhof) Fracht umschlägt
-  const routes = doc.routes().filter((r) => r.stops.some((st) => st.factoryId === n.factoryId && (st.node === n.id || stopCargo(doc, st).some((c) => c.node.id === n.id))));
+  const { docks, halts } = factoryDocks(doc, n.factoryId);
+  const dock = docks.get(n.id);
+  const stops = stopsAt(n);
   const goRoute = (id: string) => useUI.getState().set({ view: 'global', routeId: id });
+  const show = (id: string) => { useUI.getState().select([id]); canvasRef.current?.fit(new Set([id])); };
+  const fr = factoryResult(doc, n.factoryId);
+  const cargoOf = (m: NodeEntity) => { const r = fr.nodes.get(m.id); return Object.keys(modeOf(m) === 'unload' ? r?.out || {} : r?.in || {}).filter((k) => ((modeOf(m) === 'unload' ? r?.out : r?.in)?.[k] || 0) > 1e-6); };
+  const halt = n.building === TRAIN_STATION ? halts.get(n.id) : undefined;
+  const stationOfDock = dock ? nodes.get(dock.station) : undefined;
   return (
     <>
       <div className="field"><label>{t('stationName')}</label>
@@ -601,23 +626,50 @@ function StationFields({ n, p }: { n: NodeEntity; p: (patch: Partial<NodeEntity>
           </div>
         </div>
       )}
-      {isPlatform(n) && (
-        <div className="field"><label>{t('belongsTo')}</label>
-          <select disabled={ro} value={n.station || ''} onChange={(e) => p({ station: e.target.value || undefined })}>
-            <option value="">{t('autoStation')}{trains.length === 1 ? ` (${trains[0].label || buildingName(TRAIN_STATION)})` : ''}</option>
-            {trains.map((x) => <option key={x.id} value={x.id}>{x.label || buildingName(TRAIN_STATION)}</option>)}
-          </select>
+      {isTrainPart(n) && n.building !== TRAIN_STATION && (
+        <div className="field"><label>{t('dockState')}</label>
+          {dock && stationOfDock ? (
+            <div className="dock-ok" onClick={() => show(stationOfDock.id)} title={t('goTo')}>
+              <Icon name="check" /> {t('dockedAt')} <b>{stationOfDock.label || buildingName(TRAIN_STATION)}</b> · P{dock.idx}
+            </div>
+          ) : (
+            <div className="dock-bad">
+              <Icon name="alert" /> {t('notDockedHint')}
+              {!ro && dockPosition(n) && <button onClick={() => dockPlatform(n)}>{t('dockNow')}</button>}
+            </div>
+          )}
         </div>
       )}
-      {n.building !== undefined && n.building !== 'Desc_TrainPlatformEmpty_C' && (
-        <div className="field"><label>{t('stationRoutes')}</label>
-          {routes.length ? (
+      {halt && (
+        <div className="field"><label>{t('platforms')} ({halt.platforms.length})</label>
+          {halt.platforms.length ? (
             <ul className="list compact">
-              {routes.map((r) => (
-                <li key={r.id} onClick={() => goRoute(r.id)} title={t('goTo')}>
-                  <i className="dot" style={{ background: r.color }} />
-                  <span className="grow"><ItemIcon id={VEHICLES[r.vehicle].img} size={16} />{r.name}</span>
-                  <small className="muted">{r.stops.length} {t('stops')}</small>
+              {halt.platforms.map((m) => {
+                const its = cargoOf(m);
+                return (
+                  <li key={m.id} onClick={() => show(m.id)} title={t('goTo')}>
+                    <b className="pl-no">P{docks.get(m.id)?.idx}</b>
+                    <span className="grow">{isPlatform(m) ? (modeOf(m) === 'unload' ? '⬇ ' + t('unload') : '⬆ ' + t('load')) : buildingName(m.building || '')}</span>
+                    {its.map((k) => <ItemIcon key={k} id={k} size={16} />)}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : <div className="muted small">{t('noPlatformsHint')}</div>}
+        </div>
+      )}
+      {n.building !== EMPTY_PLATFORM && (
+        <div className="field"><label>{t('stationRoutes')}</label>
+          {stops.length ? (
+            <ul className="list compact">
+              {stops.map((s) => (
+                <li key={s.route.id + s.idx} onClick={() => goRoute(s.route.id)} title={t('goTo')} className="stop-route">
+                  <i className="dot" style={{ background: s.route.color }} />
+                  <span className="grow">
+                    <ItemIcon id={VEHICLES[s.route.vehicle].img} size={16} />{s.route.name}
+                    <small className="muted"> · {t('stopOf').replace('{a}', String(s.idx)).replace('{b}', String(s.total))}</small>
+                    {s.next && <span className="route-dir">{s.prev && s.prev !== s.next ? <>{s.prev} → </> : null}<b>{t('here')}</b> → {s.next}</span>}
+                  </span>
                 </li>
               ))}
             </ul>

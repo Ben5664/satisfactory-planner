@@ -1,7 +1,7 @@
 import { simulate, type SimResult, type Rates, type SimOptions, type Issue, type StationParam } from './sim';
 import { nodeBuilding, isVirtual } from './geometry';
 import type { NodeEntity, RouteEntity, RouteStop } from '../model/types';
-import { TRAIN_STATION, DRONE_PORT, VEHICLES, isPlatform, modeOf, tripCapacity, isLiquid, stackOf } from './transport';
+import { TRAIN_STATION, DRONE_PORT, VEHICLES, isPlatform, modeOf, tripCapacity, isLiquid, stackOf, computeDocks, type TrainDock, type TrainHalt } from './transport';
 import type { Doc } from '../model/doc';
 
 export type { Rates, SimResult };
@@ -16,11 +16,12 @@ interface DocCache {
   lim: Map<string, Map<string, SimResult>>;
   wf: { rev: number; sv: number; wf: WorldFlow } | null;
   onRoute?: { rev: number; set: Set<string> };
+  docks: Map<string, { rev: number; docks: Map<string, TrainDock>; halts: Map<string, TrainHalt> }>;
 }
 const docCaches = new WeakMap<Doc, DocCache>();
 const cachesOf = (d: Doc): DocCache => {
   let c = docCaches.get(d);
-  if (!c) docCaches.set(d, (c = { base: new Map(), lim: new Map(), wf: null }));
+  if (!c) docCaches.set(d, (c = { base: new Map(), lim: new Map(), wf: null, docks: new Map() }));
   return c;
 };
 /** Simulation einer Fabrik für sich allein (Zulieferungen so, wie sie eingetragen sind). */
@@ -86,8 +87,16 @@ function offRouteParams(d: Doc, factoryId: string): StationParams | undefined {
 
 /** Hinweis an Stationen ohne Route (nur Stationen mit Ladung; Bahnhof/leere Plattform zählen nicht) */
 function markNoRoute(d: Doc, factoryId: string, res: SimResult, off?: StationParams) {
-  if (!off) return;
   const nodes = d.nodes(factoryId);
+  // Plattformen, die an keinem Bahnhof andocken
+  const { docks } = factoryDocks(d, factoryId);
+  for (const n of nodes.values()) {
+    if (!isPlatform(n) || docks.has(n.id)) continue;
+    const is: Issue = { kind: 'notDocked', node: n.id };
+    res.nodes.get(n.id)?.issues.push(is);
+    res.issues.push(is);
+  }
+  if (!off) return;
   for (const id of off.keys()) {
     const n = nodes.get(id);
     if (!n || n.building === TRAIN_STATION || n.building === 'Desc_TrainPlatformEmpty_C') continue;
@@ -194,6 +203,30 @@ function onRouteNodes(d: Doc): Set<string> {
   return set;
 }
 
+/** Zughalte einer Fabrik: welche Plattform an welchem Bahnhof angedockt ist (gecacht je Fabrik-Stand) */
+export function factoryDocks(d: Doc, factoryId: string): { docks: Map<string, TrainDock>; halts: Map<string, TrainHalt> } {
+  const rev = d.factoryRev.get(factoryId) || 0;
+  const cache = cachesOf(d).docks;
+  const c = cache.get(factoryId);
+  if (c && c.rev === rev) return c;
+  const r = { rev, ...computeDocks(d.nodes(factoryId).values()) };
+  cache.set(factoryId, r);
+  return r;
+}
+
+/**
+ * Bahnhof einer Plattform: angedockt (wie im Spiel) oder – nur für ältere, nicht angedockte Plattformen –
+ * die alte Zuordnung „Gehört zu“ bzw. der einzige Bahnhof der Fabrik.
+ */
+export function platformStation(d: Doc, n: NodeEntity): { station?: string; docked: boolean } {
+  const dk = factoryDocks(d, n.factoryId).docks.get(n.id);
+  if (dk) return { station: dk.station, docked: true };
+  const nodes = d.nodes(n.factoryId);
+  if (n.station && nodes.get(n.station)?.building === TRAIN_STATION) return { station: n.station, docked: false };
+  const trains = [...nodes.values()].filter((x) => x.kind === 'station' && x.building === TRAIN_STATION);
+  return { station: trains.length === 1 ? trains[0].id : undefined, docked: false };
+}
+
 export interface CargoNode { node: NodeEntity; load: boolean; unload: boolean }
 /** Lade-/Entladestellen eines Halts: beim Bahnhof seine Frachtplattformen, sonst die Station selbst. */
 export function stopCargo(d: Doc, stop: RouteStop): CargoNode[] {
@@ -201,12 +234,9 @@ export function stopCargo(d: Doc, stop: RouteStop): CargoNode[] {
   const s = nodes.get(stop.node);
   if (!s || s.kind !== 'station') return [];
   if (s.building === TRAIN_STATION) {
-    const trains = [...nodes.values()].filter((n) => n.kind === 'station' && n.building === TRAIN_STATION);
     const out: CargoNode[] = [];
     for (const n of nodes.values()) {
-      if (!isPlatform(n)) continue;
-      // Ohne Zuordnung gehört eine Plattform zum einzigen Bahnhof der Fabrik
-      if (n.station ? n.station !== s.id : trains.length !== 1) continue;
+      if (!isPlatform(n) || platformStation(d, n).station !== s.id) continue;
       const m = modeOf(n);
       out.push({ node: n, load: m === 'load', unload: m === 'unload' });
     }

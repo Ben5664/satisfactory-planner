@@ -7,6 +7,7 @@ import { BELTS, PIPES, CRAFTABLE_ITEMS, RESOURCES, BUILDINGS, RECIPES, MAX_TIER,
 import { tierFor } from '../game/layout';
 import { ports, portPos, portItem, isLogistic } from '../game/geometry';
 import { getLang } from '../game/data';
+import { dockPosition, targetStation } from './trainActions';
 
 /** Ein Lösungsvorschlag zu einem Problem – mit Knopf, wenn er sich direkt umsetzen lässt. */
 export interface Fix { text: string; label?: string; apply?: () => void }
@@ -253,6 +254,18 @@ export function suggestFixes(factoryId: string, is: Issue): Fix[] {
     case 'portType':
       if (is.edge) fixes.push({ text: L('Band und Rohr passen nicht zusammen: Verbindung entfernen und an den richtigen Anschluss legen.', 'Belt and pipe do not match: remove the connection and use the right port.'), label: L('Entfernen', 'Remove'), apply: () => doc.del([is.edge!]) });
       break;
+    case 'notDocked': {
+      if (!n) break;
+      const st = targetStation(n);
+      const pos = st ? dockPosition(n) : null;
+      if (st && pos) fixes.push({
+        text: L(`Plattform direkt an den Bahnhof „${st.label || 'Bahnhof'}“ schieben – wie im Spiel hängen Plattformen hintereinander am Gleis.`,
+          `Move the platform onto train station "${st.label || 'Train station'}" – like in-game, platforms sit in a row along the track.`),
+        label: L('Andocken', 'Dock'), apply: () => doc.patch<NodeEntity>(n.id, pos),
+      });
+      else fixes.push({ text: L('Setze einen Bahnhof und schiebe die Plattform direkt daneben (gleiche Richtung, am Gleis).', 'Place a train station and put the platform right next to it (same direction, along the track).') });
+      break;
+    }
     case 'noRecipe': case 'noFuel':
       if (n) fixes.push({ text: is.kind === 'noRecipe' ? L('Rezept im Inspektor auswählen.', 'Pick a recipe in the inspector.') : L('Brennstoff im Inspektor auswählen.', 'Pick a fuel in the inspector.'), label: L('Auswählen', 'Select'), apply: () => useUI.getState().select([n.id]) });
       break;

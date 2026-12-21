@@ -17,7 +17,7 @@ export type Rates = Record<string, number>;
 export type IssueKind =
   | 'noRecipe' | 'noInput' | 'starved' | 'beltIn' | 'beltOut' | 'blocked' | 'unconnectedOut'
   | 'wrongItem' | 'portType' | 'beltLimit' | 'target' | 'noFuel' | 'unused' | 'supplyShort'
-  | 'routeFull' | 'routeUnwanted' | 'routeShort' | 'noRoute';
+  | 'routeFull' | 'routeUnwanted' | 'routeShort' | 'noRoute' | 'notDocked';
 
 export interface Issue { kind: IssueKind; node?: string; edge?: string; item?: string; a?: number; b?: number; tier?: number }
 

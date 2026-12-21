@@ -8,6 +8,7 @@ import { Inspector } from './ui/Inspector';
 import { Planner } from './ui/Planner';
 import { HubDialog } from './ui/HubDialog';
 import { SftImportDialog } from './ui/SftImportDialog';
+import { TrainLinkDialog } from './ui/TrainLinkDialog';
 import { Overview } from './ui/Overview';
 import { GlobalPlan } from './ui/GlobalPlan';
 import { CompactView } from './ui/CompactView';
@@ -23,6 +24,7 @@ export default function App() {
   const plannerOpen = useUI((s) => s.plannerOpen);
   const hubOpen = useUI((s) => s.hubOpen);
   const sftOpen = useUI((s) => s.sftOpen);
+  const trainLink = useUI((s) => s.trainLink);
   const planMode = useUI((s) => s.planMode);
   const legal = useLegalPage();
 
@@ -53,6 +55,7 @@ export default function App() {
       {plannerOpen && <Planner />}
       {hubOpen && <HubDialog />}
       {sftOpen && <SftImportDialog />}
+      {trainLink && <TrainLinkDialog />}
     </div>
   );
 }

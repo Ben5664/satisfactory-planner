@@ -310,6 +310,7 @@ ol.stops li.bad { box-shadow: inset 2px 0 0 var(--bad); }
 .rchip { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
 .gp-route { cursor: pointer; }
 .gp-st { font: 11px var(--font); }
+.gp-stopno { font: 700 11px var(--font-cond); fill: #0b0d0f; pointer-events: none; }
 small.bad { color: var(--bad); }
 .gplan .canvas-hint { right: 336px; }
 
@@ -493,3 +494,23 @@ button.primary .ico-svg { stroke-width: 2.2; }
 .panel.danger-zone::before { border-color: var(--bad); }
 .panel.danger-zone h3::before { background: var(--bad); }
 .legal-inner h1, .legal-inner h2 { font-family: var(--font-cond); text-transform: uppercase; letter-spacing: .05em; }
+
+/* Zughalt im Inspektor: Andock-Zustand, Plattformliste, Fahrtrichtung der Route */
+.dock-ok, .dock-bad { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 6px 8px; border: 1px solid var(--line); background: var(--panel2); font-size: 12.5px; }
+.dock-ok { cursor: pointer; border-left: 3px solid var(--good); } .dock-ok svg { color: var(--good); }
+.dock-bad { border-left: 3px solid var(--bad); color: var(--text); } .dock-bad svg { color: var(--bad); flex: none; }
+.dock-bad button { margin-left: auto; }
+.pl-no { font-family: var(--font-cond); font-size: 12px; background: var(--panel3); padding: 0 5px; min-width: 24px; text-align: center; }
+li.stop-route .grow { white-space: normal; }
+.route-dir { display: block; font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+.route-dir b { color: var(--accent); font-weight: 600; }
+/* Knopf „Per Zug“ in den Ein-/Ausgängen der Fabrik */
+.rate .tl-btn { margin-left: 6px; display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; font-size: 11px; font-family: var(--font-cond); text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; }
+.rate .tl-btn:hover { border-color: var(--accent); color: var(--accent2); }
+.rate .via-train { margin-left: 6px; opacity: .8; }
+.train-dialog .tl-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.train-dialog .tl-head b { font-size: 15px; }
+.train-dialog .tl-sum { background: var(--panel2); border: 1px solid var(--line); border-left: 3px solid var(--accent); padding: 8px 10px; margin: 4px 0 10px; font-size: 12.5px; }
+.train-dialog .seg { flex-wrap: wrap; }
+.tl-partners { list-style: none; margin: 4px 0 8px 22px; padding: 0; font-size: 12.5px; }
+.tl-partners li { padding: 2px 0; }

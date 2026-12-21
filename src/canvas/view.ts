@@ -2,7 +2,8 @@ import { doc } from '../model/doc';
 import type { EdgeEntity, LineEntity, NodeEntity } from '../model/types';
 import { uid } from '../model/types';
 import { BUILDINGS, FOUNDATION, RECIPES, extractRate, fmt, itemColor, itemName, recipeName, buildingName, getLang, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER } from '../game/data';
-import { factoryResult } from '../game/calc';
+import { factoryResult, factoryDocks } from '../game/calc';
+import { stopsAt } from '../ui/trainActions';
 import type { SimResult } from '../game/sim';
 import { footprint, nodeBuilding, ports, portPos, portItem, route, snap, rotOf, frontDir, isLogistic, isJunction, connectDir, polyLength, rotateGroup, type Route, type PortPos } from '../game/geometry';
 import { useUI, remote, cameras, type Camera, type PlaceSpec } from '../state/ui';
@@ -11,7 +12,7 @@ import { SESSION_ID } from '../sync/backend';
 import { t, issueText } from '../i18n';
 import { iconImg, onIconLoad } from './iconCache';
 import { recipeDef, isPowerItem } from '../game/power';
-import { hasMode, modeOf, TRAIN_STATION, FREIGHT_PLATFORM, FLUID_PLATFORM, EMPTY_PLATFORM } from '../game/transport';
+import { hasMode, modeOf, TRAIN_STATION, FREIGHT_PLATFORM, FLUID_PLATFORM, EMPTY_PLATFORM, isTrainPart, isPlatform, dockSnap } from '../game/transport';
 
 const BUILDING_TINT: Record<string, string> = {
   Desc_SmelterMk1_C: '#453d37', Desc_FoundryMk1_C: '#483935', Desc_ConstructorMk1_C: '#363f4d', Desc_AssemblerMk1_C: '#3a4254',
@@ -395,6 +396,25 @@ export class FactoryCanvas {
 
   private snapStep() { return useUI.getState().snap8 ? FOUNDATION / 2 : 1; }
 
+  /** Beim Verschieben: Zughalt-Teile rasten an nicht mitbewegten Bahnhöfen/Plattformen ein. */
+  private dockMove(d: { ids: string[]; dx: number; dy: number }) {
+    const nodes = doc.nodes(this.factoryId!);
+    const moving = new Set(d.ids);
+    const parts = d.ids.map((id) => nodes.get(id)).filter((n): n is NodeEntity => !!n && isTrainPart(n));
+    if (!parts.length || parts.length > 40) return;
+    const others = [...nodes.values()].filter((n) => !moving.has(n.id) && isTrainPart(n));
+    if (!others.length) return;
+    let best: { dx: number; dy: number; dist: number } | null = null;
+    for (const p of parts) {
+      const q = { ...p, x: p.x + d.dx, y: p.y + d.dy };
+      const r = dockSnap(q, others, 6);
+      if (!r) continue;
+      const dist = Math.hypot(r.x - q.x, r.y - q.y);
+      if (!best || dist < best.dist) best = { dx: r.x - q.x, dy: r.y - q.y, dist };
+    }
+    if (best) { d.dx += best.dx; d.dy += best.dy; }
+  }
+
   /** Gebäude, wie es an der Mausposition platziert würde. */
   ghost(spec: PlaceSpec, wx: number, wy: number): NodeEntity {
     const n: NodeEntity = {
@@ -407,6 +427,12 @@ export class FactoryCanvas {
     // Mittelpunkt einrasten (bei Fundament-Raster auf halbe Fundamente, wie im Spiel)
     n.x = snap(wx, step) - w / 2; n.y = snap(wy, step) - h / 2;
     if (step === 1) { n.x = Math.round(n.x); n.y = Math.round(n.y); }
+    // Bahnhof/Plattformen rasten wie im Spiel am Gleis eines vorhandenen Zughalts ein
+    if (isTrainPart(n) && this.factoryId) {
+      n.h = useUI.getState().level || undefined;
+      const d = dockSnap(n, doc.nodes(this.factoryId).values());
+      if (d) { n.x = d.x; n.y = d.y; }
+    }
     return n;
   }
 
@@ -493,6 +519,7 @@ export class FactoryCanvas {
     } else if (d.k === 'move') {
       const step = ui.snap8 ? FOUNDATION / 2 : 1;
       d.dx = snap(w.x - d.wx, step); d.dy = snap(w.y - d.wy, step);
+      this.dockMove(d);
       if (!d.moved && Math.hypot(w.x - d.wx, w.y - d.wy) * this.cam.z > 3) d.moved = true;
       if (d.moved) sendEphemeral({ t: 'drag', sid: SESSION_ID, factoryId: this.factoryId, ids: d.ids, dx: d.dx, dy: d.dy });
       this.invalidate();
@@ -925,6 +952,7 @@ export class FactoryCanvas {
     }
     if (this.stackLevel.size) detailed.sort((a, b) => (this.stackLevel.get(a.id) || 0) - (this.stackLevel.get(b.id) || 0));
     for (const n of detailed) this.drawNode(n, sim, sel.has(n.id), this.hover.node === n.id, dim(n), lines.get(n.lineId || '')?.color);
+    this.drawStations(detailed, shifted);
 
     // Förderlifte (Band zwischen verschiedenen Höhen)
     if (lifts.length) {
@@ -1343,6 +1371,90 @@ export class FactoryCanvas {
       case 'source': case 'sink': return (n.item ? itemName(n.item) : '–') + ' · ' + (n.kind === 'source' ? t('source') : t('sink'));
       default: return buildingName(nodeBuilding(n) || '');
     }
+  }
+
+  /**
+   * Zughalte und Stationen: Rahmen um Bahnhof + angedockte Plattformen, Nummern P1/P2, großer Pfeil für
+   * Beladen/Entladen, lose Plattformen gestrichelt rot, Routen-Schild mit Haltnummer und Fahrtrichtung.
+   */
+  private drawStations(detailed: NodeEntity[], shifted: { get(id: string): NodeEntity | undefined }) {
+    const z = this.cam.z;
+    if (z < 0.9) return;
+    const ctx = this.ctx;
+    const { docks, halts } = factoryDocks(doc, this.factoryId!);
+    const box = (n: NodeEntity) => { const [w, h] = footprint(n); const a = this.toScreen(n.x, n.y); return { x: a.x, y: a.y, w: w * z, h: h * z }; };
+    const signs: { x: number; y: number; n: NodeEntity }[] = [];
+    for (const n0 of detailed) {
+      if (n0.kind !== 'station') continue;
+      const n = shifted.get(n0.id) || n0;
+      if (n.building === TRAIN_STATION) {
+        // Rahmen um den ganzen Zughalt
+        const parts = [n, ...(halts.get(n.id)?.platforms || []).map((p) => shifted.get(p.id) || p)];
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        for (const p of parts) { const b = box(p); x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); }
+        const st = stopsAt(n);
+        const m = Math.max(3, 0.8 * z);
+        ctx.strokeStyle = st[0]?.route.color || '#8c929a'; ctx.lineWidth = 2; ctx.setLineDash(st.length ? [] : [6, 4]);
+        ctx.globalAlpha = 0.9;
+        ctx.strokeRect(x0 - m, y0 - m, x1 - x0 + 2 * m, y1 - y0 + 2 * m);
+        ctx.setLineDash([]); ctx.globalAlpha = 1;
+        signs.push({ x: x0 - m, y: y0 - m, n });
+      } else if (isPlatform(n) || n.building === EMPTY_PLATFORM) {
+        const b = box(n);
+        const dk = docks.get(n.id);
+        if (!dk) {
+          ctx.strokeStyle = BAD_COL; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
+          ctx.strokeRect(b.x - 2, b.y - 2, b.w + 4, b.h + 4); ctx.setLineDash([]);
+        }
+        const small = Math.min(b.w, b.h);
+        if (small < 14) continue;
+        // Nummer am Zughalt, nah am Gleis
+        const [l, w] = footprint({ ...n, rot: 0 });
+        const bp = this.localPt(n, l / 2, Math.min(w * 0.3, 10));
+        if (dk) this.badge(bp.x, bp.y, `P${dk.idx}`, '#4a525c', '#eef0f2');
+        else this.badge(bp.x, bp.y, t('notDockedShort'), BAD_COL, '#1a0d0d');
+        if (!isPlatform(n)) continue;
+        // Pfeil: Beladen = vom Band zum Gleis, Entladen = vom Gleis zum Band
+        const load = modeOf(n) === 'load';
+        const ya = w * 0.85, yb = w * 0.45;
+        const p0 = this.localPt(n, l / 2, load ? ya : yb), p1 = this.localPt(n, l / 2, load ? yb : ya);
+        const col = load ? OUT_COL : IN_COL;
+        const ang = Math.atan2(p1.y - p0.y, p1.x - p0.x), hw = Math.max(4, Math.min(16, l * z * 0.22));
+        ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = Math.max(2, hw * 0.45); ctx.globalAlpha = 0.85;
+        ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x - Math.cos(ang) * hw, p1.y - Math.sin(ang) * hw); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(p1.x, p1.y);
+        ctx.lineTo(p1.x - Math.cos(ang) * hw * 1.6 + Math.sin(ang) * hw, p1.y - Math.sin(ang) * hw * 1.6 - Math.cos(ang) * hw);
+        ctx.lineTo(p1.x - Math.cos(ang) * hw * 1.6 - Math.sin(ang) * hw, p1.y - Math.sin(ang) * hw * 1.6 + Math.cos(ang) * hw);
+        ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1;
+      } else {
+        const b = box(n);
+        signs.push({ x: b.x, y: b.y - 2, n });
+      }
+    }
+    // Routen-Schilder über dem Halt: Farbe, Name, Halt x/y, Fahrtrichtung
+    if (z < 1.6) return;
+    ctx.font = '600 12px Barlow, system-ui, sans-serif'; ctx.textBaseline = 'middle';
+    for (const sg of signs) {
+      const st = stopsAt(sg.n);
+      const rows = st.length ? st.map((s) => ({ col: s.route.color, text: `${s.route.name} · ${t('stopOf').replace('{a}', String(s.idx)).replace('{b}', String(s.total))}${s.next ? ` → ${s.next}` : ''}` }))
+        : [{ col: '#626870', text: t('noRouteShort') }];
+      let y = sg.y - 4 - rows.length * 20;
+      for (const r of rows) {
+        const tw = ctx.measureText(r.text).width;
+        ctx.fillStyle = 'rgba(12,14,16,0.92)'; ctx.fillRect(sg.x, y, tw + 22, 18);
+        ctx.fillStyle = r.col; ctx.fillRect(sg.x, y, 4, 18); ctx.fillRect(sg.x + 8, y + 5, 8, 8);
+        ctx.fillStyle = st.length ? '#eef0f2' : '#8c929a'; ctx.fillText(r.text, sg.x + 20, y + 9.5);
+        y += 20;
+      }
+    }
+  }
+
+  private badge(cx: number, cy: number, text: string, bg: string, fg: string) {
+    const ctx = this.ctx;
+    ctx.font = '700 12px Barlow, system-ui, sans-serif'; ctx.textBaseline = 'middle';
+    const tw = ctx.measureText(text).width;
+    ctx.fillStyle = bg; ctx.fillRect(cx - tw / 2 - 6, cy - 9, tw + 12, 18);
+    ctx.fillStyle = fg; ctx.fillText(text, cx - tw / 2, cy + 0.5);
   }
 
   /** Bildschirmpunkt zu lokalen Gebäudekoordinaten (Drehung 0: x entlang der Länge, y quer) */

@@ -94,3 +94,114 @@ export function parseTrip(v: string): number {
   if (!m) return NaN;
   return m[2] !== undefined ? +m[1] * 60 + +m[2] : +m[1];
 }
+
+/* ───────────── Andocken: Bahnhof und Plattformen wie im Spiel ─────────────
+ * Im Spiel hängen Plattformen direkt hintereinander am Bahnhof, das Gleis läuft durch.
+ * Hier gilt dasselbe: gleiche Drehung, gleiche Höhe, entlang des Gleises (lokale x-Achse)
+ * genau aneinander. Ein Zughalt = Bahnhof + alle Plattformen, die über eine Kette daran hängen.
+ */
+const TRAIN_PARTS = new Set([TRAIN_STATION, FREIGHT_PLATFORM, FLUID_PLATFORM, EMPTY_PLATFORM]);
+export const isTrainPart = (n: NodeEntity) => n.kind === 'station' && TRAIN_PARTS.has(n.building || '');
+
+const rot4 = (n: NodeEntity) => { const r = n.rot ?? 0; return r === 90 ? 1 : ((r % 4) + 4) % 4; };
+/** Länge entlang des Gleises (lokal x) und Richtung des Gleises in Weltkoordinaten */
+function trackAxis(n: NodeEntity): { len: number; dx: number; dy: number; cx: number; cy: number } {
+  const b = BUILDINGS[n.building || ''];
+  const l = b?.l || 16, w = b?.w || 34;
+  const r = rot4(n);
+  let dx = 1, dy = 0;
+  for (let k = 0; k < r; k++) [dx, dy] = [-dy, dx];
+  const [fx, fy] = r % 2 ? [w, l] : [l, w];
+  return { len: l, dx, dy, cx: n.x + fx / 2, cy: n.y + fy / 2 };
+}
+
+const DOCK_TOL = 0.6;
+
+/** Liegt b direkt vor (+1) oder hinter (-1) a am selben Gleis? 0 = nicht angedockt */
+export function dockSide(a: NodeEntity, b: NodeEntity): -1 | 0 | 1 {
+  if (rot4(a) !== rot4(b) || Math.abs((a.h || 0) - (b.h || 0)) > 0.5) return 0;
+  const A = trackAxis(a), B = trackAxis(b);
+  const d = (A.len + B.len) / 2;
+  const ex = B.cx - A.cx, ey = B.cy - A.cy;
+  if (Math.abs(ex - A.dx * d) < DOCK_TOL && Math.abs(ey - A.dy * d) < DOCK_TOL) return 1;
+  if (Math.abs(ex + A.dx * d) < DOCK_TOL && Math.abs(ey + A.dy * d) < DOCK_TOL) return -1;
+  return 0;
+}
+
+export interface TrainDock {
+  /** Bahnhof, an dem die Plattform (über die Kette) hängt */
+  station: string;
+  /** 1 = direkt am Bahnhof, 2 = dahinter … */
+  idx: number;
+}
+
+export interface TrainHalt {
+  station: NodeEntity;
+  /** angedockte Plattformen, nach Abstand zum Bahnhof */
+  platforms: NodeEntity[];
+}
+
+/**
+ * Welche Plattform hängt an welchem Bahnhof? Eine Plattform zwischen zwei Bahnhöfen gehört zum näheren
+ * (bei Gleichstand zum ersten). Leere Plattformen verlängern die Kette, laden aber nichts.
+ */
+export function computeDocks(nodes: Iterable<NodeEntity>): { docks: Map<string, TrainDock>; halts: Map<string, TrainHalt> } {
+  const parts = [...nodes].filter(isTrainPart);
+  const docks = new Map<string, TrainDock>();
+  const halts = new Map<string, TrainHalt>();
+  if (!parts.length) return { docks, halts };
+  // Nachbarn über ein Raster der Mittelpunkte finden (schnell auch bei vielen Plattformen)
+  const key = (x: number, y: number) => `${Math.round(x / 4)}|${Math.round(y / 4)}`;
+  const grid = new Map<string, NodeEntity[]>();
+  for (const p of parts) { const a = trackAxis(p); const k = key(a.cx, a.cy); (grid.get(k) || grid.set(k, []).get(k)!).push(p); }
+  const neighbours = (p: NodeEntity) => {
+    const a = trackAxis(p), out: NodeEntity[] = [];
+    for (const s of [1, -1]) {
+      const x = a.cx + a.dx * a.len * s, y = a.cy + a.dy * a.len * s;
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+        const cell = grid.get(`${Math.round(x / 4) + i}|${Math.round(y / 4) + j}`);
+        if (cell) for (const q of cell) if (q !== p && !out.includes(q) && dockSide(p, q)) out.push(q);
+      }
+    }
+    return out;
+  };
+  const stations = parts.filter((p) => p.building === TRAIN_STATION);
+  // Breitensuche von allen Bahnhöfen gleichzeitig: jede Plattform bekommt den nächsten Bahnhof
+  let front: { n: NodeEntity; st: string }[] = stations.map((s) => ({ n: s, st: s.id }));
+  for (const s of stations) halts.set(s.id, { station: s, platforms: [] });
+  const seen = new Set(stations.map((s) => s.id));
+  for (let depth = 1; front.length; depth++) {
+    const next: typeof front = [];
+    for (const { n, st } of front) for (const q of neighbours(n)) {
+      if (seen.has(q.id) || q.building === TRAIN_STATION) continue;
+      seen.add(q.id);
+      docks.set(q.id, { station: st, idx: depth });
+      halts.get(st)!.platforms.push(q);
+      next.push({ n: q, st });
+    }
+    front = next;
+  }
+  return { docks, halts };
+}
+
+/** Andock-Stellen (oben links) für ein Bauteil `n` an allen anderen Zughalt-Teilen */
+export function dockSnap(n: NodeEntity, others: Iterable<NodeEntity>, maxDist = 8): { x: number; y: number } | null {
+  if (!isTrainPart(n)) return null;
+  const me = trackAxis(n);
+  const list = [...others].filter((o) => o.id !== n.id && isTrainPart(o));
+  // belegte Stellen überspringen
+  const taken = (cx: number, cy: number) => list.some((o) => { const q = trackAxis(o); return Math.abs(q.cx - cx) < DOCK_TOL && Math.abs(q.cy - cy) < DOCK_TOL; });
+  let best: { x: number; y: number; d: number } | null = null;
+  for (const o of list) {
+    if (o.id === n.id || !isTrainPart(o) || rot4(o) !== rot4(n) || Math.abs((o.h || 0) - (n.h || 0)) > 0.5) continue;
+    const A = trackAxis(o);
+    const d = (A.len + me.len) / 2;
+    for (const s of [1, -1]) {
+      const cx = A.cx + A.dx * d * s, cy = A.cy + A.dy * d * s;
+      const dist = Math.hypot(cx - me.cx, cy - me.cy);
+      if (dist > maxDist || taken(cx, cy)) continue;
+      if (dist <= maxDist && (!best || dist < best.d)) best = { x: n.x + (cx - me.cx), y: n.y + (cy - me.cy), d: dist };
+    }
+  }
+  return best && best.d > 1e-6 ? { x: best.x, y: best.y } : best ? { x: n.x, y: n.y } : null;
+}

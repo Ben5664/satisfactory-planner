@@ -25,6 +25,8 @@ interface UIState {
   hubOpen: boolean;
   /** Import aus satisfactorytools.com */
   sftOpen: boolean;
+  /** Dialog „Bahnanbindung planen“ */
+  trainLink: { factoryId: string; item: string; dir: 'load' | 'unload' } | null;
   plannerPreset?: { item: string; rate: number };
   plannerAt?: { x: number; y: number };
   focusLine: string | null;
@@ -58,6 +60,7 @@ export const useUI = create<UIState>((set) => ({
   plannerOpen: false,
   hubOpen: false,
   sftOpen: false,
+  trainLink: null,
   focusLine: null,
   routeId: null,
   planMode: typeof localStorage !== 'undefined' && localStorage.getItem('sp.planMode') === 'compact' ? 'compact' : 'detail',

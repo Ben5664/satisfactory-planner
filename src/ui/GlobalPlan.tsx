@@ -62,6 +62,7 @@ export function GlobalPlan() {
       const outs = [...outItems].sort((a, b) => itemName(a).localeCompare(itemName(b))).map((item, k) => ({ item, rate: outIO.sup[item] || 0, y: HEAD + 10 + (ins.length + k) * ROW + ROW / 2 + (ins.length ? 6 : 0) }));
       // Haltestationen (Bahnhof, Drohnenlandeplatz, Lkw-Station) mit Lade-/Entlademenge
       const sum = (r: Record<string, number>) => Object.values(r).reduce((a, b) => a + b, 0);
+      const loaded: Record<string, number> = {};
       const io0 = HEAD + 10 + (ins.length + outs.length) * ROW + (ins.length && outs.length ? 6 : 0) + (ins.length || outs.length ? 6 : 0);
       const stations: StationRow[] = [...doc.nodes(f.id).values()].filter(isStopStation)
         .sort((a, b) => stationName(a).localeCompare(stationName(b)))
@@ -70,7 +71,7 @@ export function GlobalPlan() {
           for (const c of stopCargo(doc, { factoryId: f.id, node: n.id })) {
             const nr = res.nodes.get(c.node.id);
             if (!nr) continue;
-            if (c.load) load += sum(nr.in);
+            if (c.load) { load += sum(nr.in); for (const it in nr.in) loaded[it] = (loaded[it] || 0) + nr.in[it]; }
             if (c.unload) unload += sum(nr.out);
           }
           const icon = Object.values(VEHICLES).find((v) => v.station === n.building)?.img || n.building || '';
@@ -80,7 +81,9 @@ export function GlobalPlan() {
       const h = HEAD + 14 + Math.max(1, rows) * ROW + (ins.length && outs.length ? 6 : 0) + (stations.length && (ins.length || outs.length) ? 6 : 0);
       // Hauptprodukt (größter Ausgang) als Symbol im Kopf; Lager zeigen ihr eigenes Zeichen
       const surplus = new Set([...doc.nodes(f.id).values()].filter((n) => n.kind === 'sink' && n.label === 'surplus' && n.item).map((n) => n.item!));
-      const main = f.hub ? undefined : [...outs].sort((a, b) => +surplus.has(a.item) - +surplus.has(b.item) || b.rate - a.rate)[0]?.item;
+      // Was per Zug/Drohne/Lkw abfährt, zählt wie ein Ausgang
+      const cands = [...outs.map((o) => ({ item: o.item, rate: o.rate })), ...Object.entries(loaded).map(([item, rate]) => ({ item, rate }))];
+      const main = f.hub ? undefined : cands.sort((a, b) => +surplus.has(a.item) - +surplus.has(b.item) || b.rate - a.rate)[0]?.item;
       boxes.push({ f, x: f.gx ?? 40 + (i % 4) * (W + 110), y: f.gy ?? 40 + Math.floor(i / 4) * 260, h, ins, outs, stations, main });
     });
     return { boxes, byId: new Map(boxes.map((b) => [b.f.id, b])) };
@@ -232,6 +235,17 @@ export function GlobalPlan() {
                   <g key={g.i}>
                     <line x1={g.x1} y1={g.y1} x2={g.x2} y2={g.y2} stroke="transparent" strokeWidth={14} />
                     <line x1={g.x1} y1={g.y1} x2={g.x2} y2={g.y2} stroke={r.color} strokeWidth={on ? 6 : 4} strokeDasharray="14 6" strokeLinecap="round" />
+                    {/* Fahrtrichtung: Pfeile entlang des sichtbaren Abschnitts */}
+                    {(() => {
+                      const len = Math.hypot(g.x2 - g.x1, g.y2 - g.y1) * Math.max(0, g.t1 - g.t0);
+                      const n = Math.max(1, Math.min(6, Math.floor(len / 150)));
+                      return Array.from({ length: n }, (_, k) => {
+                        const f = g.t0 + (g.t1 - g.t0) * ((k + 0.5) / n) * 0.999;
+                        if (n === 1 && g === segs[0]) return null;
+                        const x = g.x1 + (g.x2 - g.x1) * f, y = g.y1 + (g.y2 - g.y1) * f;
+                        return <path key={k} d="M-7,-7 L7,0 L-7,7 L-3,0 Z" fill={r.color} stroke="#0b0d0f" strokeWidth={1} transform={`translate(${x},${y}) rotate(${(g.ang * 180) / Math.PI})`} />;
+                      });
+                    })()}
                   </g>
                 ))}
                 {segs.map((g) => {
@@ -348,11 +362,19 @@ export function GlobalPlan() {
                 {b.stations.length > 0 && (b.ins.length > 0 || b.outs.length > 0) && <line x1={10} x2={W - 10} y1={b.stations[0].y - ROW / 2 - 3} y2={b.stations[0].y - ROW / 2 - 3} stroke="var(--line)" />}
                 {b.stations.map((q) => {
                   const rs = routes.filter((r) => r.stops.some((s) => s.factoryId === b.f.id && s.node === q.n.id));
+                  // Haltnummer je Route (1 = erster Halt), damit Reihenfolge und Richtung ablesbar sind
+                  const nums = rs.flatMap((r) => r.stops.map((s, i) => (s.factoryId === b.f.id && s.node === q.n.id ? { r, i: i + 1 } : null)).filter((x): x is { r: typeof r; i: number } => !!x));
                   return (
                     <g key={'s' + q.n.id}>
                       <title>{stationName(q.n) + (rs.length ? ' – ' + rs.map((r) => r.name).join(', ') : ' – ' + t('noRouteYet'))}</title>
                       <image href={iconUrl(q.icon)} x={12} y={q.y - 9} width={18} height={18} /><text x={34} y={q.y + 4} className="gp-port" fill={rs.length ? '#e6e8eb' : 'var(--muted)'}>{clipText(stationName(q.n), 17)}</text>
-                      {rs.slice(0, 4).map((r, k) => <circle key={r.id} cx={W - 110 + k * 9} cy={q.y} r={3.5} fill={r.color} />)}
+                      {nums.slice(0, 3).map((x, k) => (
+                        <g key={x.r.id + x.i} transform={`translate(${W - 128 + k * 19},${q.y})`}>
+                          <title>{`${x.r.name} · ${t('stopOf').replace('{a}', String(x.i)).replace('{b}', String(x.r.stops.length))}`}</title>
+                          <rect x={-8} y={-8} width={16} height={16} rx={1} fill={x.r.color} />
+                          <text x={0} y={4} textAnchor="middle" className="gp-stopno">{x.i}</text>
+                        </g>
+                      ))}
                       <text x={W - 14} y={q.y + 4} textAnchor="end" className="gp-st" fill="var(--muted)">
                         {q.load > 1e-6 && <tspan fill="#e6e8eb">⬆{fmt(q.load)}</tspan>}
                         {q.unload > 1e-6 && <tspan fill="#e6e8eb" dx={q.load > 1e-6 ? 6 : 0}>⬇{fmt(q.unload)}</tspan>}
