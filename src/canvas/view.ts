@@ -27,7 +27,7 @@ const IN_COL = '#5fb0ff', OUT_COL = '#f5a028', SEL_COL = '#ffb46b', BAD_COL = '#
 const ZERO2: [number, number] = [0, 0];
 const IDLE_COL = '#9aa3b0';
 const JUNC_COL = '#7fb4dc';
-const PURITY_COL = { impure: '#e08a5f', normal: '#e3c75c', pure: '#7ad37a' } as const;
+const PURITY_COL = { impure: '#e08a5f', normal: '#e3c75c', pure: '#7ad37a', variable: '#9aa4b0' } as const;
 const CELL = 64;
 /** Darstellungs-Versatz je Stapelebene (m): Übereinander-Gebautes liegt sichtbar versetzt wie ein Kartenstapel */
 const STACK = 1.2;
@@ -1101,7 +1101,7 @@ export class FactoryCanvas {
         const fs = Math.max(8, Math.min(12, small / 6));
         ctx.font = `700 ${Math.round(fs)}px Barlow, system-ui, sans-serif`;
         ctx.textBaseline = 'middle';
-        const label = sw >= 70 ? t(pur) : pur === 'impure' ? 'U' : pur === 'pure' ? 'R' : 'N';
+        const label = sw >= 70 ? t(pur) : pur === 'impure' ? 'U' : pur === 'pure' ? 'R' : pur === 'variable' ? '?' : 'N';
         const tw = ctx.measureText(label).width;
         const ph = fs + 4, pw = tw + 8;
         const px = s.x + sw - pw - 4, py = s.y + 4;

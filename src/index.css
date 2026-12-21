@@ -514,3 +514,8 @@ li.stop-route .grow { white-space: normal; }
 .train-dialog .seg { flex-wrap: wrap; }
 .tl-partners { list-style: none; margin: 4px 0 8px 22px; padding: 0; font-size: 12.5px; }
 .tl-partners li { padding: 2px 0; }
+/* Planer-Vorschau: Ausgabe je Maschine */
+.planner .per-machine { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 2px 0 0 22px; font-size: 11.5px; color: var(--muted); }
+.planner .per-machine span { display: inline-flex; align-items: center; gap: 4px; }
+.planner .per-machine b { color: var(--text); font-weight: 600; }
+.planner .rate .range { display: block; }

@@ -66,7 +66,9 @@ export const CRAFTABLE_ITEMS = Object.keys(ITEMS)
 export const EXTRACTORS = Object.entries(BUILDINGS).filter(([, b]) => b.k === 'extractor').map(([id]) => id);
 export const GENERATORS = Object.entries(BUILDINGS).filter(([, b]) => b.k === 'generator').map(([id]) => id);
 
-export const PURITY = { impure: 0.5, normal: 1, pure: 2 } as const;
+/** variable: Vorkommen noch nicht festgelegt – gerechnet wie Normal, später im Inspektor einstellen */
+export const PURITY = { impure: 0.5, normal: 1, pure: 2, variable: 1 } as const;
+export const PURITY_KEYS = ['impure', 'normal', 'pure', 'variable'] as const;
 export type Purity = keyof typeof PURITY;
 
 export const POWER_EXP = 1.321928;

@@ -12,7 +12,7 @@ import { solvePlan, solveScaled, type PlanResult, type PlanRequest } from '../ga
 import { factoryResult, factoryIO, worldFlow } from '../game/calc';
 import { uid, type FactoryEntity, type FactoryLinkEntity, type NodeEntity } from '../model/types';
 import { buildFromPlan, LINE_COLORS, newLine } from '../game/layout';
-import { BUILDINGS, BELTS, PIPES, fmt, itemName, buildingName, machinePower, FOUNDATION, MAX_TIER, maxBelt, maxPipe, extractorFor, extractRate, buildingUnlocked, isFluid, unlockSet, type Purity } from '../game/data';
+import { BUILDINGS, BELTS, PIPES, fmt, itemName, buildingName, machinePower, FOUNDATION, MAX_TIER, maxBelt, maxPipe, extractorFor, extractRate, buildingUnlocked, isFluid, unlockSet, PURITY_KEYS, type Purity } from '../game/data';
 import { footprint, PRESSURIZER } from '../game/geometry';
 import { canvasRef } from './CanvasPane';
 import { STATUS_STYLE, statusLabel } from './factoryStatus';
@@ -169,10 +169,10 @@ export function Planner() {
     return s + machinePower(recipeDef(r.recipe)!.b, r.machines / m, 0, r.recipe) * m;
   }, 0) || 0;
   /** Abbaugebäude wie beim Bauen: so wenige wie möglich, Taktrate passend (inkl. Quellenkompressoren). */
-  const extractors = (it: string, v: number) => {
+  const extractors = (it: string, v: number, pur: Purity = purity) => {
     const b = extractorFor(it, tier, miner || undefined);
     if (!b) return { b, n: 0, power: 0 };
-    const per100 = extractRate(b, purity);
+    const per100 = extractRate(b, pur);
     const cap = Math.min(per100 * (maxClock / 100), isFluid(it) ? PIPES[pmax - 1] : BELTS[bmax - 1]);
     const n = cap > 0 ? Math.ceil(v / cap - 1e-6) : 0;
     let p = n ? machinePower(b, v / n / per100, 0) * n : 0;
@@ -213,7 +213,7 @@ export function Planner() {
             <div className="grid2">
               <div className="field"><label>{t('nodePurity')}</label>
                 <select value={purity} onChange={(e) => { setPurity(e.target.value as Purity); localStorage.setItem('sp.purity', e.target.value); }}>
-                  {(['impure', 'normal', 'pure'] as const).map((k) => <option key={k} value={k}>{t(k)}</option>)}
+                  {PURITY_KEYS.map((k) => <option key={k} value={k}>{t(k)}</option>)}
                 </select>
               </div>
               <div className="field"><label>Miner</label>
@@ -256,7 +256,17 @@ export function Planner() {
                       const def = recipeDef(r.recipe)!;
                       return (
                         <tr key={r.recipe}>
-                          <td><ItemIcon id={isGenRecipe(r.recipe) ? def.b : def.out[0][0]} size={18} />{planRecipeName(r.recipe)}{def.alt && <span className="tag">ALT</span>}{isGenRecipe(r.recipe) && <small className="muted"> · +{fmt(def.out[0][1] * r.machines)} MW</small>}</td>
+                          <td>
+                            <ItemIcon id={isGenRecipe(r.recipe) ? def.b : def.out[0][0]} size={18} />{planRecipeName(r.recipe)}{def.alt && <span className="tag">ALT</span>}{isGenRecipe(r.recipe) && <small className="muted"> · +{fmt(def.out[0][1] * r.machines)} MW</small>}
+                            {/* Ausgabe je Maschine (bei der angezeigten Taktrate) und gesamt */}
+                            <div className="per-machine">
+                              {def.out.filter(([it]) => !isPowerItem(it)).map(([it, a]) => {
+                                const per = a * (60 / def.t) * (r.machines / m);
+                                return <span key={it} title={itemName(it)}><ItemIcon id={it} size={14} />{fmt(per)}/min {t('perMachine')} <b>= {fmt(per * m)}/min</b></span>;
+                              })}
+                              {isGenRecipe(r.recipe) && <span>{fmt(def.out[0][1] * (r.machines / m))} MW {t('perMachine')}</span>}
+                            </div>
+                          </td>
                           <td className="muted"><ItemIcon id={def.b} size={16} />{buildingName(def.b)}</td>
                           <td className="num">{m}× @ {fmt((r.machines / m) * 100, 2)}%</td>
                         </tr>
@@ -267,8 +277,17 @@ export function Planner() {
                 <h4>{t('resultRaw')}</h4>
                 {Object.entries(res.mined).map(([it, v]) => {
                   const { b, n } = extractors(it, v);
+                  const varPur = purity === 'variable' && b && !BUILDINGS[b].noPurity;
+                  // Variabel: Anzahl je nach Vorkommen (unrein / normal / rein)
+                  const range = varPur ? (['impure', 'normal', 'pure'] as const).map((k) => `${extractors(it, v, k).n}× ${t(k).toLowerCase()}`).join(' · ') : '';
                   return (
-                    <div key={it} className="rate"><ItemIcon id={it} /><span>{itemName(it)}{b && <small className="muted"> · ≈{n}× {buildingName(b)}{BUILDINGS[b].noPurity ? '' : ` (${t(purity)})`}</small>}</span><b>{fmt(v)}</b></div>
+                    <div key={it} className="rate">
+                      <ItemIcon id={it} />
+                      <span>{itemName(it)}{b && <small className="muted"> · ≈{n}× {buildingName(b)}{BUILDINGS[b].noPurity ? '' : ` (${t(purity)})`}{n > 0 && <> · {fmt(v / n)}/min {t('perMachine')}</>}</small>}
+                        {varPur && <small className="muted range"> {t('minerRange')}: {range}</small>}
+                      </span>
+                      <b>{fmt(v)}</b>
+                    </div>
                   );
                 })}
                 {Object.entries(res.inputsUsed).map(([it, v]) => (

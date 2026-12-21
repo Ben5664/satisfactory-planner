@@ -9,7 +9,7 @@ import { useUI } from '../state/ui';
 import { useDocRev } from './hooks';
 import { t, issueText, fmtDuration } from '../i18n';
 import { storageFill } from '../game/hub';
-import { BUILDINGS, RECIPES, RESOURCES, fmt, itemName, buildingName, shardsFor, recipeName, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER, extractorFor, extractRate, unlockSet } from '../game/data';
+import { BUILDINGS, RECIPES, RESOURCES, fmt, itemName, buildingName, shardsFor, recipeName, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER, extractorFor, extractRate, unlockSet, PURITY_KEYS } from '../game/data';
 import { factoryResult, groupStats, worldFlow, type GroupStats, type Rates } from '../game/calc';
 import type { Issue } from '../game/sim';
 import { nodeBuilding, ports, SMART_SPLITTER, splitRule } from '../game/geometry';
@@ -377,9 +377,10 @@ function replaceByExtractor(n: NodeEntity) {
 function Purity({ n, p }: { n: NodeEntity; p(patch: Partial<NodeEntity>): void }) {
   return (
     <div className="field"><label>{t('purity')}</label>
-      <div className="seg">{(['impure', 'normal', 'pure'] as const).map((k) => (
-        <button key={k} disabled={doc.readOnly} className={(n.purity || 'normal') === k ? 'on' : ''} onClick={() => p({ purity: k })}>{t(k)}</button>
+      <div className="seg">{PURITY_KEYS.map((k) => (
+        <button key={k} disabled={doc.readOnly} className={(n.purity || 'normal') === k ? 'on' : ''} title={k === 'variable' ? t('variableHint') : undefined} onClick={() => p({ purity: k })}>{t(k)}</button>
       ))}</div>
+      {n.purity === 'variable' && <div className="muted small">{t('variableHint')}</div>}
     </div>
   );
 }
