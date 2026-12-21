@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Icon } from './Icon';
 import { ItemIcon } from './ItemIcon';
 import { iconUrl } from './icons';
 import { doc } from '../model/doc';
@@ -38,7 +39,7 @@ export function Sidebar() {
   return (
     <aside className="sidebar">
       <section>
-        <header><h3>{t('factories')}</h3>{!ro && <span><button className="icon" title={t('sftImportHint')} onClick={() => ui.set({ sftOpen: true })}>⇪</button><button className="icon" title={t('hubButtonHint')} onClick={() => ui.set({ hubOpen: true })}>🏬</button><button className="icon" title={t('newFactory')} onClick={addFactory}>＋</button></span>}</header>
+        <header><h3>{t('factories')}</h3>{!ro && <span><button className="icon" title={t('sftImportHint')} onClick={() => ui.set({ sftOpen: true })}><Icon name="import" /></button><button className="icon" title={t('hubButtonHint')} onClick={() => ui.set({ hubOpen: true })}>🏬</button><button className="icon" title={t('newFactory')} onClick={addFactory}>＋</button></span>}</header>
         <ul className="list">
           {factories.map((f) => (
             <li key={f.id} className={f.id === fid ? 'on' : ''} onClick={() => ui.setFactory(f.id)}>
@@ -48,16 +49,16 @@ export function Sidebar() {
                   onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') (e.target as HTMLInputElement).blur(); }} />
               ) : (
                 <>
-                  <span className="grow" onDoubleClick={() => !ro && setEditing(f.id)}>{f.hub ? (f.hubMode === 'store' ? '📦 ' : '🏬 ') : ''}{f.name}</span>
+                  <span className="grow" onDoubleClick={() => !ro && setEditing(f.id)}>{f.hub && <ItemIcon id={f.hubMode === 'store' ? 'Desc_StorageContainerMk2_C' : 'Desc_StorageContainerMk1_C'} size={16} />}{f.name}</span>
                   <StatusPill s={f.status} small />
                   <small className="muted">{doc.nodes(f.id).size}</small>
                   {!ro && f.id === fid && (
                     <span className="actions">
-                      <button className="icon" title={t('rename')} onClick={(e) => { e.stopPropagation(); setEditing(f.id); }}>✎</button>
+                      <button className="icon" title={t('rename')} onClick={(e) => { e.stopPropagation(); setEditing(f.id); }}><Icon name="edit" /></button>
                       <button className="icon" title={t('delete')} onClick={(e) => {
                         e.stopPropagation();
                         if (confirm(`${f.name}: ${t('deleteConfirm')}`)) { doc.deleteFactory(f.id); ui.setFactory(doc.factories()[0]?.id ?? null); }
-                      }}>🗑</button>
+                      }}><Icon name="trash" /></button>
                     </span>
                   )}
                 </>
@@ -115,18 +116,18 @@ function LineItem({ l, factoryId, selCount, startEdit, onEdited }: { l: LineEnti
       ) : (
         <span className="grow" onDoubleClick={() => !ro && setEdit(true)}>
           {l.name}
-          <small className="muted block">{count} {t('buildingsShort')}{main ? ` · ${fmt(main[1])}/min` : ''} · {s.gen > 0 ? `−${fmt(s.power)} · +${fmt(s.gen)}` : fmt(s.power)} MW{s.bottleneck ? ' · ⚠' : ''}</small>
+          <small className="muted block">{count} {t('buildingsShort')}{main ? ` · ${fmt(main[1])}/min` : ''} · {s.gen > 0 ? `−${fmt(s.power)} · +${fmt(s.gen)}` : fmt(s.power)} MW{s.bottleneck ? ' · !' : ''}</small>
         </span>
       )}
       <span className="actions">
         {!ro && selCount > 0 && <button className="icon" title={t('addSelToLine').replace('{n}', String(selCount))} onClick={(e) => { e.stopPropagation(); assignLine(factoryId, selectedNodeIds(factoryId), l.id); }}>＋</button>}
-        <button className="icon" title={t('goTo')} onClick={(e) => { e.stopPropagation(); selectNodes(); }}>◎</button>
-        {!ro && <button className="icon" title={t('rename')} onClick={(e) => { e.stopPropagation(); setEdit(true); }}>✎</button>}
+        <button className="icon" title={t('goTo')} onClick={(e) => { e.stopPropagation(); selectNodes(); }}><Icon name="focus" /></button>
+        {!ro && <button className="icon" title={t('rename')} onClick={(e) => { e.stopPropagation(); setEdit(true); }}><Icon name="edit" /></button>}
         {!ro && <button className="icon" title={t('dissolveLine')} onClick={(e) => {
           e.stopPropagation();
           if (!confirm(`${l.name}: ${t('dissolveConfirm')}`)) return;
           dissolveLine(factoryId, l.id);
-        }}>🗑</button>}
+        }}><Icon name="trash" /></button>}
       </span>
     </li>
   );
@@ -141,7 +142,7 @@ function Palette() {
   const setTier = (k: 'beltTier' | 'pipeTier', v: number) => { localStorage.setItem('sp.' + k, String(v)); ui.set({ [k]: v } as never); };
   return (
     <section className="palette-sec">
-      <button className="primary wide" onClick={() => ui.set({ plannerOpen: true, plannerAt: undefined })}>✨ {t('autoPlan')}</button>
+      <button className="primary wide" onClick={() => ui.set({ plannerOpen: true, plannerAt: undefined })}><Icon name="flow" size={16} /> {t('autoPlan')}</button>
       <div className="tierpick">
         <small>{t('newBelts')}</small>
         <div className="seg mini">{BELTS.map((c, i) => (
@@ -154,7 +155,7 @@ function Palette() {
       </div>
       {CATEGORIES.map((c) => (
         <div key={c.id} className="cat">
-          <button className="cat-head" onClick={() => toggle(c.id)}>{open[c.id] ? '▾' : '▸'} {getLang() === 'de' ? c.de : c.en}</button>
+          <button className="cat-head" onClick={() => toggle(c.id)}><Icon name={open[c.id] ? 'chevD' : 'chevR'} size={13} /> {getLang() === 'de' ? c.de : c.en}</button>
           {open[c.id] && (
             <div className="palette">
               {CATALOG.filter((e) => e.category === c.id).map((e) => {

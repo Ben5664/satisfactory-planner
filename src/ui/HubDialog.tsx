@@ -108,13 +108,13 @@ export function HubDialog() {
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div className="modal hub-dialog">
-        <header><h2>🏬 {t('hubTitle')}</h2><button className="x" onClick={close}>×</button></header>
+        <header><h2><ItemIcon id="Desc_StorageContainerMk2_C" size={22} /> {t('hubTitle')}</h2><button className="x" onClick={close}>×</button></header>
         <div className="hub-body">
           <div className="field"><label>{t('hubDesign')}</label>
             <div className="seg">
               {(['store', 'dist'] as const).map((m) => (
                 <button key={m} className={mode === m ? 'on' : ''} disabled={!!hubId && mode !== m} title={t(m === 'store' ? 'hubStoreHint' : 'hubDistHint')}
-                  onClick={() => setNewMode(m)}>{m === 'store' ? '📦 ' + t('hubStore') : '🔀 ' + t('hubDist')}</button>
+                  onClick={() => setNewMode(m)}>{m === 'store' ? t('hubStore') : t('hubDist')}</button>
               ))}
             </div>
           </div>

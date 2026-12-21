@@ -85,7 +85,7 @@ export function Recipes() {
                     <label key={m.id} className={'recipe-card' + (on ? ' on' : '')}>
                       <input type="checkbox" disabled={ro} checked={on} onChange={(e) => setResearch([m], e.target.checked)} />
                       <div>
-                        <b>{unlockNames(m).join(', ')}</b> <small className="muted">{m.n}</small>
+                        <b><ItemIcon id={m.b[0] || (m.r[0] ? RECIPES[m.r[0]].out[0][0] : undefined)} size={22} />{unlockNames(m).join(', ')}</b> <small className="muted">{m.n}</small>
                         {mt !== undefined && <div className="small muted">{t('orFromTier').replace('{t}', String(mt))}</div>}
                       </div>
                     </label>

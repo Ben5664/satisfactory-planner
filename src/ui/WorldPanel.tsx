@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Icon } from './Icon';
 import { LegalFooter } from './Legal';
 import { doc } from '../model/doc';
 import type { Entity } from '../model/types';
@@ -45,18 +46,21 @@ export function WorldPanel() {
       {err && <div className="warn">{err}</div>}
 
       <section className="panel">
+        <h3>{t('wpPlayer')}</h3>
         <div className="field"><label>{t('name')}</label>
           <div className="row"><input value={name} onChange={(e) => setName(e.target.value)} /><button onClick={() => setMyName(name.trim() || 'Pionier')}>OK</button></div>
         </div>
       </section>
 
       <section className="panel">
+        <h3>{t('wpData')}</h3>
+        <p className="muted small">{t('wpDataHint')}</p>
         <div className="btnrow">
-          <button onClick={exportJson}>{t('exportJson')}</button>
+          <button onClick={exportJson}><Icon name="export" /> {t('exportJson')}</button>
           {!doc.readOnly && (
-            <label className="button">{t('importJson')}<input type="file" accept="application/json,.json" hidden onChange={(e) => e.target.files?.[0] && importJson(e.target.files[0])} /></label>
+            <label className="button"><Icon name="import" /> {t('importJson')}<input type="file" accept="application/json,.json" hidden onChange={(e) => e.target.files?.[0] && importJson(e.target.files[0])} /></label>
           )}
-          {!doc.readOnly && <button onClick={() => useUI.getState().set({ sftOpen: true })}>⇪ {t('sftImport')}</button>}
+          {!doc.readOnly && <button onClick={() => useUI.getState().set({ sftOpen: true })}><Icon name="import" /> {t('sftImport')}</button>}
         </div>
       </section>
 
@@ -88,17 +92,19 @@ export function WorldPanel() {
                 <button onClick={async () => { try { setCodes([...codes, { role: 'editor', code: await createInvite(w.id, 'editor') }]); } catch (e) { setErr(String(e)); } }}>{t('createInviteEditor')}</button>
                 <button onClick={async () => { try { setCodes([...codes, { role: 'viewer', code: await createInvite(w.id, 'viewer') }]); } catch (e) { setErr(String(e)); } }}>{t('createInviteViewer')}</button>
               </div>
-              {codes.map((c) => <div key={c.code} className="code">{t(c.role as 'editor')}: <code>{c.code}</code> <button className="link" onClick={() => navigator.clipboard.writeText(c.code)}>⧉</button></div>)}
+              {codes.map((c) => <div key={c.code} className="code">{t(c.role as 'editor')}: <code>{c.code}</code> <button className="link" onClick={() => navigator.clipboard.writeText(c.code)}>{t('copy').split(' (')[0]}</button></div>)}
             </>
           )}
         </section>
       )}
 
       {w.role === 'owner' && (
-        <section className="panel">
+        <section className="panel danger-zone">
+          <h3>{t('wpDanger')}</h3>
+          <p className="muted small">{t('wpDangerHint')}</p>
           <button className="danger" onClick={async () => {
             try { await deleteWorldUI(w); } catch (e) { setErr(String((e as Error).message || e)); }
-          }}>🗑 {t('deleteWorld')}</button>
+          }}><Icon name="trash" /> {t('deleteWorld')}</button>
         </section>
       )}
       <LegalFooter />

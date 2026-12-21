@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Icon } from './Icon';
 import { ItemIcon } from './ItemIcon';
 import { doc } from '../model/doc';
 import { useUI } from '../state/ui';
@@ -186,7 +187,7 @@ export function Planner() {
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div className="modal planner">
-        <header><h2>✨ {t('planner')}</h2><button className="x" onClick={close}>×</button></header>
+        <header><h2><Icon name="flow" size={18} /> {t('planner')}</h2><button className="x" onClick={close}>×</button></header>
         <div className="planner-body">
           <section>
             <h4>{t('targets')}</h4>
@@ -255,8 +256,8 @@ export function Planner() {
                       const def = recipeDef(r.recipe)!;
                       return (
                         <tr key={r.recipe}>
-                          <td>{isGenRecipe(r.recipe) && '⚡ '}{planRecipeName(r.recipe)}{def.alt && <span className="tag">ALT</span>}{isGenRecipe(r.recipe) && <small className="muted"> · +{fmt(def.out[0][1] * r.machines)} MW</small>}</td>
-                          <td className="muted">{buildingName(def.b)}</td>
+                          <td><ItemIcon id={isGenRecipe(r.recipe) ? def.b : def.out[0][0]} size={18} />{planRecipeName(r.recipe)}{def.alt && <span className="tag">ALT</span>}{isGenRecipe(r.recipe) && <small className="muted"> · +{fmt(def.out[0][1] * r.machines)} MW</small>}</td>
+                          <td className="muted"><ItemIcon id={def.b} size={16} />{buildingName(def.b)}</td>
                           <td className="num">{m}× @ {fmt((r.machines / m) * 100, 2)}%</td>
                         </tr>
                       );
@@ -407,7 +408,7 @@ function SupplyPicker({ fid, rows, setRows }: { fid: string; rows: Row[]; setRow
   };
   return (
     <div className="supply-picker">
-      <button className="link" onClick={() => setOpen(!open)}>{open ? '▾' : '▸'} {t('chooseSupplies')}</button>
+      <button className="link" onClick={() => setOpen(!open)}><Icon name={open ? 'chevD' : 'chevR'} size={13} /> {t('chooseSupplies')}</button>
       {open && (
         <div className="supply-list">
           {!cands.length && <div className="muted small">{t('noFreeSupply')}</div>}
@@ -462,7 +463,7 @@ function RatioHint({ res, maxRate, cur, clock, inputs, setAdjust }: {
     <div className="ratio">
       <div className="ratio-now">
         <span>{t('utilNow')}: <b className={now.util > 0.995 ? 'good' : now.util < 0.85 ? 'warnc' : ''}>{pct(now.util)}</b> <small className="muted">({now.machines} {t('machines')}, {t('atClock')} {clockTxt})</small></span>
-        <button className="link" onClick={() => setOpen(!open)}>{open ? '▾' : '▸'} {t('ratioHow')}</button>
+        <button className="link" onClick={() => setOpen(!open)}><Icon name={open ? 'chevD' : 'chevR'} size={13} /> {t('ratioHow')}</button>
       </div>
       {better.length > 0 && (
         <div className="ratio-chips">

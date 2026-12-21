@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { Icon } from './Icon';
+import { ItemIcon } from './ItemIcon';
 import { placeAt } from '../canvas/view';
 import { canvasRef } from './CanvasPane';
 import { doc } from '../model/doc';
@@ -48,15 +50,15 @@ export function AddMenu({ x, y, wx, wy, node, factoryId, onClose }: {
       {mode === 'root' && (
         <>
           <div className="ctx-title">{t('addHere')}</div>
-          <button onClick={() => setMode('building')}>▣ {t('building')}…</button>
-          <button onClick={() => setMode('recipe')}>⚙ {t('recipe')}…</button>
-          <button onClick={() => setMode('node')}>⛏ {t('nodeMenu')}…</button>
-          <button onClick={() => setMode('source')}>⇥ {t('source')}…</button>
-          <button onClick={() => setMode('sink')}>⇤ {t('sink')}…</button>
-          <button onClick={act(() => placeAt(factoryId, { kind: 'note', rot: 0 }, wx, wy))}>✎ {t('note')}</button>
-          <button onClick={act(() => canvasRef.current?.paste({ x: wx, y: wy }))}>⎘ {t('paste')}</button>
+          <button onClick={() => setMode('building')}><ItemIcon id="Desc_ConstructorMk1_C" size={18} />{t('building')}…</button>
+          <button onClick={() => setMode('recipe')}><Icon name="layers" />{t('recipe')}…</button>
+          <button onClick={() => setMode('node')}><ItemIcon id="Desc_MinerMk1_C" size={18} />{t('nodeMenu')}…</button>
+          <button onClick={() => setMode('source')}><Icon name="import" />{t('source')}…</button>
+          <button onClick={() => setMode('sink')}><Icon name="export" />{t('sink')}…</button>
+          <button onClick={act(() => placeAt(factoryId, { kind: 'note', rot: 0 }, wx, wy))}><Icon name="edit" />{t('note')}</button>
+          <button onClick={act(() => canvasRef.current?.paste({ x: wx, y: wy }))}><Icon name="layers" />{t('paste')}</button>
           <hr />
-          <button onClick={act(() => useUI.getState().set({ plannerOpen: true, plannerPreset: undefined, plannerAt: { x: wx, y: wy } }))}>✨ {t('planHere')}</button>
+          <button onClick={act(() => useUI.getState().set({ plannerOpen: true, plannerPreset: undefined, plannerAt: { x: wx, y: wy } }))}><Icon name="flow" />{t('planHere')}</button>
         </>
       )}
       {mode === 'building' && (
