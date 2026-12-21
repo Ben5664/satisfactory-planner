@@ -98,3 +98,43 @@ describe('Transport: Zugroute', () => {
     expect(factoryResult(d, 'A').nodes.get(src.id)!.out['Desc_IronIngot_C'] || 0).toBeCloseTo(0, 5);
   });
 });
+
+describe('Transport: fester Wagen je Plattform', () => {
+  const ORE = 'Desc_OreCopper_C', PLASTIC = 'Desc_Plastic_C';
+  const part = (f: string, building: string, i: number, p: Partial<NodeEntity> = {}) => node(f, { kind: 'station', building, x: 16 * i, y: 0, ...p });
+  const PF = 'Desc_TrainDockingStation_C', EMPTY = 'Desc_TrainPlatformEmpty_C', ST = 'Desc_TrainStation_C';
+  /** A lädt Kunststoff (P1), B lädt Erz (P2), C entlädt beides getrennt; L (Endlager) entlädt nur P3 */
+  function ring(p: Partial<RouteEntity>, orePort = 2) {
+    const sa = part('A', ST, 0), pa = part('A', PF, 1, { mode: 'load' }), srcA = node('A', { kind: 'source', item: PLASTIC, rate: 160 });
+    const sb = part('B', ST, 0), eb = [1, 2].filter((i) => i < orePort).map((i) => part('B', EMPTY, i)), pb = part('B', PF, orePort, { mode: 'load' }), srcB = node('B', { kind: 'source', item: ORE, rate: 120 });
+    const sc = part('C', ST, 0), c1 = part('C', PF, 1, { mode: 'unload' }), c2 = part('C', PF, 2, { mode: 'unload' }), o1 = node('C', { kind: 'sink' }), o2 = node('C', { kind: 'sink' });
+    const sl = part('L', ST, 0), l1 = part('L', EMPTY, 1), l2 = part('L', EMPTY, 2), l3 = part('L', PF, 3, { mode: 'unload' }), ol = node('L', { kind: 'sink' });
+    const r = route({ cars: 3, roundTrip: 600, fixedCars: true, stops: [['L', sl], ['A', sa], ['B', sb], ['C', sc]].map(([f, s]) => ({ factoryId: f as string, node: (s as NodeEntity).id })), ...p });
+    const d = new Doc();
+    d.load([fac('A'), fac('B'), fac('C'), { ...fac('L'), hub: true, hubMode: 'store' } as Entity, sa, pa, srcA, sb, ...eb, pb, srcB, sc, c1, c2, o1, o2, sl, l1, l2, l3, ol,
+      edge('A', srcA, pa), edge('B', srcB, pb), edge('C', c1, o1, 2), edge('C', c2, o2, 2), edge('L', l3, ol, 2), r]);
+    const into = (f: string, n: NodeEntity) => factoryResult(d, f).nodes.get(n.id)!.in;
+    return { d, r, o1: into('C', o1), o2: into('C', o2), ol: into('L', ol) };
+  }
+  it('jede Ware kommt nur an der Plattform ihres Wagens an, nichts landet im Lager', () => {
+    const { o1, o2, ol } = ring({});
+    expect(o1[PLASTIC]).toBeCloseTo(160, 2); expect(o1[ORE] || 0).toBeCloseTo(0, 6);
+    expect(o2[ORE]).toBeCloseTo(120, 2); expect(o2[PLASTIC] || 0).toBeCloseTo(0, 6);
+    expect(Object.values(ol).reduce((a, b) => a + b, 0)).toBeCloseTo(0, 6);
+  });
+  it('ohne festen Wagen bleibt es beim gemeinsamen Laderaum', () => {
+    const { o1 } = ring({ fixedCars: undefined });
+    expect(o1[PLASTIC]).toBeGreaterThan(1); expect(o1[ORE]).toBeGreaterThan(1);
+  });
+  it('Kapazität gilt je Wagen: ein Wagen Erz in 60 min = 3.200 Stück', () => {
+    const { d, r, o2 } = ring({ roundTrip: 3600 });
+    expect(o2[ORE]).toBeCloseTo(3200 / 60, 2);
+    expect(worldFlow(d).routes.get(r.id)!.full).toBe(true);
+  });
+  it('Wagen ohne Gegenstück: Ladung findet keinen Abnehmer', () => {
+    // Zug mit nur 2 Wagen: Plattform 3 wird nie bedient
+    const { d, r, ol } = ring({ cars: 2 }, 3);
+    expect(ol[ORE] || 0).toBeCloseTo(0, 6);
+    expect(worldFlow(d).routes.get(r.id)!.carried[ORE] || 0).toBeCloseTo(0, 6);
+  });
+});

@@ -1,7 +1,7 @@
 import { simulate, type SimResult, type Rates, type SimOptions, type Issue, type StationParam } from './sim';
 import { nodeBuilding, isVirtual } from './geometry';
-import type { NodeEntity, RouteEntity, RouteStop } from '../model/types';
-import { TRAIN_STATION, DRONE_PORT, VEHICLES, isPlatform, modeOf, tripCapacity, isLiquid, stackOf, computeDocks, type TrainDock, type TrainHalt } from './transport';
+import type { FactoryEntity, NodeEntity, RouteEntity, RouteStop } from '../model/types';
+import { TRAIN_STATION, DRONE_PORT, VEHICLES, isPlatform, modeOf, CAR_SLOTS, CAR_FLUID, tripCapacity, isLiquid, stackOf, computeDocks, type TrainDock, type TrainHalt } from './transport';
 import type { Doc } from '../model/doc';
 
 export type { Rates, SimResult };
@@ -247,6 +247,23 @@ export function stopCargo(d: Doc, stop: RouteStop): CargoNode[] {
   return [{ node: s, load: m === 'load', unload: m === 'unload' }];
 }
 
+/** Teil eines Zuges, dessen Ladung sich mischt: der ganze Zug oder – bei festen Wagen – ein einzelner Wagen */
+interface CargoLane { cargo: CargoNode[][]; slots: number; fluid: number }
+/**
+ * Bei festen Wagen (RouteEntity.fixedCars) hält Wagen k wie im Spiel an jedem Halt an Plattform k und wird nur
+ * dort be- und entladen. Sonst (Standard, ältere Routen) zählt der ganze Zug als ein gemeinsamer Laderaum.
+ */
+function cargoLanes(d: Doc, r: RouteEntity, cargo: CargoNode[][]): CargoLane[] {
+  if (r.vehicle !== 'train' || !r.fixedCars) { const c = tripCapacity(r); return [{ cargo, slots: c.slots, fluid: c.fluid }]; }
+  const idxOf = (c: CargoNode) => factoryDocks(d, c.node.factoryId).docks.get(c.node.id)?.idx ?? 0;
+  const cars = Math.max(0, r.cars ?? 1) + Math.max(0, r.fluidCars ?? 0);
+  const count = Math.max(0, r.count || 0);
+  return [...new Set(cargo.flat().map(idxOf))].sort((a, b) => a - b).map((k) => {
+    const n = k >= 1 && k <= cars ? count : 0;
+    return { cargo: cargo.map((cs) => cs.filter((c) => idxOf(c) === k)), slots: n * CAR_SLOTS, fluid: n * CAR_FLUID };
+  });
+}
+
 const sumRates = (r: Rates) => { let t = 0; for (const k in r) t += r[k]; return t; };
 const addTo = (a: Rates, k: string, v: number) => { if (v > 1e-12) a[k] = (a[k] || 0) + v; };
 
@@ -263,7 +280,8 @@ export function worldFlow(d: Doc): WorldFlow {
   // Nur Halte an passenden Stationen (Zug → Bahnhof, Drohne → Landeplatz …)
   const okStop = (r: RouteEntity, s: RouteStop) => exists.has(s.factoryId) && d.nodes(s.factoryId).get(s.node)?.building === VEHICLES[r.vehicle].station;
   const routes = d.routes().map((r) => ({ r, stops: r.stops.filter((s) => okStop(r, s)).map((s) => ({ stop: s, cargo: stopCargo(d, s) })) }))
-    .filter((x) => x.stops.length >= 2);
+    .filter((x) => x.stops.length >= 2)
+    .map((x) => ({ ...x, lanes: cargoLanes(d, x.r, x.stops.map((s) => s.cargo)) }));
   const wf: WorldFlow = { results: new Map(), links: new Map(), ins: new Map(), routes: new Map() };
   const fids = new Set<string>();
   for (const l of links) { fids.add(l.from); fids.add(l.to); }
@@ -340,12 +358,12 @@ export function worldFlow(d: Doc): WorldFlow {
     const setP = (f: string, id: string, p: StationParam) => { let m = nextParams.get(f); if (!m) nextParams.set(f, (m = new Map())); m.set(id, { ...m.get(id), ...p }); };
     // Was an einem Halt ankommen kann: alles, was an den anderen Halten der Route geladen wird
     const mixAt = new Map<string, Rates>();
-    for (const x of routes) {
-      x.stops.forEach((s, i) => {
-        for (const c of s.cargo) {
+    for (const x of routes) for (const lane of x.lanes) {
+      lane.cargo.forEach((cs, i) => {
+        for (const c of cs) {
           if (!c.unload) continue;
           const m = mixAt.get(c.node.id) || {};
-          x.stops.forEach((s2, j) => { if (j !== i) for (const c2 of s2.cargo) if (c2.load) for (const [it, v] of Object.entries(offerAt.get(c2.node.id) || {})) addTo(m, it, v); });
+          lane.cargo.forEach((cs2, j) => { if (j !== i) for (const c2 of cs2) if (c2.load) for (const [it, v] of Object.entries(offerAt.get(c2.node.id) || {})) addTo(m, it, v); });
           mixAt.set(c.node.id, m);
         }
       });
@@ -377,65 +395,75 @@ export function worldFlow(d: Doc): WorldFlow {
     }
     for (const x of routes) {
       const n = x.stops.length;
-      const loadAt: Rates[] = x.stops.map((s) => { const a: Rates = {}; for (const c of s.cargo) if (c.load) for (const [it, v] of Object.entries(offerAt.get(c.node.id) || {})) addTo(a, it, v); return a; });
-      const wantStop: Rates[] = x.stops.map((s) => { const a: Rates = {}; for (const c of s.cargo) if (c.unload) for (const [it, v] of Object.entries(wantAt.get(c.node.id) || {})) addTo(a, it, v); return a; });
-      const rem = wantStop.map((w) => ({ ...w }));
-      // Sendungen i → j: geladen wird, was ein späterer Halt (in Fahrtrichtung) abnimmt
-      const ship: { i: number; j: number; it: string; v: number }[] = [];
-      for (let i = 0; i < n; i++) for (const it in loadAt[i]) {
-        let q = loadAt[i][it];
-        for (let step = 1; step < n && q > 1e-12; step++) {
-          const j = (i + step) % n;
-          const take = Math.min(q, rem[j][it] || 0);
-          if (take > 1e-12) { ship.push({ i, j, it, v: take }); rem[j][it] -= take; q -= take; }
-        }
-      }
-      // Belegung je Abschnitt (pro Minute) → pro Rundfahrt, mit der Kapazität vergleichen
-      const legS = new Float64Array(n), legF = new Float64Array(n);
-      for (const sh of ship) {
-        const u = isLiquid(sh.it) ? sh.v : sh.v / stackOf(sh.it);
-        for (let k = sh.i; k !== sh.j; k = (k + 1) % n) (isLiquid(sh.it) ? legF : legS)[k] += u;
-      }
       const perTrip = x.r.roundTrip > 0 ? x.r.roundTrip / 60 : Infinity;
       const cap = tripCapacity(x.r);
-      const maxS = Math.max(0, ...legS) * perTrip, maxF = Math.max(0, ...legF) * perTrip;
-      const sS = maxS > cap.slots ? (maxS > 0 ? cap.slots / maxS : 0) : 1;
-      const sF = maxF > cap.fluid ? (maxF > 0 ? cap.fluid / maxF : 0) : 1;
       const stops = x.stops.map((s) => ({ stop: s.stop, load: {} as Rates, unload: {} as Rates, want: {} as Rates, offer: {} as Rates }));
       const legs: Rates[] = x.stops.map(() => ({}));
       const carried: Rates = {}, offered: Rates = {};
-      for (let i = 0; i < n; i++) { stops[i].offer = loadAt[i]; stops[i].want = wantStop[i]; for (const it in loadAt[i]) addTo(offered, it, loadAt[i][it]); }
-      for (const sh of ship) {
-        const v = sh.v * (isLiquid(sh.it) ? sF : sS);
-        addTo(stops[sh.i].load, sh.it, v); addTo(stops[sh.j].unload, sh.it, v); addTo(carried, sh.it, v);
-        for (let k = sh.i; k !== sh.j; k = (k + 1) % n) addTo(legs[k], sh.it, v);
+      const useS = new Float64Array(n), useF = new Float64Array(n);
+      let full = false;
+      for (const lane of x.lanes) {
+        const loadAt: Rates[] = lane.cargo.map((cs) => { const a: Rates = {}; for (const c of cs) if (c.load) for (const [it, v] of Object.entries(offerAt.get(c.node.id) || {})) addTo(a, it, v); return a; });
+        const wantStop: Rates[] = lane.cargo.map((cs) => { const a: Rates = {}; for (const c of cs) if (c.unload) for (const [it, v] of Object.entries(wantAt.get(c.node.id) || {})) addTo(a, it, v); return a; });
+        const rem = wantStop.map((w) => ({ ...w }));
+        // Sendungen i → j: geladen wird, was ein späterer Halt (in Fahrtrichtung) abnimmt
+        const ship: { i: number; j: number; it: string; v: number }[] = [];
+        for (let i = 0; i < n; i++) for (const it in loadAt[i]) {
+          let q = loadAt[i][it];
+          for (let step = 1; step < n && q > 1e-12; step++) {
+            const j = (i + step) % n;
+            const take = Math.min(q, rem[j][it] || 0);
+            if (take > 1e-12) { ship.push({ i, j, it, v: take }); rem[j][it] -= take; q -= take; }
+          }
+        }
+        // Belegung je Abschnitt (pro Minute) → pro Rundfahrt, mit der Kapazität vergleichen
+        const legS = new Float64Array(n), legF = new Float64Array(n);
+        for (const sh of ship) {
+          const u = isLiquid(sh.it) ? sh.v : sh.v / stackOf(sh.it);
+          for (let k = sh.i; k !== sh.j; k = (k + 1) % n) (isLiquid(sh.it) ? legF : legS)[k] += u;
+        }
+        const maxS = Math.max(0, ...legS) * perTrip, maxF = Math.max(0, ...legF) * perTrip;
+        const sS = maxS > lane.slots ? lane.slots / maxS : 1;
+        const sF = maxF > lane.fluid ? lane.fluid / maxF : 1;
+        if (sS < 1 - 1e-9 || sF < 1 - 1e-9) full = true;
+        for (let k = 0; k < n; k++) { if (legS[k] > 0) useS[k] += legS[k] * perTrip * sS; if (legF[k] > 0) useF[k] += legF[k] * perTrip * sF; }
+        const loadL: Rates[] = x.stops.map(() => ({})), unloadL: Rates[] = x.stops.map(() => ({}));
+        for (const sh of ship) {
+          const v = sh.v * (isLiquid(sh.it) ? sF : sS);
+          addTo(loadL[sh.i], sh.it, v); addTo(unloadL[sh.j], sh.it, v); addTo(carried, sh.it, v);
+          for (let k = sh.i; k !== sh.j; k = (k + 1) % n) addTo(legs[k], sh.it, v);
+        }
+        // Vorgaben für die Stationen: Ladestellen nehmen anteilig auf, Entladestellen bekommen anteilig
+        x.stops.forEach((s, i) => {
+          for (const it in loadAt[i]) { addTo(stops[i].offer, it, loadAt[i][it]); addTo(offered, it, loadAt[i][it]); }
+          for (const it in wantStop[i]) addTo(stops[i].want, it, wantStop[i][it]);
+          for (const it in loadL[i]) addTo(stops[i].load, it, loadL[i][it]);
+          for (const it in unloadL[i]) addTo(stops[i].unload, it, unloadL[i][it]);
+          const f = s.stop.factoryId;
+          const loads = lane.cargo[i].filter((c) => c.load), unloads = lane.cargo[i].filter((c) => c.unload);
+          const offTot = loads.reduce((a, c) => a + sumRates(offerAt.get(c.node.id) || {}), 0);
+          const ld = sumRates(loadL[i]);
+          for (const c of loads) {
+            const o = sumRates(offerAt.get(c.node.id) || {});
+            setP(f, c.node.id, { accept: offTot > 1e-12 ? ld * o / offTot : 0 });
+            accBase.set(c.node.id, o);
+          }
+          for (const c of unloads) {
+            const w = wantAt.get(c.node.id) || {};
+            const got: Rates = {};
+            for (const it in unloadL[i]) {
+              const tot = unloads.reduce((a, c2) => a + ((wantAt.get(c2.node.id) || {})[it] || 0), 0);
+              if (tot > 1e-12) addTo(got, it, unloadL[i][it] * (w[it] || 0) / tot);
+            }
+            const g = sumRates(got);
+            const mix: Rates = {}; for (const it in got) mix[it] = got[it] / g;
+            setP(f, c.node.id, g > 1e-12 ? { mix, rate: g } : { rate: 0 });
+          }
+        });
       }
       const unwanted: Rates = {};
-      for (const it in offered) { const u = offered[it] - (carried[it] || 0); if (u > 1e-6) unwanted[it] = u; }
-      wf.routes.set(x.r.id, { stops, legs, useSlots: Math.min(maxS, cap.slots), useFluid: Math.min(maxF, cap.fluid), capSlots: cap.slots, capFluid: cap.fluid, offered, carried, unwanted, full: sS < 1 - 1e-9 || sF < 1 - 1e-9 });
-      // Vorgaben für die Stationen: Ladestellen nehmen anteilig auf, Entladestellen bekommen anteilig
-      x.stops.forEach((s, i) => {
-        const f = s.stop.factoryId;
-        const loads = s.cargo.filter((c) => c.load), unloads = s.cargo.filter((c) => c.unload);
-        const offTot = loads.reduce((a, c) => a + sumRates(offerAt.get(c.node.id) || {}), 0);
-        const ld = sumRates(stops[i].load);
-        for (const c of loads) {
-          const o = sumRates(offerAt.get(c.node.id) || {});
-          setP(f, c.node.id, { accept: offTot > 1e-12 ? ld * o / offTot : 0 });
-          accBase.set(c.node.id, o);
-        }
-        for (const c of unloads) {
-          const w = wantAt.get(c.node.id) || {};
-          const got: Rates = {};
-          for (const it in stops[i].unload) {
-            const tot = unloads.reduce((a, c2) => a + ((wantAt.get(c2.node.id) || {})[it] || 0), 0);
-            if (tot > 1e-12) addTo(got, it, stops[i].unload[it] * (w[it] || 0) / tot);
-          }
-          const g = sumRates(got);
-          const mix: Rates = {}; for (const it in got) mix[it] = got[it] / g;
-          setP(f, c.node.id, g > 1e-12 ? { mix, rate: g } : { rate: 0 });
-        }
-      });
+      for (const it in offered) { const u = offered[it] - (carried[it] || 0); if (u > 1e-6 + offered[it] * 1e-5) unwanted[it] = u; }
+      wf.routes.set(x.r.id, { stops, legs, useSlots: Math.min(Math.max(0, ...useS), cap.slots), useFluid: Math.min(Math.max(0, ...useF), cap.fluid), capSlots: cap.slots, capFluid: cap.fluid, offered, carried, unwanted, full });
     }
     // Ausgänge mit Abnahme nach Gesamtplan nehmen nur, was die Abnehmer bekommen (anteilig je Ausgang)
     for (const [f, m] of pullF) for (const [item, ids] of m) {
@@ -536,7 +564,9 @@ function addRouteIssues(d: Doc, wf: WorldFlow, routes: RouteEntity[]) {
         const got = st.load[it] || 0, off = st.offer[it];
         if (got < off * 0.995 - 1e-6) push(s.factoryId, loadNode, { kind: rf.full && (rf.carried[it] || 0) > 1e-6 ? 'routeFull' : 'routeUnwanted', node: loadNode, item: it, a: got, b: off });
       }
-      for (const it in st.want) {
+      // Ein Endlager nimmt, was kommt – dort fehlt nie etwas
+      const f = d.get<FactoryEntity>(s.factoryId);
+      if (!(f?.hub && f.hubMode === 'store')) for (const it in st.want) {
         const got = st.unload[it] || 0, want = st.want[it];
         if (got < want * 0.995 - 1e-6) push(s.factoryId, unloadNode, { kind: 'routeShort', node: unloadNode, item: it, a: got, b: want });
       }
