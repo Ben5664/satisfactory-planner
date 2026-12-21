@@ -64,7 +64,7 @@ a { color: var(--accent); }
 .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row { display: flex; gap: 6px; align-items: center; margin: 6px 0; }
 .btnrow { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 8px; align-items: end; }
 .field { margin: 9px 0; }
 .field label { display: block; font-family: var(--font-cond); font-size: 12.5px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
 .field.narrow { max-width: 320px; }
@@ -290,15 +290,19 @@ b.bad { color: var(--bad); }
 /* Routen (Gesamtplan) */
 .gplan-routes { overflow: auto; }
 .gplan-routes .ov-head h3 { margin: 0; }
-.grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0 6px; }
-.grid3 .field label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 6px; align-items: end; }
+/* Lange Beschriftungen (z. B. Flüssigkeitswagen je Zug) umbrechen statt abschneiden */
+.grid3 .field label { white-space: normal; hyphens: auto; overflow-wrap: anywhere; line-height: 1.2; }
 .route-ed { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 .route-ed select { width: 100%; }
 ol.stops { list-style: none; margin: 4px 0 8px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 ol.stops li { background: var(--panel2); border-radius: var(--r); padding: 5px 6px; font-size: 12px; }
 ol.stops li.bad { box-shadow: inset 2px 0 0 var(--bad); }
 .stop-head { display: flex; align-items: center; gap: 6px; }
-.stop-head .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.stop-head .grow { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; cursor: pointer; }
+.stop-head { align-items: flex-start; } .stop-head .stop-no { margin-top: 1px; }
+/* Routen-Leiste: Namen und Kennzahl-Titel vollständig zeigen */
+.gplan-routes .list .grow, .route-ed .kpis small { white-space: normal; overflow-wrap: anywhere; }
 .stop-head .grow:hover { text-decoration: underline; }
 .stop-no { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r); color: #111; font-size: 11px; flex: none; }
 .stop-btns { display: flex; gap: 1px; } .stop-btns .icon { padding: 0 5px; font-size: 12px; }
