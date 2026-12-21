@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Icon } from './Icon';
 import { ItemIcon } from './ItemIcon';
 import { StatusSelect } from './factoryStatus';
 import { doc } from '../model/doc';
@@ -79,7 +80,7 @@ export function StatsBlock({ s }: { s: GroupStats }) {
 /** Liste der Probleme; Klick wählt das betroffene Gebäude/Band aus und zeigt es. */
 export function IssueList({ issues, max = 30, factoryId, openAll }: { issues: Issue[]; max?: number; factoryId?: string; openAll?: boolean }) {
   const [openIdx, setOpenIdx] = useState<number | null>(null);
-  if (!issues.length) return <div className="okmsg">✓ {t('noIssues')}</div>;
+  if (!issues.length) return <div className="okmsg"><Icon name="check" /> {t('noIssues')}</div>;
   const fid = factoryId || useUI.getState().factoryId;
   const show = (is: Issue) => {
     const id = is.node || is.edge;
@@ -102,7 +103,7 @@ export function IssueList({ issues, max = 30, factoryId, openAll }: { issues: Is
               <button className={'issue ' + (is.kind === 'unused' || is.kind === 'blocked' ? 'warn' : 'bad')} onClick={() => show(is)}>
                 {issueText(is, itemName, fmt)}
               </button>
-              {!openAll && <button className={'icon bulb' + (open ? ' on' : '')} title={t('fixTitle')} onClick={() => setOpenIdx(open ? null : i)}>💡</button>}
+              {!openAll && <button className={'icon bulb' + (open ? ' on' : '')} title={t('fixTitle')} onClick={() => setOpenIdx(open ? null : i)}><Icon name="bulb" /></button>}
             </div>
             {open && fid && <FixList factoryId={fid} is={is} />}
           </div>
@@ -120,7 +121,7 @@ function FixList({ factoryId, is }: { factoryId: string; is: Issue }) {
     <>
       {fixes.map((f, i) => (
         <div key={i} className="fix">
-          <span>💡 {f.text}</span>
+          <span>{f.text}</span>
           {f.apply && !doc.readOnly && <button className="primary" onClick={f.apply}>{f.label || t('apply')}</button>}
         </div>
       ))}
@@ -283,7 +284,7 @@ function TierButtons({ current, fluid, onPick }: { current: number | undefined; 
     <div className="seg tiers">
       {caps.map((c, i) => (
         <button key={i} disabled={doc.readOnly || i + 1 > max} className={current === i + 1 ? 'on' : ''} title={`${fmt(c)}/min${i + 1 > max ? ' · ' + t('locked') : ''}`} onClick={() => onPick(i + 1)}>
-          Mk.{i + 1}{i + 1 > max ? ' 🔒' : ''}
+          Mk.{i + 1}{i + 1 > max ? <Icon name="lock" size={11} /> : ''}
         </button>
       ))}
     </div>
@@ -310,8 +311,8 @@ function EdgeEditor({ e }: { e: EdgeEntity }) {
         </div>
       )}
       {s && <RateList title={t('item')} rates={s.items} />}
-      {s?.limit && <div className="warn">⚠ {issueText({ kind: 'beltLimit', tier: s.tier, a: Math.min(s.offer, s.acc), b: s.cap }, itemName, fmt)}</div>}
-      {s?.bad && <div className="warn">⚠ {issueText({ kind: 'wrongItem', item: s.bad }, itemName, fmt)}</div>}
+      {s?.limit && <div className="warn">{issueText({ kind: 'beltLimit', tier: s.tier, a: Math.min(s.offer, s.acc), b: s.cap }, itemName, fmt)}</div>}
+      {s?.bad && <div className="warn">{issueText({ kind: 'wrongItem', item: s.bad }, itemName, fmt)}</div>}
       {!doc.readOnly && (
         <div className="btnrow">
           {!!e.mid && <button onClick={() => doc.patch<EdgeEntity>(e.id, { mid: 0 })}>↺ Route</button>}
@@ -456,7 +457,7 @@ function NodeEditor({ n }: { n: NodeEntity }) {
           {n.item && <FactoryLinks n={n} />}
           {n.kind === 'source' && <div className="muted small">{t('supplyHint')}</div>}
           {n.kind === 'source' && !ro && n.item && RESOURCES.includes(n.item) && (
-            <button onClick={() => replaceByExtractor(n)}>⛏ {t('replaceByExtractor')}</button>
+            <button onClick={() => replaceByExtractor(n)}>{t('replaceByExtractor')}</button>
           )}
         </>
       )}
@@ -615,7 +616,7 @@ function StationFields({ n, p }: { n: NodeEntity; p: (patch: Partial<NodeEntity>
               {routes.map((r) => (
                 <li key={r.id} onClick={() => goRoute(r.id)} title={t('goTo')}>
                   <i className="dot" style={{ background: r.color }} />
-                  <span className="grow">{VEHICLES[r.vehicle].icon} {r.name}</span>
+                  <span className="grow"><ItemIcon id={VEHICLES[r.vehicle].img} size={16} />{r.name}</span>
                   <small className="muted">{r.stops.length} {t('stops')}</small>
                 </li>
               ))}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Icon } from './Icon';
 import type { Session } from '@supabase/supabase-js';
 import { t } from '../i18n';
 import { uid } from '../model/types';
@@ -8,51 +9,76 @@ import { getMe, setMyName } from '../sync/session';
 import { openWorldUI, deleteWorldUI, worldDate } from './worldActions';
 import { LangSwitch } from './TopBar';
 import { LegalFooter } from './Legal';
+import { BrandMark } from './Icon';
+import { ItemIcon } from './ItemIcon';
 
 export function StartScreen() {
   const [local, setLocal] = useState(listLocalWorlds());
   const [name, setName] = useState(getMe().name);
   const [newLocal, setNewLocal] = useState('');
   return (
-    <div className="start">
-      <div className="start-head">
-        <h1><span className="logo">◆</span> {t('appName')}</h1>
-        <LangSwitch />
-      </div>
-      <div className="field narrow"><label>{t('name')}</label>
-        <input value={name} onChange={(e) => setName(e.target.value)} onBlur={() => setMyName(name.trim() || 'Pionier')} />
-      </div>
-      <div className="start-cols">
-        {hasSupabase && <OnlineWorlds name={name} />}
-        <section className="panel">
-          <h2>{t('local')}</h2>
-          <p className="muted small">{t('localHint')}</p>
-          <ul className="list">
-            {local.map((w) => (
-              <li key={w.id} onClick={() => openWorldUI({ kind: 'local', id: w.id, name: w.name, role: 'owner' })}>
-                <span className="grow">{w.name}</span>
-                <button className="icon" title={t('deleteWorld')} onClick={async (e) => {
-                  e.stopPropagation();
-                  if (await deleteWorldUI({ kind: 'local', id: w.id, name: w.name, role: 'owner' })) setLocal(listLocalWorlds());
-                }}>🗑</button>
-              </li>
+    <div className="start-page">
+      <div className="start">
+        <header className="start-head">
+          <div className="start-brand">
+            <BrandMark size={46} />
+            <div><small>{t('startKicker')}</small><h1>{t('appName')}</h1></div>
+          </div>
+          <LangSwitch />
+        </header>
+        <p className="start-tag">{t('startTagline')}</p>
+        <div className="start-grid">
+          <div className="start-main">
+            <div className="field narrow"><label>{t('name')}</label>
+              <input value={name} onChange={(e) => setName(e.target.value)} onBlur={() => setMyName(name.trim() || 'Pionier')} />
+            </div>
+            {hasSupabase && <OnlineWorlds name={name} />}
+            <section className="panel">
+              <h2>{t('local')}</h2>
+              <p className="muted small">{t('localHint')}</p>
+              <ul className="list">
+                {local.map((w) => (
+                  <li key={w.id} onClick={() => openWorldUI({ kind: 'local', id: w.id, name: w.name, role: 'owner' })}>
+                    <span className="grow">{w.name}</span>
+                    <button className="icon" title={t('deleteWorld')} onClick={async (e) => {
+                      e.stopPropagation();
+                      if (await deleteWorldUI({ kind: 'local', id: w.id, name: w.name, role: 'owner' })) setLocal(listLocalWorlds());
+                    }}><Icon name="trash" /></button>
+                  </li>
+                ))}
+              </ul>
+              <form className="row" onSubmit={(e) => {
+                e.preventDefault();
+                const w = { id: uid(), name: newLocal.trim() || t('newWorld') };
+                const next = [...local, w]; saveLocalWorlds(next); setLocal(next); setNewLocal('');
+                openWorldUI({ kind: 'local', id: w.id, name: w.name, role: 'owner' });
+              }}>
+                <input placeholder={t('worldName')} value={newLocal} onChange={(e) => setNewLocal(e.target.value)} />
+                <button className="primary">{t('newWorld')}</button>
+              </form>
+            </section>
+          </div>
+          <aside className="start-feats">
+            {FEATS.map(([icon, title, text]) => (
+              <div key={title} className="start-feat">
+                <ItemIcon id={icon} size={40} />
+                <div><b>{t(title)}</b><p>{t(text)}</p></div>
+              </div>
             ))}
-          </ul>
-          <form className="row" onSubmit={(e) => {
-            e.preventDefault();
-            const w = { id: uid(), name: newLocal.trim() || t('newWorld') };
-            const next = [...local, w]; saveLocalWorlds(next); setLocal(next); setNewLocal('');
-            openWorldUI({ kind: 'local', id: w.id, name: w.name, role: 'owner' });
-          }}>
-            <input placeholder={t('worldName')} value={newLocal} onChange={(e) => setNewLocal(e.target.value)} />
-            <button className="primary">{t('newWorld')}</button>
-          </form>
-        </section>
+          </aside>
+        </div>
+        <LegalFooter />
       </div>
-      <LegalFooter />
     </div>
   );
 }
+
+const FEATS = [
+  ['Desc_ConstructorMk1_C', 'feat1', 'feat1Text'],
+  ['Desc_ManufacturerMk1_C', 'feat2', 'feat2Text'],
+  ['Desc_TrainStation_C', 'feat3', 'feat3Text'],
+  ['Desc_GeneratorCoal_C', 'feat4', 'feat4Text'],
+] as const;
 
 function OnlineWorlds({ name }: { name: string }) {
   const [session, setSession] = useState<Session | null>(null);
@@ -89,7 +115,7 @@ function OnlineWorlds({ name }: { name: string }) {
             <button className="primary">{t('signIn')}</button>
             <button type="button" onClick={async () => {
               const { error, data } = await sb.auth.signUp({ email, password: pw, options: { emailRedirectTo: location.origin + location.pathname } });
-              setMsg(error ? error.message : data.session ? '' : '✉ ' + (t('email') + ' → Link'));
+              setMsg(error ? error.message : data.session ? '' : t('email') + ' → Link');
             }}>{t('signUp')}</button>
           </div>
         </form>
@@ -111,7 +137,7 @@ function OnlineWorlds({ name }: { name: string }) {
                 e.stopPropagation();
                 try { if (await deleteWorldUI({ kind: 'supabase', ...w })) setWorlds(await listRemoteWorlds()); }
                 catch (er) { setMsg(String((er as Error).message || er)); }
-              }}>🗑</button>
+              }}><Icon name="trash" /></button>
             )}
           </li>
         ))}

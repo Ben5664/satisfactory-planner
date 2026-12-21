@@ -6,6 +6,7 @@ import { doc } from '../model/doc';
 import { leaveWorld } from './worldActions';
 import { canvasRef } from './CanvasPane';
 import { fitCompact } from './CompactView';
+import { Icon, BrandMark } from './Icon';
 
 export function LangSwitch() {
   const [, force] = useReducer((x) => x + 1, 0);
@@ -24,7 +25,7 @@ export function TopBar() {
   const statusTxt = ui.status === 'online' ? t('online') : ui.status === 'connecting' ? t('connecting') : ui.status === 'error' ? t('error') : t('offline');
   return (
     <header className="topbar">
-      <button className="brand" title={t('switchWorld')} onClick={leaveWorld}><span className="logo">◆</span> {ui.world?.name}</button>
+      <button className="brand" title={t('switchWorld')} onClick={leaveWorld}><BrandMark /><span className="brand-text"><small>{t('appName')}</small><b>{ui.world?.name}</b></span></button>
       <nav className="tabs">
         {tabs.map((v) => <button key={v} className={ui.view === v ? 'on' : ''} onClick={() => ui.setView(v)}>{t(v)}</button>)}
       </nav>
@@ -35,11 +36,11 @@ export function TopBar() {
               <button key={m} className={ui.planMode === m ? 'on' : ''} onClick={() => { localStorage.setItem('sp.planMode', m); ui.set({ planMode: m }); }}>{t(m === 'detail' ? 'planDetail' : 'planCompact')}</button>
             ))}
           </div>
-          <button title={t('undo') + ' (Strg+Z)'} disabled={doc.readOnly} onClick={() => doc.undo()}>↶</button>
-          <button title={t('redo') + ' (Strg+Y)'} disabled={doc.readOnly} onClick={() => doc.redo()}>↷</button>
-          <button title={t('fit')} onClick={() => (ui.planMode === 'compact' ? fitCompact() : canvasRef.current?.fit())}>⤢</button>
+          <button title={t('undo') + ' (Strg+Z)'} disabled={doc.readOnly} onClick={() => doc.undo()}><Icon name="undo" /></button>
+          <button title={t('redo') + ' (Strg+Y)'} disabled={doc.readOnly} onClick={() => doc.redo()}><Icon name="redo" /></button>
+          <button title={t('fit')} onClick={() => (ui.planMode === 'compact' ? fitCompact() : canvasRef.current?.fit())}><Icon name="fit" /></button>
           {ui.planMode === 'detail' && <label className="check" title={t('snap8')}><input type="checkbox" checked={ui.snap8} onChange={(e) => ui.set({ snap8: e.target.checked })} /> 8 m</label>}
-          <label className="check" title={t('animation')}><input type="checkbox" checked={ui.anim} onChange={(e) => { localStorage.setItem('sp.anim', e.target.checked ? '1' : '0'); ui.set({ anim: e.target.checked }); }} /> ▶</label>
+          <label className="check" title={t('animation')}><input type="checkbox" checked={ui.anim} onChange={(e) => { localStorage.setItem('sp.anim', e.target.checked ? '1' : '0'); ui.set({ anim: e.target.checked }); }} /> <Icon name="play" size={13} /></label>
         </div>
       )}
       <div className="grow" />
@@ -50,7 +51,7 @@ export function TopBar() {
           <span key={p.id} className="peer" style={{ background: p.color }} title={p.name + (i === 0 ? ` (${t('you')})` : '')}>{p.name.slice(0, 2).toUpperCase()}</span>
         ))}
       </div>
-      <span className={'status ' + ui.status} title={ui.statusMsg || ''}>● {ui.world?.kind === 'local' ? t('local') : statusTxt}</span>
+      <span className={'status ' + ui.status} title={ui.statusMsg || ''}>{ui.world?.kind === 'local' ? t('local') : statusTxt}</span>
       <LangSwitch />
     </header>
   );

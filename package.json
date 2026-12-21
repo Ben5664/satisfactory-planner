@@ -12,6 +12,8 @@
     "data": "python3 scripts/build_data.py"
   },
   "dependencies": {
+    "@fontsource/barlow": "^5.3.1",
+    "@fontsource/barlow-condensed": "^5.3.1",
     "@supabase/supabase-js": "^2.120.0",
     "javascript-lp-solver": "^1.2.0",
     "react": "^19.3.1",

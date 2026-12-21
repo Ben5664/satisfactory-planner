@@ -25,17 +25,19 @@ export interface VehicleDef {
   slots: number;
   fluid: number;
   icon: string;
+  /** Spiel-Symbol des Fahrzeugs */
+  img: string;
   de: string;
   en: string;
 }
 
 export const VEHICLES: Record<VehicleKind, VehicleDef> = {
-  train: { station: TRAIN_STATION, slots: CAR_SLOTS, fluid: CAR_FLUID, icon: '🚂', de: 'Zug', en: 'Train' },
-  drone: { station: DRONE_PORT, slots: 9, fluid: 0, icon: '🛸', de: 'Drohne', en: 'Drone' },
-  truck: { station: TRUCK_STATION, slots: 48, fluid: 0, icon: '🚚', de: 'Lkw', en: 'Truck' },
-  tractor: { station: TRUCK_STATION, slots: 25, fluid: 0, icon: '🚜', de: 'Schlepper', en: 'Tractor' },
-  explorer: { station: TRUCK_STATION, slots: 24, fluid: 0, icon: '🚙', de: 'Explorer', en: 'Explorer' },
-  fluidtruck: { station: FLUID_TRUCK_STATION, slots: 0, fluid: 3200, icon: '🛢', de: 'Tanklaster', en: 'Fluid truck' },
+  train: { img: 'Desc_Locomotive_C', station: TRAIN_STATION, slots: CAR_SLOTS, fluid: CAR_FLUID, icon: '🚂', de: 'Zug', en: 'Train' },
+  drone: { img: 'Desc_DroneTransport_C', station: DRONE_PORT, slots: 9, fluid: 0, icon: '🛸', de: 'Drohne', en: 'Drone' },
+  truck: { img: 'Desc_Truck_C', station: TRUCK_STATION, slots: 48, fluid: 0, icon: '🚚', de: 'Lkw', en: 'Truck' },
+  tractor: { img: 'Desc_Tractor_C', station: TRUCK_STATION, slots: 25, fluid: 0, icon: '🚜', de: 'Schlepper', en: 'Tractor' },
+  explorer: { img: 'Desc_Explorer_C', station: TRUCK_STATION, slots: 24, fluid: 0, icon: '🚙', de: 'Explorer', en: 'Explorer' },
+  fluidtruck: { img: 'Desc_Truck_C', station: FLUID_TRUCK_STATION, slots: 0, fluid: 3200, icon: '🛢', de: 'Tanklaster', en: 'Fluid truck' },
 };
 export const VEHICLE_KINDS = Object.keys(VEHICLES) as VehicleKind[];
 

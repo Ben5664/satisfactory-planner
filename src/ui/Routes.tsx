@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Icon } from './Icon';
 import { ItemIcon } from './ItemIcon';
 import { doc } from '../model/doc';
 import { uid, type FactoryEntity, type NodeEntity, type RouteEntity, type RouteStop, type VehicleKind } from '../model/types';
@@ -78,7 +79,7 @@ export function RoutePanel() {
   return (
     <aside className="inspector gplan-routes">
       <header className="ov-head">
-        <h3>🚉 {t('routes')}</h3>
+        <h3>{t('routes')}</h3>
         {!ro && <button onClick={() => set({ routeId: newRoute().id })}>＋ {t('newRoute')}</button>}
       </header>
       {!routes.length && <div className="muted small">{t('routeHint')}</div>}
@@ -90,7 +91,7 @@ export function RoutePanel() {
           return (
             <li key={x.id} className={x.id === routeId ? 'on' : ''} onClick={() => set({ routeId: x.id === routeId ? null : x.id })}>
               <i className="dot" style={{ background: x.color }} />
-              <span className="grow">{VEHICLES[x.vehicle].icon} {x.name}</span>
+              <span className="grow"><ItemIcon id={VEHICLES[x.vehicle].img} size={16} />{x.name}</span>
               <small className={bad ? 'bad' : 'muted'}>{rf ? `${fmt(sum(rf.carried))}/min · ${fmt(util * 100, 0)} %` : `${x.stops.length} ${t('stops')}`}</small>
             </li>
           );
@@ -143,7 +144,7 @@ function RouteEditor({ r, rf }: { r: RouteEntity; rf: RouteFlow | undefined }) {
 
   return (
     <div className="route-ed">
-      <h3><i className="swatch" style={{ background: r.color, marginRight: 8 }} />{VEHICLES[r.vehicle].icon} {r.name}</h3>
+      <h3><i className="swatch" style={{ background: r.color, marginRight: 8 }} /><ItemIcon id={VEHICLES[r.vehicle].img} size={18} />{r.name}</h3>
       <div className="field"><label>{t('routeName')}</label>
         <input disabled={ro} defaultValue={r.name} key={r.id + r.v} onFocus={(e) => e.target.select()}
           onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== r.name) p({ name: v }); }}
@@ -152,7 +153,7 @@ function RouteEditor({ r, rf }: { r: RouteEntity; rf: RouteFlow | undefined }) {
       <div className="grid2">
         <div className="field"><label>{t('vehicle')}</label>
           <select disabled={ro} value={r.vehicle} onChange={(e) => setVehicle(e.target.value as VehicleKind)}>
-            {VEHICLE_KINDS.filter((v) => v === r.vehicle || vehicleTier(v) <= tier).map((v) => <option key={v} value={v}>{VEHICLES[v].icon} {vehicleName(v)}</option>)}
+            {VEHICLE_KINDS.filter((v) => v === r.vehicle || vehicleTier(v) <= tier).map((v) => <option key={v} value={v}>{vehicleName(v)}</option>)}
           </select>
         </div>
         <div className="field"><label>{t('vehicleCount')}</label>
@@ -200,7 +201,7 @@ function RouteEditor({ r, rf }: { r: RouteEntity; rf: RouteFlow | undefined }) {
                   <span className="stop-btns">
                     <button className="icon" title={t('moveUp')} disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
                     <button className="icon" title={t('moveDown')} disabled={i === r.stops.length - 1} onClick={() => move(i, 1)}>↓</button>
-                    <button className="icon" title={t('delete')} onClick={() => p({ stops: r.stops.filter((_, k) => k !== i) })}>✕</button>
+                    <button className="icon" title={t('delete')} onClick={() => p({ stops: r.stops.filter((_, k) => k !== i) })}><Icon name="close" /></button>
                   </span>
                 )}
               </div>
@@ -261,9 +262,9 @@ function RouteEditor({ r, rf }: { r: RouteEntity; rf: RouteFlow | undefined }) {
           ))}
         </div>
       )}
-      {rf?.full && <div className="issue">⚠ {t('routeTooFull')}</div>}
+      {rf?.full && <div className="issue">{t('routeTooFull')}</div>}
       {rf && Object.keys(rf.unwanted).length > 0 && !rf.full && (
-        <div className="issue">⚠ {t('unwantedCargo')}: {Object.keys(rf.unwanted).map((k) => `${itemName(k)} ${fmt(rf.unwanted[k])}/min`).join(', ')}</div>
+        <div className="issue">{t('unwantedCargo')}: {Object.keys(rf.unwanted).map((k) => `${itemName(k)} ${fmt(rf.unwanted[k])}/min`).join(', ')}</div>
       )}
       {r.stops.length < 2 && <div className="muted small">{t('routeNeedsStops')}</div>}
       <div className="field"><label>{t('lineNotes')}</label>

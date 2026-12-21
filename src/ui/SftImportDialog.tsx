@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Icon } from './Icon';
 import { ItemIcon } from './ItemIcon';
 import { doc } from '../model/doc';
 import { uid, SETTINGS_ID, type FactoryEntity, type FactoryStatus, type SettingsEntity } from '../model/types';
@@ -77,7 +78,7 @@ export function SftImportDialog() {
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div className="modal sft-dialog">
-        <header><h2>⇪ {t('sftImport')}</h2><button className="x" onClick={close}>×</button></header>
+        <header><h2><Icon name="import" size={18} /> {t('sftImport')}</h2><button className="x" onClick={close}>×</button></header>
         <div className="sft-body">
           <p className="muted small">{t('sftHint')}</p>
           <label className="button primary">{t('sftChoose')}<input type="file" accept=".sft,.json,text/plain,application/json" hidden onChange={(e) => e.target.files?.[0] && load(e.target.files[0])} /></label>
@@ -102,7 +103,7 @@ export function SftImportDialog() {
                       </div>
                       {!p.plan.ok && <div className="warn small">{p.plan.message}</div>}
                       {lk.length > 0 && <div className="issue warn small">{t('sftLocked')}: {lk.map((r) => RECIPES[r]?.de || r).join(', ')}</div>}
-                      {p.warnings.map((w, k) => <div key={k} className="muted small">⚠ {w}</div>)}
+                      {p.warnings.map((w, k) => <div key={k} className="muted small">{w}</div>)}
                     </li>
                   );
                 })}

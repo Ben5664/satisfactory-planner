@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Icon } from './Icon';
+import { ItemIcon } from './ItemIcon';
 import { doc } from '../model/doc';
 import { uid, type FactoryEntity, type FactoryLinkEntity, type FactoryStatus } from '../model/types';
 import { useUI } from '../state/ui';
@@ -71,7 +73,7 @@ export function GlobalPlan() {
             if (c.load) load += sum(nr.in);
             if (c.unload) unload += sum(nr.out);
           }
-          const icon = Object.values(VEHICLES).find((v) => v.station === n.building)?.icon || '🚉';
+          const icon = Object.values(VEHICLES).find((v) => v.station === n.building)?.img || n.building || '';
           return { n, y: io0 + k * ROW + ROW / 2, load, unload, icon };
         });
       const rows = ins.length + outs.length + stations.length;
@@ -239,17 +241,18 @@ export function GlobalPlan() {
                   if (g !== segs[0] && g.amt <= 1e-6) return null;
                   const f = g.t1 > g.t0 + 0.05 ? g.t0 + (g.t1 - g.t0) * (g === segs[0] ? 0.5 : 0.3 + (ri % 3) * 0.15) : 0.5;
                   const mx = g.x1 + (g.x2 - g.x1) * f, my = g.y1 + (g.y2 - g.y1) * f;
-                  const label = `${VEHICLES[r.vehicle].icon} ${g === segs[0] ? r.name + ' · ' : ''}${fmt(g.amt)}/min`;
+                  const label = `${g === segs[0] ? r.name + ' · ' : ''}${fmt(g.amt)}/min`;
                   // Ladung als Symbole (höchstens 4, größte Mengen zuerst)
                   const leg = rf?.legs[g.i] || {};
                   const cargo = Object.keys(leg).filter((k) => leg[k] > 1e-6 && iconUrl(k)).sort((a, b) => leg[b] - leg[a]).slice(0, 4);
-                  const iw = cargo.length * 18;
+                  const iw = cargo.length * 18 + 22;
                   const w = label.length * 6.4 + 22 + iw;
                   return (
                     <g key={'l' + g.i} transform={`translate(${mx},${my})`}>
                       <title>{Object.keys(leg).filter((k) => leg[k] > 1e-6).map((k) => `${itemName(k)} ${fmt(leg[k])}/min`).join('\n')}</title>
-                      <rect x={-w / 2} y={-11} width={w} height={22} rx={11} fill="#15171b" stroke={bad ? 'var(--bad)' : r.color} strokeWidth={on ? 2 : 1} />
-                      {cargo.map((k, j) => <image key={k} href={iconUrl(k)} x={-w / 2 + 6 + j * 18} y={-8} width={16} height={16} />)}
+                      <rect x={-w / 2} y={-11} width={w} height={22} rx={2} fill="#0b0d0f" stroke={bad ? 'var(--bad)' : r.color} strokeWidth={on ? 2 : 1} />
+                      <image href={iconUrl(VEHICLES[r.vehicle].img)} x={-w / 2 + 4} y={-10} width={20} height={20} />
+                      {cargo.map((k, j) => <image key={k} href={iconUrl(k)} x={-w / 2 + 28 + j * 18} y={-8} width={16} height={16} />)}
                       <text textAnchor="middle" x={iw / 2} y={4} className="gp-lbl" fill={bad ? '#ffb0b0' : '#e6e8eb'}>{label}</text>
                       <path d="M-4,-4 L4,0 L-4,4 Z" fill={r.color} transform={`translate(${w / 2 + 8},0) rotate(${(g.ang * 180) / Math.PI})`} />
                     </g>
@@ -280,7 +283,7 @@ export function GlobalPlan() {
                 <path d={curve(x1, y1, x2, y2)} stroke={col} strokeWidth={selLink === l.id ? 5 : 3} fill="none" strokeDasharray={short ? '7 5' : undefined} opacity={plan && selLink !== l.id ? 0.45 : 0.9} />
                 <g transform={`translate(${mx},${my})`}>
                   <title>{itemName(l.item)}</title>
-                  <rect x={-lw / 2} y={-12} width={lw} height={24} rx={12} fill="#15171b" stroke={selLink === l.id ? 'var(--accent)' : col} />
+                  <rect x={-lw / 2} y={-12} width={lw} height={24} rx={2} fill="#0b0d0f" stroke={selLink === l.id ? 'var(--accent)' : col} />
                   {lic && <image href={lic} x={-lw / 2 + 4} y={-9} width={18} height={18} />}
                   <text textAnchor="middle" x={lic ? 10 : 0} y={4} className="gp-lbl" fill={short ? '#ffb0b0' : '#e6e8eb'}>{label}</text>
                 </g>
@@ -303,22 +306,22 @@ export function GlobalPlan() {
             const stLabel = st ? `${ss!.icon} ${statusLabel(st)}` : '';
             const pw = Math.round(stLabel.length * 6.3 + 16);
             const headFill = concept ? 'rgba(40,44,52,.55)' : 'var(--panel2)';
-            const mainIc = iconUrl(b.main);
+            const mainIc = iconUrl(b.f.hub ? (b.f.hubMode === 'store' ? 'Desc_StorageContainerMk2_C' : 'Desc_StorageContainerMk1_C') : b.main);
             const tx = mainIc ? 46 : 12;
             return (
               <g key={b.f.id} transform={`translate(${p.x},${p.y})`} className="gp-box" opacity={concept && sel !== b.f.id ? 0.85 : 1} onPointerDown={(e) => down(e, { box: { ...b, ...p } })} onDoubleClick={() => open(b.f.id)}>
-                <rect width={W} height={b.h} rx={8} fill={concept ? 'rgba(30,33,38,.55)' : 'var(--panel)'}
+                <rect width={W} height={b.h} rx={3} fill={concept ? 'rgba(30,33,38,.55)' : 'var(--panel)'}
                   stroke={sel === b.f.id ? 'var(--accent)' : target ? '#7ad37a' : short ? 'var(--bad)' : ss ? ss.col : 'var(--line)'}
                   strokeWidth={sel === b.f.id || target ? 2 : ss ? 1.6 : 1.2} strokeDasharray={concept ? '8 5' : undefined} />
-                <rect x={0.8} y={0.8} width={W - 1.6} height={HEAD - 0.8} rx={7.5} fill={headFill} />
+                <rect x={0.8} y={0.8} width={W - 1.6} height={HEAD - 0.8} rx={2.5} fill={headFill} />
                 <rect x={0.8} y={HEAD - 8} width={W - 1.6} height={8} fill={headFill} />
-                {st === 'building' && <rect x={0.8} y={0.8} width={W - 1.6} height={HEAD - 0.8} rx={7.5} fill="url(#gp-build)" />}
-                {mainIc && <image href={mainIc} x={8} y={7} width={32} height={32}><title>{itemName(b.main!)}</title></image>}
-                <text x={tx} y={19} className="gp-title">{(b.f.hub ? (b.f.hubMode === 'store' ? '📦 ' : '🏬 ') : '') + clipText(b.f.name, (st ? (b.f.hub ? 15 : 17) : 26) - (mainIc ? 4 : 0))}</text>
+                {st === 'building' && <rect x={0.8} y={0.8} width={W - 1.6} height={HEAD - 0.8} rx={2.5} fill="url(#gp-build)" />}
+                {mainIc && <image href={mainIc} x={8} y={7} width={32} height={32}>{b.main && <title>{itemName(b.main)}</title>}</image>}
+                <text x={tx} y={19} className="gp-title">{clipText(b.f.name, (st ? (b.f.hub ? 15 : 17) : 26) - (mainIc ? 4 : 0))}</text>
                 {st && (
                   <g transform={`translate(${W - pw - 8},6)`}>
                     <title>{statusHint(st)}</title>
-                    <rect width={pw} height={18} rx={9} fill={ss!.bg} stroke={ss!.col} strokeOpacity={0.5} />
+                    <rect width={pw} height={18} rx={2} fill={ss!.bg} stroke={ss!.col} strokeOpacity={0.5} />
                     <text x={pw / 2} y={13} textAnchor="middle" className="gp-status" fill={ss!.col}>{stLabel}</text>
                   </g>
                 )}
@@ -348,7 +351,7 @@ export function GlobalPlan() {
                   return (
                     <g key={'s' + q.n.id}>
                       <title>{stationName(q.n) + (rs.length ? ' – ' + rs.map((r) => r.name).join(', ') : ' – ' + t('noRouteYet'))}</title>
-                      <text x={12} y={q.y + 4} className="gp-port" fill={rs.length ? '#e6e8eb' : 'var(--muted)'}>{q.icon} {clipText(stationName(q.n), 17)}</text>
+                      <image href={iconUrl(q.icon)} x={12} y={q.y - 9} width={18} height={18} /><text x={34} y={q.y + 4} className="gp-port" fill={rs.length ? '#e6e8eb' : 'var(--muted)'}>{clipText(stationName(q.n), 17)}</text>
                       {rs.slice(0, 4).map((r, k) => <circle key={r.id} cx={W - 110 + k * 9} cy={q.y} r={3.5} fill={r.color} />)}
                       <text x={W - 14} y={q.y + 4} textAnchor="end" className="gp-st" fill="var(--muted)">
                         {q.load > 1e-6 && <tspan fill="#e6e8eb">⬆{fmt(q.load)}</tspan>}
@@ -373,8 +376,8 @@ export function GlobalPlan() {
         </g>
       </svg>
       <div className="gplan-tools">
-        <button onClick={fit} title="F">⤢ {t('fit').replace(' (F)', '')}</button>
-        {!ro && <button onClick={() => ui.set({ hubOpen: true })} title={t('hubButtonHint')}>🏬 {t('hubButton')}</button>}
+        <button onClick={fit} title="F"><Icon name="fit" /> {t('fit').replace(' (F)', '')}</button>
+        {!ro && <button onClick={() => ui.set({ hubOpen: true })} title={t('hubButtonHint')}><ItemIcon id="Desc_StorageContainerMk2_C" size={16} /> {t('hubButton')}</button>}
         {(() => {
           // Strom je Stand der Umsetzung: aufgebaut zuerst (das läuft ingame), dann Baustellen, Konzepte, ohne Status;
           // am Ende die Bilanz, wenn alles fertig wäre

@@ -1,6 +1,12 @@
 import { getLang } from './game/data';
 
 const de = {
+  wpPlayer: 'Spieler', wpData: 'Daten', wpDataHint: 'Sicherung der ganzen Welt als Datei, oder Pläne aus Satisfactory Tools übernehmen.', wpDanger: 'Gefahrenzone', wpDangerHint: 'Löscht die Welt mit allen Fabriken für alle Mitglieder. Das lässt sich nicht rückgängig machen.',
+  startKicker: 'Fabrikplaner für Pioniere', startTagline: 'Fabriken im echten Maßstab planen, simulieren und gemeinsam ausbauen. Von der ersten Schmelze bis zum Quantenkodierer.',
+  feat1: 'Maßstab 1:1', feat1Text: 'Gebäude, Bänder und Rohre in echten Metern auf 8-m-Fundamenten, simuliert wie im Spiel.',
+  feat2: 'Automatisch planen', feat2Text: 'Zielmenge eingeben oder vorhandene Rohstoffe maximieren. Der Planer rechnet und baut die Linie auf.',
+  feat3: 'Gesamtplan', feat3Text: 'Fabriken verbinden, Züge, Drohnen und Lkw planen und Engpässe zwischen Fabriken sehen.',
+  feat4: 'Strom und Status', feat4Text: 'Verbrauch und Erzeugung je Fabrik, getrennt nach Aufgebaut, In Aufbau und Konzept.',
   planDetail: 'Detail', planCompact: 'Kompakt', planModeHint: 'Detailplan: jedes Gebäude und Band · Kompakt: Flussdiagramm, gleiche Maschinen je Rezept zusammengefasst',
   compactHint: 'Klick: Gebäude auswählen · Doppelklick: im Detailplan zeigen · Mausrad: zoomen · Ziehen: verschieben · F: alles zeigen',
   compactEmpty: 'Noch keine Gebäude in dieser Fabrik.', cSource: 'Zulieferung', cSink: 'Ausgang', cByproduct: 'Nebenprodukt', cRuns: 'läuft mit', cIssues: 'Probleme', cAwesome: 'AWESOME-Schredder', cStation: 'Station', cPower: 'Strom', cBuildingsTip: 'Gebäude · Klick wählt sie aus, Doppelklick zeigt sie im Detailplan',
@@ -115,6 +121,12 @@ const de = {
 };
 type Dict = typeof de;
 const en: Dict = {
+  wpPlayer: 'Player', wpData: 'Data', wpDataHint: 'Back up the whole world as a file, or bring in plans from Satisfactory Tools.', wpDanger: 'Danger zone', wpDangerHint: 'Deletes the world with all factories for all members. This cannot be undone.',
+  startKicker: 'Factory planner for pioneers', startTagline: 'Plan, simulate and expand factories at true scale, together. From the first smelter to the quantum encoder.',
+  feat1: 'True scale', feat1Text: 'Buildings, belts and pipes in real metres on 8 m foundations, simulated like in the game.',
+  feat2: 'Auto planning', feat2Text: 'Enter a target rate or maximise from the resources you have. The planner calculates and builds the line.',
+  feat3: 'Global plan', feat3Text: 'Connect factories, plan trains, drones and trucks and spot bottlenecks between factories.',
+  feat4: 'Power and status', feat4Text: 'Consumption and generation per factory, split by built, under construction and concept.',
   planDetail: 'Detail', planCompact: 'Compact', planModeHint: 'Detail plan: every building and belt · Compact: flow chart, same machines grouped per recipe',
   compactHint: 'Click: select buildings · Double-click: show in detail plan · Wheel: zoom · Drag: pan · F: show all',
   compactEmpty: 'No buildings in this factory yet.', cSource: 'Supply', cSink: 'Output', cByproduct: 'Byproduct', cRuns: 'running at', cIssues: 'issues', cAwesome: 'AWESOME Sink', cStation: 'Station', cPower: 'Power', cBuildingsTip: 'buildings · click selects them, double-click shows them in the detail plan',

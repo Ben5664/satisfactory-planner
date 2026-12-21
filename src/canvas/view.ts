@@ -14,15 +14,15 @@ import { recipeDef, isPowerItem } from '../game/power';
 import { hasMode, modeOf, TRAIN_STATION, FREIGHT_PLATFORM, FLUID_PLATFORM, EMPTY_PLATFORM } from '../game/transport';
 
 const BUILDING_TINT: Record<string, string> = {
-  Desc_SmelterMk1_C: '#5a4637', Desc_FoundryMk1_C: '#5f3f33', Desc_ConstructorMk1_C: '#3e4b5e', Desc_AssemblerMk1_C: '#45506b',
-  Desc_ManufacturerMk1_C: '#56456b', Desc_OilRefinery_C: '#3f5a55', Desc_Packager_C: '#4a5a40', Desc_Blender_C: '#3f5a6b',
-  Desc_HadronCollider_C: '#5e3e5a', Desc_Converter_C: '#5b5338', Desc_QuantumEncoder_C: '#62385a',
+  Desc_SmelterMk1_C: '#453d37', Desc_FoundryMk1_C: '#483935', Desc_ConstructorMk1_C: '#363f4d', Desc_AssemblerMk1_C: '#3a4254',
+  Desc_ManufacturerMk1_C: '#433c54', Desc_OilRefinery_C: '#364848', Desc_Packager_C: '#3c483c', Desc_Blender_C: '#364854',
+  Desc_HadronCollider_C: '#48384b', Desc_Converter_C: '#464438', Desc_QuantumEncoder_C: '#4a354b',
 };
 const KIND_TINT: Record<string, string> = {
-  extractor: '#4d4330', pressurizer: '#4d4330', generator: '#2f4a3a', splitter: '#454b55', merger: '#454b55', pjunc: '#2c3640', psplit: '#2c3640', pmerge: '#2c3640',
-  storage: '#3d4652', tank: '#3b4c5c', awesome: '#4b3a5a', source: '#2f4656', sink: '#4a3346', machine: '#3a4150', station: '#33404a',
+  extractor: '#3e3b34', pressurizer: '#3e3b34', generator: '#2e3f39', splitter: '#3a3f48', merger: '#3a3f48', pjunc: '#2c343c', psplit: '#2c343c', pmerge: '#2c343c',
+  storage: '#353d46', tank: '#34404c', awesome: '#3d364b', source: '#2e3d48', sink: '#3c3240', machine: '#343a45', station: '#303942',
 };
-const IN_COL = '#5fb0ff', OUT_COL = '#fa9549', SEL_COL = '#ffb46b', BAD_COL = '#ff6b6b', WARN_COL = '#f2c14e';
+const IN_COL = '#5fb0ff', OUT_COL = '#f5a028', SEL_COL = '#ffb46b', BAD_COL = '#ff6b6b', WARN_COL = '#f2c14e';
 const ZERO2: [number, number] = [0, 0];
 const IDLE_COL = '#9aa3b0';
 const JUNC_COL = '#7fb4dc';
@@ -89,6 +89,8 @@ export class FactoryCanvas {
     this.resize();
     this.unsub.push(doc.subscribe(() => this.invalidate()));
     this.unsub.push(onIconLoad(() => this.invalidate()));
+    // Schrift (Barlow) wird nachgeladen: danach neu zeichnen
+    document.fonts?.ready.then(() => this.invalidate());
     this.unsub.push(useUI.subscribe(() => this.invalidate()));
     const rl = () => this.invalidate();
     remote.listeners.add(rl);
@@ -753,7 +755,7 @@ export class FactoryCanvas {
     const ctx = this.ctx;
     const { z } = this.cam;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.fillStyle = '#15171b';
+    ctx.fillStyle = '#111316';
     ctx.fillRect(0, 0, this.w, this.h);
     this.boxes.clear(); this.routes.clear();
     if (!this.factoryId) return;
@@ -927,7 +929,7 @@ export class FactoryCanvas {
     // Förderlifte (Band zwischen verschiedenen Höhen)
     if (lifts.length) {
       const rr2 = Math.max(5, Math.min(9, z * 0.9));
-      ctx.font = `700 ${Math.round(rr2 * 1.3)}px system-ui, sans-serif`; ctx.textBaseline = 'middle';
+      ctx.font = `700 ${Math.round(rr2 * 1.3)}px Barlow, system-ui, sans-serif`; ctx.textBaseline = 'middle';
       for (const [x, y] of lifts) {
         const q = this.toScreen(x, y);
         ctx.fillStyle = '#15171b'; ctx.strokeStyle = '#5fb0ff'; ctx.lineWidth = 1.5;
@@ -936,7 +938,7 @@ export class FactoryCanvas {
       }
     }
     // Griffe und Beschriftungen der Bänder
-    ctx.font = '11px system-ui, sans-serif';
+    ctx.font = '11px Barlow, system-ui, sans-serif';
     ctx.textBaseline = 'middle';
     for (const [x, y, text] of labels) {
       const tw = ctx.measureText(text).width;
@@ -990,7 +992,7 @@ export class FactoryCanvas {
 
     // ---- Mauszeiger anderer Nutzer ----
     const nowMs = Date.now();
-    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.font = '600 11px Barlow, system-ui, sans-serif';
     ctx.textBaseline = 'top';
     for (const [sid, c] of remote.cursors) {
       if (c.factoryId !== this.factoryId || nowMs - c.t > 15000) continue;
@@ -1015,9 +1017,9 @@ export class FactoryCanvas {
 
   private tag(x: number, y: number, text: string) {
     const ctx = this.ctx;
-    ctx.font = '600 11px system-ui, sans-serif'; ctx.textBaseline = 'middle';
+    ctx.font = '600 11px Barlow, system-ui, sans-serif'; ctx.textBaseline = 'middle';
     const tw = ctx.measureText(text).width;
-    ctx.fillStyle = 'rgba(15,17,20,0.92)'; rr(ctx, x, y - 9, tw + 12, 18, 9); ctx.fill();
+    ctx.fillStyle = 'rgba(15,17,20,0.92)'; rr(ctx, x, y - 9, tw + 12, 18, 2); ctx.fill();
     ctx.fillStyle = '#eef0f2'; ctx.fillText(text, x + 6, y);
   }
 
@@ -1069,7 +1071,7 @@ export class FactoryCanvas {
       if (bdef && !bdef.noPurity && small >= 14) {
         const pur = n.purity || 'normal';
         const fs = Math.max(8, Math.min(12, small / 6));
-        ctx.font = `700 ${Math.round(fs)}px system-ui, sans-serif`;
+        ctx.font = `700 ${Math.round(fs)}px Barlow, system-ui, sans-serif`;
         ctx.textBaseline = 'middle';
         const label = sw >= 70 ? t(pur) : pur === 'impure' ? 'U' : pur === 'pure' ? 'R' : 'N';
         const tw = ctx.measureText(label).width;
@@ -1132,7 +1134,7 @@ export class FactoryCanvas {
     const textW = (y0: number, y1: number) => (y1 > icoTop && y0 < icoBot ? sw - 10 - icoW : sw - 10);
     if (img) {
       if (small >= 26) {
-        const sz = Math.min(56, sh * 0.42, sw * 0.3);
+        const sz = Math.min(110, sh * 0.42, sw * 0.3);
         icoTop = s.y + sh / 2 - sz / 2; icoBot = icoTop + sz; icoW = sz + 6;
         ctx.drawImage(img, s.x + sw - sz - 6, icoTop, sz, sz);
       } else {
@@ -1146,11 +1148,11 @@ export class FactoryCanvas {
       const title = this.shortTitle(n);
       const fs = Math.max(9, Math.min(14, small / 5.5));
       ctx.textBaseline = 'top';
-      ctx.font = `700 ${Math.round(fs * 0.85)}px system-ui, sans-serif`;
+      ctx.font = `700 ${Math.round(fs * 0.85)}px Barlow, system-ui, sans-serif`;
       ctx.fillStyle = 'rgba(255,255,255,0.55)';
       ctx.fillText(clip(ctx, code, sw - 8), s.x + 5, s.y + 4);
       if (title) {
-        ctx.font = `600 ${Math.round(fs)}px system-ui, sans-serif`;
+        ctx.font = `600 ${Math.round(fs)}px Barlow, system-ui, sans-serif`;
         ctx.fillStyle = '#eef0f2';
         const ly = (i: number) => s.y + 6 + fs * 0.95 + i * fs * 1.15;
         const lines = wrap(ctx, title, textW(ly(0), ly(0) + fs * 0.75)).slice(0, Math.max(1, Math.floor((sh - fs * 2.6) / (fs * 1.15))));
@@ -1163,17 +1165,17 @@ export class FactoryCanvas {
         if (hasMode(n)) parts.push(modeOf(n) === 'unload' ? `⬇ ${t('unload')}` : `⬆ ${t('load')}`);
         if (loadR > 1e-6) parts.push(`⬆ ${fmt(loadR)}/min`);
         if (unl > 1e-6) parts.push(`⬇ ${fmt(unl)}/min`);
-        ctx.font = `${Math.round(fs * 0.8)}px system-ui, sans-serif`;
+        ctx.font = `${Math.round(fs * 0.8)}px Barlow, system-ui, sans-serif`;
         ctx.fillStyle = issues.length ? '#ffd98a' : '#b8c4d0';
         ctx.fillText(clip(ctx, parts.join(' · '), textW(s.y + sh - fs * 0.8 - 8, s.y + sh - 8)), s.x + 5, s.y + sh - fs * 0.8 - 8);
       }
       if (r && prod && sh >= 40) {
         // Abbau: tatsächliche Förderung von der möglichen (im Spiel zeigt der Miner immer die mögliche Rate)
         const pct = n.kind === 'generator' && r.genMax ? `${fmt(r.gen)} MW`
-          : n.kind === 'extractor' && n.item ? this.fitText(`${fmt(r.out[n.item] || 0)} / ${fmt(this.extractMax(n))} /min`, `${fmt(r.out[n.item] || 0)}/${fmt(this.extractMax(n))}`, sw - 10, `${Math.round(fs * 0.8)}px system-ui, sans-serif`)
+          : n.kind === 'extractor' && n.item ? this.fitText(`${fmt(r.out[n.item] || 0)} / ${fmt(this.extractMax(n))} /min`, `${fmt(r.out[n.item] || 0)}/${fmt(this.extractMax(n))}`, sw - 10, `${Math.round(fs * 0.8)}px Barlow, system-ui, sans-serif`)
           : `${Math.round(r.eff * 100)} %`;
         const clock = (n.clock ?? 1) !== 1 ? ` · ⏱${Math.round((n.clock ?? 1) * 1000) / 10} %` : '';
-        ctx.font = `${Math.round(fs * 0.8)}px system-ui, sans-serif`;
+        ctx.font = `${Math.round(fs * 0.8)}px Barlow, system-ui, sans-serif`;
         ctx.fillStyle = status === 'ok' ? '#9fe29f' : status === 'bad' ? '#ff9a9a' : '#ffd98a';
         ctx.fillText(clip(ctx, pct + clock, textW(s.y + sh - fs * 0.8 - 8, s.y + sh - 8)), s.x + 5, s.y + sh - fs * 0.8 - 8);
       }
@@ -1185,12 +1187,12 @@ export class FactoryCanvas {
       ctx.fillStyle = status === 'ok' ? '#7ad37a' : status === 'bad' ? BAD_COL : WARN_COL;
       ctx.fillRect(s.x + 2, s.y + sh - bhh - 2, (sw - 4) * Math.max(0, Math.min(1, n.kind === 'generator' && r.genMax ? r.gen / r.genMax : r.eff)), bhh);
     }
-    if (n.sloops && sw >= 24) { ctx.fillStyle = '#d9a8ff'; ctx.font = `${Math.max(9, Math.min(13, small / 5))}px system-ui`; ctx.textBaseline = 'top'; ctx.fillText('◆'.repeat(Math.min(4, n.sloops)), s.x + sw - 6 - Math.min(4, n.sloops) * 9, s.y + 4); }
+    if (n.sloops && sw >= 24) { ctx.fillStyle = '#d9a8ff'; ctx.font = `${Math.max(9, Math.min(13, small / 5))}px Barlow, system-ui`; ctx.textBaseline = 'top'; ctx.fillText('◆'.repeat(Math.min(4, n.sloops)), s.x + sw - 6 - Math.min(4, n.sloops) * 9, s.y + 4); }
 
     // Höhe (Stockwerk) als kleine Marke
     if (n.h && Math.min(sw, sh) >= 18) {
       const fs = Math.max(8, Math.min(11, Math.min(sw, sh) / 4));
-      ctx.font = `700 ${Math.round(fs)}px system-ui, sans-serif`; ctx.textBaseline = 'middle';
+      ctx.font = `700 ${Math.round(fs)}px Barlow, system-ui, sans-serif`; ctx.textBaseline = 'middle';
       const label = `▲${fmt(n.h, 1)}`;
       const tw = ctx.measureText(label).width;
       const ph = fs + 3, pw = tw + 6;
@@ -1261,7 +1263,7 @@ export class FactoryCanvas {
       const rate = n.kind === 'source' ? Object.values(r?.out || {}).reduce((s, v) => s + v, 0) : Object.values(r?.in || {}).reduce((s, v) => s + v, 0);
       const tag = n.label === 'raw' ? t('raw') : n.label === 'surplus' ? t('surplus') : n.kind === 'source' ? t('source') : t('sink');
       const text = `${tag}: ${n.item ? itemName(n.item) : '–'} · ${fmt(rate)}${n.rate ? '/' + fmt(n.rate) : ''}/min`;
-      ctx.font = '600 11px system-ui, sans-serif'; ctx.textBaseline = 'middle';
+      ctx.font = '600 11px Barlow, system-ui, sans-serif'; ctx.textBaseline = 'middle';
       const tw = ctx.measureText(text).width;
       const tx = n.kind === 'source' ? x - tw - 14 : x + w + 6;
       ctx.fillStyle = 'rgba(15,17,20,0.85)'; rr(ctx, tx, cy - 9, tw + 8, 18, 6); ctx.fill();
@@ -1277,7 +1279,7 @@ export class FactoryCanvas {
     rr(ctx, x, y, w, h, 4); ctx.stroke();
     if (w < 30) return;
     const fs = Math.max(9, Math.min(16, h / 6));
-    ctx.font = `${fs}px system-ui, sans-serif`; ctx.textBaseline = 'top';
+    ctx.font = `${fs}px Barlow, system-ui, sans-serif`; ctx.textBaseline = 'top';
     const text = n.label || '';
     ctx.fillStyle = text ? '#f1ecd0' : 'rgba(241,236,208,0.4)';
     const lines = wrap(ctx, text || t('note') + '…', w - 12);
@@ -1317,19 +1319,20 @@ export class FactoryCanvas {
       lines.push(`${p.bi ? t('inOutLabel') : p.out ? t('outputsLabel') : t('inputsLabel')} · ${p.fluid ? t('pipeLabel') : t('beltLabel')}`);
     } else return;
     const ctx = this.ctx;
-    ctx.font = '12px system-ui, sans-serif'; ctx.textBaseline = 'top';
+    ctx.font = '12px Barlow, system-ui, sans-serif'; ctx.textBaseline = 'top';
     // Breite je Zeile in ihrer eigenen Schrift messen (erste Zeile fett), sonst wird sie abgeschnitten
-    const w = Math.min(360, Math.max(...lines.map((l, i) => { ctx.font = i === 0 ? '600 12px system-ui, sans-serif' : '12px system-ui, sans-serif'; return ctx.measureText(l).width; })) + 16);
+    const w = Math.min(360, Math.max(...lines.map((l, i) => { ctx.font = i === 0 ? '700 12.5px Barlow, system-ui, sans-serif' : '500 12px Barlow, system-ui, sans-serif'; return ctx.measureText(l).width; })) + 16);
     const h = lines.length * 17 + 10;
     let x = this.mouse.sx + 16, y = this.mouse.sy + 16;
     if (x + w > this.w - 4) x = this.mouse.sx - w - 12;
     if (y + h > this.h - 4) y = this.mouse.sy - h - 12;
-    ctx.fillStyle = 'rgba(18,20,24,0.96)'; rr(ctx, x, y, w, h, 6); ctx.fill();
-    ctx.strokeStyle = accent; ctx.lineWidth = 1; rr(ctx, x, y, w, h, 6); ctx.stroke();
+    ctx.fillStyle = 'rgba(17,19,22,0.97)'; ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    ctx.fillStyle = accent; ctx.fillRect(x, y, 3, h);
     lines.forEach((l, i) => {
-      ctx.font = i === 0 ? '600 12px system-ui, sans-serif' : '12px system-ui, sans-serif';
+      ctx.font = i === 0 ? '700 12.5px Barlow, system-ui, sans-serif' : '500 12px Barlow, system-ui, sans-serif';
       ctx.fillStyle = l.startsWith('⚠') ? '#ffcf8a' : i === 0 ? '#ffffff' : '#c9ced6';
-      ctx.fillText(clip(ctx, l, w - 16), x + 8, y + 6 + i * 17);
+      ctx.fillText(clip(ctx, l, w - 18), x + 11, y + 6 + i * 17);
     });
   }
 

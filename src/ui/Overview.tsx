@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Icon } from './Icon';
 import { ItemIcon } from './ItemIcon';
 import { StatusPill } from './factoryStatus';
 import { doc } from '../model/doc';
@@ -109,7 +110,7 @@ export function Overview() {
                 <td><Chips rates={mergeRates({ ...r.s.inputs }, r.s.raw)} max={3} /></td>
                 <td className="num">{fmt(r.s.power)} MW</td>
                 <td className="num">{Object.values(r.s.machines).reduce((a, b) => a + b, 0)}</td>
-                <td>{r.s.bottleneck ? <span className="pill bad">⚠ {t('bottleneck')}</span> : r.s.nodeCount ? <span className="pill good">{t('ok')}</span> : <span className="pill">–</span>}</td>
+                <td>{r.s.bottleneck ? <span className="pill bad">{t('bottleneck')}</span> : r.s.nodeCount ? <span className="pill good">{t('ok')}</span> : <span className="pill">–</span>}</td>
               </tr>
             ))}
             {!rows.length && <tr><td colSpan={7} className="muted">{t('noLines')}</td></tr>}
@@ -129,7 +130,7 @@ export function Overview() {
                 <td><Chips rates={mergeRates({ ...f.s.inputs }, f.s.raw)} max={3} /></td>
                 <td className="num">{fmt(f.s.power)} MW</td>
                 <td className="num">{fmt(f.s.gen)} MW</td>
-                <td>{f.s.bottleneck ? <span className="pill bad">⚠ {f.s.bottleneck}</span> : <span className="pill good">{t('ok')}</span>}</td>
+                <td>{f.s.bottleneck ? <span className="pill bad">{f.s.bottleneck}</span> : <span className="pill good">{t('ok')}</span>}</td>
               </tr>
             ))}
           </tbody>
@@ -138,7 +139,7 @@ export function Overview() {
 
       <section>
         <h2>{t('issues')}</h2>
-        {data.facStats.every((f) => !factoryResult(doc, f.id).issues.length) && <div className="okmsg">✓ {t('noIssues')}</div>}
+        {data.facStats.every((f) => !factoryResult(doc, f.id).issues.length) && <div className="okmsg"><Icon name="check" /> {t('noIssues')}</div>}
         {data.facStats.filter((f) => factoryResult(doc, f.id).issues.length).map((f) => (
           <div key={f.id} className="ov-issues">
             <h4>{f.name} <small className="muted">({factoryResult(doc, f.id).issues.length})</small></h4>

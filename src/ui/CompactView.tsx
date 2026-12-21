@@ -206,7 +206,7 @@ export function CompactView() {
             return (
               <g key={'L' + l.from + '|' + l.to + '|' + l.item} transform={`translate(${x},${y})`} opacity={focus.size > 0 && !on ? 0.2 : 1} className="cv-link">
                 <title>{`${isPowerItem(l.item) ? t('cPower') : itemName(l.item)}: ${fmt(l.rate)} /min`}</title>
-                <rect x={-w / 2} y={-15} width={w} height={30} rx={6} fill="#14161a" stroke={col} strokeOpacity={0.7} />
+                <rect x={-w / 2} y={-15} width={w} height={30} rx={2} fill="#0b0d0f" stroke={col} strokeOpacity={0.7} />
                 {ic ? <image href={ic} x={-w / 2 + 5} y={-11} width={22} height={22} /> : <text x={-w / 2 + 16} y={5} textAnchor="middle" fill={col} className="cv-lrate">⚡</text>}
                 <text x={-w / 2 + 31} y={-2} className="cv-lname">{name}</text>
                 <text x={-w / 2 + 31} y={11} className="cv-lrate">{rate}</text>
@@ -227,10 +227,10 @@ export function CompactView() {
                 onDoubleClick={(e) => { e.stopPropagation(); showInDetail(g); }}
                 onPointerEnter={() => setHover(g.key)} onPointerLeave={() => setHover(null)}>
                 <title>{`${title(g)} · ${g.nodes.length} ${t('cBuildingsTip')}`}</title>
-                <rect width={BOX_W} height={g.h} rx={7} fill={kc.body} stroke={sel ? '#fff' : bad ? '#e5534b' : kc.head} strokeWidth={sel ? 2.5 : bad ? 2 : 1.2} />
-                <path d={`M0,7 a7,7 0 0 1 7,-7 h${BOX_W - 14} a7,7 0 0 1 7,7 v15 h-${BOX_W} Z`} fill={kc.head} />
+                <rect width={BOX_W} height={g.h} rx={3} fill={kc.body} stroke={sel ? '#fff' : bad ? '#e5534b' : kc.head} strokeWidth={sel ? 2.5 : bad ? 2 : 1.2} />
+                <path d={`M0,3 a3,3 0 0 1 3,-3 h${BOX_W - 6} a3,3 0 0 1 3,3 v19 h-${BOX_W} Z`} fill={kc.head} />
                 <text x={10} y={15.5} className="cv-title" fill={kc.text}>{clip(title(g), 34)}</text>
-                {ic && <><rect x={8} y={28} width={40} height={40} rx={6} fill="#ffffff0d" /><image href={ic} x={10} y={30} width={36} height={36} /></>}
+                {ic && <><rect x={8} y={28} width={40} height={40} rx={2} fill="#ffffff0d" /><image href={ic} x={10} y={30} width={36} height={36} /></>}
                 {st.bIcon && <image href={st.bIcon} x={tx} y={28} width={16} height={16} />}
                 <text x={tx + (st.bIcon ? 19 : 0)} y={40} className="cv-sub">{clip(st.left, st.right ? (st.bIcon ? 16 : 20) : 30)}</text>
                 {st.right && <text x={BOX_W - 10} y={40} textAnchor="end" className="cv-sub cv-num">{st.right}</text>}
