@@ -117,7 +117,7 @@ function RouteEditor({ r, rf }: { r: RouteEntity; rf: RouteFlow | undefined }) {
     const keep = VEHICLES[v].station === station;
     p({
       vehicle: v, stops: keep ? r.stops : [],
-      cars: v === 'train' ? r.cars ?? 2 : undefined, fluidCars: v === 'train' ? r.fluidCars ?? 0 : undefined, locos: v === 'train' ? r.locos ?? 1 : undefined,
+      cars: v === 'train' ? r.cars ?? 2 : undefined, fluidCars: v === 'train' ? r.fluidCars ?? 0 : undefined, locos: v === 'train' ? r.locos ?? 1 : undefined, fixedCars: v === 'train' ? r.fixedCars : undefined,
     });
   };
   const move = (i: number, d: number) => {
@@ -172,6 +172,11 @@ function RouteEditor({ r, rf }: { r: RouteEntity; rf: RouteFlow | undefined }) {
             <NumberField disabled={ro} value={r.locos ?? 1} min={1} step={1} onCommit={(v) => p({ locos: Math.round(v) })} />
           </div>
         </div>
+      )}
+      {isTrain && (
+        <label className="check" title={t('fixedCarsHint')}>
+          <input type="checkbox" disabled={ro} checked={!!r.fixedCars} onChange={(e) => p({ fixedCars: e.target.checked || undefined })} /> {t('fixedCars')}
+        </label>
       )}
       <div className="field"><label>{t('roundTrip')} (min:s)</label>
         <input disabled={ro} value={trip} placeholder="5:00" onChange={(e) => setTrip(e.target.value)} onBlur={commitTrip}

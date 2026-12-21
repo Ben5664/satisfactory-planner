@@ -136,6 +136,8 @@ export interface RouteEntity extends Base {
   cars?: number;
   fluidCars?: number;
   locos?: number;
+  /** Zug: Wagen k wird nur an Plattform k be- und entladen (wie im Spiel). Fehlt = ganzer Zug ist ein Laderaum. */
+  fixedCars?: boolean;
   /** Rundfahrtzeit in Sekunden (wie im Spiel im Fahrplan angezeigt) */
   roundTrip: number;
   stops: RouteStop[];
