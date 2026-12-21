@@ -10,7 +10,7 @@ export function itemOptions(all = false): Option[] {
   const k = key('items' + all);
   if (!cache.has(k)) {
     const ids = all ? Object.keys(ITEMS).sort((a, b) => itemName(a).localeCompare(itemName(b))) : CRAFTABLE_ITEMS;
-    cache.set(k, ids.map((id) => ({ value: id, label: itemName(id), sub: getLang() === 'de' && ITEMS[id].n !== ITEMS[id].de ? ITEMS[id].n : undefined, color: itemColor(id) })));
+    cache.set(k, ids.map((id) => ({ value: id, label: itemName(id), sub: getLang() === 'de' && ITEMS[id].n !== ITEMS[id].de ? ITEMS[id].n : undefined, color: itemColor(id), icon: id })));
   }
   return cache.get(k)!;
 }
@@ -21,7 +21,7 @@ export function targetOptions(tier = 9): Option[] {
   if (!cache.has(k)) {
     // kurz, damit die Liste in die Spalte passt; Suche nach „Strom“ trifft die Unterzeile
     const power: Option[] = powerTargets(tier).map((p) => ({
-      value: p.id, label: `⚡ ${buildingName(p.building)} (${itemName(p.fuel)})`, color: POWER_COLOR,
+      value: p.id, label: `⚡ ${buildingName(p.building)} (${itemName(p.fuel)})`, color: POWER_COLOR, icon: p.building,
       sub: `${t('power')} · ${p.recipe.out[0][1]} MW`,
     }));
     cache.set(k, [...power, ...itemOptions()]);
@@ -33,7 +33,7 @@ export function targetOptions(tier = 9): Option[] {
 export function recipeOptions(alts: Set<string>, tier = 9, current?: string): Option[] {
   return Object.entries(RECIPES)
     .filter(([id]) => recipeUnlocked(id, tier, alts) || id === current)
-    .map(([id, r]) => ({ value: id, label: recipeName(id), sub: buildingName(r.b) + (r.alt ? ' · Alt' : ''), color: itemColor(r.out[0][0]) }))
+    .map(([id, r]) => ({ value: id, label: recipeName(id), sub: buildingName(r.b) + (r.alt ? ' · Alt' : ''), color: itemColor(r.out[0][0]), icon: r.out[0][0] }))
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
@@ -42,18 +42,18 @@ export function buildingRecipeOptions(building: string, alts: Set<string>, tier:
   return Object.entries(RECIPES)
     .filter(([id, r]) => (!building || r.b === building) && (recipeUnlocked(id, tier, alts) || id === current))
     .map(([id, r]) => ({
-      value: id, label: recipeName(id), color: itemColor(r.out[0][0]),
+      value: id, label: recipeName(id), color: itemColor(r.out[0][0]), icon: r.out[0][0],
       sub: (r.alt ? 'Alt · ' : '') + r.in.map(([it, a]) => `${+(a * 60 / r.t).toFixed(2)} ${itemName(it)}`).join(' + ') + ' → ' + r.out.map(([it, a]) => `${+(a * 60 / r.t).toFixed(2)} ${itemName(it)}`).join(' + '),
     }))
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
 export function extractorOptions(tier = 9): Option[] {
-  return EXTRACTORS.filter((id) => (BUILDINGS[id].u ?? 0) <= tier).map((id) => ({ value: id, label: buildingName(id) }));
+  return EXTRACTORS.filter((id) => (BUILDINGS[id].u ?? 0) <= tier).map((id) => ({ value: id, label: buildingName(id), icon: id }));
 }
 export function resourceOptions(building: string): Option[] {
-  return (BUILDINGS[building]?.res || []).map((id) => ({ value: id, label: itemName(id), color: itemColor(id) }));
+  return (BUILDINGS[building]?.res || []).map((id) => ({ value: id, label: itemName(id), color: itemColor(id), icon: id }));
 }
 export function fuelOptions(building: string): Option[] {
-  return (BUILDINGS[building]?.fuel || []).map((id) => ({ value: id, label: itemName(id), color: itemColor(id) }));
+  return (BUILDINGS[building]?.fuel || []).map((id) => ({ value: id, label: itemName(id), color: itemColor(id), icon: id }));
 }

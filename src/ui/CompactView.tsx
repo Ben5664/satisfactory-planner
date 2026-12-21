@@ -10,6 +10,7 @@ import { planRecipeName, recipeDef, isPowerItem, POWER_COLOR } from '../game/pow
 import { stationName } from './Routes';
 import { canvasRef } from './CanvasPane';
 import type { NodeEntity } from '../model/types';
+import { iconUrl } from './icons';
 
 /**
  * Kompaktansicht einer Fabrik als Flussdiagramm (wie bei satisfactorytools.com):
@@ -32,8 +33,7 @@ const KIND_COL: Record<CGroup['kind'], { head: string; body: string; text: strin
   other: { head: '#7d8590', body: '#202429', text: '#14171b' },
 };
 
-/** Transparente Spiel-Symbole (public/icons, aus SatisfactoryTools) */
-const icon = (id?: string) => (id && !isPowerItem(id) ? `${import.meta.env.BASE_URL}icons/${id}.webp` : undefined);
+const icon = iconUrl;
 const sum = (r: Record<string, number>) => Object.values(r).reduce((a, b) => a + b, 0);
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 const pct = (c: number) => `${fmt(c * 100, 2)} %`;

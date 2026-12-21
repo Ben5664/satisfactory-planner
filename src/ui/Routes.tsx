@@ -1,9 +1,10 @@
 import { useState } from 'react';
+import { ItemIcon } from './ItemIcon';
 import { doc } from '../model/doc';
 import { uid, type FactoryEntity, type NodeEntity, type RouteEntity, type RouteStop, type VehicleKind } from '../model/types';
 import { useUI } from '../state/ui';
 import { t } from '../i18n';
-import { fmt, getLang, itemColor, itemName, buildingName, MAX_TIER } from '../game/data';
+import { fmt, getLang, itemName, buildingName, MAX_TIER } from '../game/data';
 import { stopCargo, worldFlow, type RouteFlow, type Rates } from '../game/calc';
 import { VEHICLES, VEHICLE_KINDS, vehicleTier, routeCapacity, fmtTrip, parseTrip, isLiquid } from '../game/transport';
 import { LINE_COLORS } from '../game/layout';
@@ -58,7 +59,7 @@ function RateChips({ rates, sign }: { rates: Rates; sign: string }) {
     <span className="rchips">
       {ks.map((k) => (
         <span key={k} className="rchip" title={itemName(k)}>
-          <i className="dot" style={{ background: itemColor(k) }} />{sign}{fmt(rates[k])} {clip(itemName(k), 16)}{isLiquid(k) ? ' m³' : ''}
+          <ItemIcon id={k} />{sign}{fmt(rates[k])} {clip(itemName(k), 16)}{isLiquid(k) ? ' m³' : ''}
         </span>
       ))}
     </span>
@@ -253,7 +254,7 @@ function RouteEditor({ r, rf }: { r: RouteEntity; rf: RouteFlow | undefined }) {
         <div className="ratelist">
           {Object.keys(rf.offered).map((it) => (
             <div key={it} className={'rate' + ((rf.carried[it] || 0) < rf.offered[it] * 0.995 - 1e-6 ? ' bad' : '')}>
-              <i className="dot" style={{ background: itemColor(it) }} />
+              <ItemIcon id={it} />
               <span>{itemName(it)}</span>
               <b>{fmt(rf.carried[it] || 0)} / {fmt(rf.offered[it])}</b>
             </div>

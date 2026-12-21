@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { ItemIcon } from './ItemIcon';
 import { doc } from '../model/doc';
 import { SETTINGS_ID } from '../model/types';
 import { useDocRev } from './hooks';
@@ -111,9 +112,11 @@ export function Recipes() {
             <label key={id} className={'recipe-card' + (on ? ' on' : '')}>
               <input type="checkbox" disabled={ro} checked={on} onChange={() => { const n = new Set(alts); if (on) n.delete(id); else n.add(id); save(n); }} />
               <div>
-                <b>{recipeName(id)}</b> <small className="muted">{buildingName(r.b)}</small>
+                <b><ItemIcon id={r.out[0][0]} size={22} />{recipeName(id)}</b> <small className="muted">{buildingName(r.b)}</small>
                 <div className="small">
-                  {r.in.map(([it, a]) => `${fmt(a * per)} ${itemName(it)}`).join(' + ')} → {r.out.map(([it, a]) => `${fmt(a * per)} ${itemName(it)}`).join(' + ')}
+                  {r.in.map(([it, a], k) => <span key={'i' + it} className="rc-item">{k > 0 && '+ '}<ItemIcon id={it} size={16} />{fmt(a * per)} {itemName(it)}</span>)}
+                  <span className="rc-arrow">→</span>
+                  {r.out.map(([it, a], k) => <span key={'o' + it} className="rc-item">{k > 0 && '+ '}<ItemIcon id={it} size={16} />{fmt(a * per)} {itemName(it)}</span>)}
                 </div>
               </div>
             </label>

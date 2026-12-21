@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { ItemIcon } from './ItemIcon';
 import { doc } from '../model/doc';
 import { useUI } from '../state/ui';
 import { t } from '../i18n';
@@ -10,7 +11,7 @@ import { solvePlan, solveScaled, type PlanResult, type PlanRequest } from '../ga
 import { factoryResult, factoryIO, worldFlow } from '../game/calc';
 import { uid, type FactoryEntity, type FactoryLinkEntity, type NodeEntity } from '../model/types';
 import { buildFromPlan, LINE_COLORS, newLine } from '../game/layout';
-import { BUILDINGS, BELTS, PIPES, fmt, itemName, buildingName, itemColor, machinePower, FOUNDATION, MAX_TIER, maxBelt, maxPipe, extractorFor, extractRate, buildingUnlocked, isFluid, unlockSet, type Purity } from '../game/data';
+import { BUILDINGS, BELTS, PIPES, fmt, itemName, buildingName, machinePower, FOUNDATION, MAX_TIER, maxBelt, maxPipe, extractorFor, extractRate, buildingUnlocked, isFluid, unlockSet, type Purity } from '../game/data';
 import { footprint, PRESSURIZER } from '../game/geometry';
 import { canvasRef } from './CanvasPane';
 import { STATUS_STYLE, statusLabel } from './factoryStatus';
@@ -266,15 +267,15 @@ export function Planner() {
                 {Object.entries(res.mined).map(([it, v]) => {
                   const { b, n } = extractors(it, v);
                   return (
-                    <div key={it} className="rate"><i className="dot" style={{ background: itemColor(it) }} /><span>{itemName(it)}{b && <small className="muted"> · ≈{n}× {buildingName(b)}{BUILDINGS[b].noPurity ? '' : ` (${t(purity)})`}</small>}</span><b>{fmt(v)}</b></div>
+                    <div key={it} className="rate"><ItemIcon id={it} /><span>{itemName(it)}{b && <small className="muted"> · ≈{n}× {buildingName(b)}{BUILDINGS[b].noPurity ? '' : ` (${t(purity)})`}</small>}</span><b>{fmt(v)}</b></div>
                   );
                 })}
                 {Object.entries(res.inputsUsed).map(([it, v]) => (
-                  <div key={it} className={'rate' + (res.inputsExtra?.[it] ? ' bad' : '')}><i className="dot" style={{ background: itemColor(it) }} /><span>{itemName(it)}<small className="muted"> · {t('source')}</small></span><b>{fmt(v)}</b></div>
+                  <div key={it} className={'rate' + (res.inputsExtra?.[it] ? ' bad' : '')}><ItemIcon id={it} /><span>{itemName(it)}<small className="muted"> · {t('source')}</small></span><b>{fmt(v)}</b></div>
                 ))}
                 {Object.keys(res.surplus).length > 0 && <h4>{t('resultSurplus')}</h4>}
                 {Object.entries(res.surplus).map(([it, v]) => (
-                  <div key={it} className="rate"><i className="dot" style={{ background: itemColor(it) }} /><span>{itemName(it)}</span><b>{fmt(v)}</b></div>
+                  <div key={it} className="rate"><ItemIcon id={it} /><span>{itemName(it)}</span><b>{fmt(v)}</b></div>
                 ))}
               </>
             ); })()}
@@ -364,7 +365,7 @@ function MaxBox({ res, adj, maxRate, adjRate, item, inputs, setAdjust, others, c
               const left = x.rate - used;
               return (
                 <tr key={'i' + x.item}>
-                  <td><i className="dot" style={{ background: itemColor(x.item) }} /> {itemName(x.item)}</td>
+                  <td><ItemIcon id={x.item} /> {itemName(x.item)}</td>
                   <td className="num">{fmt(used)}</td>
                   <td className="num">{sign(used - (res.inputsUsed[x.item] || 0))}</td>
                   <td className={'num ' + (extra > 1e-6 ? 'bad' : 'good')}>{extra > 1e-6 ? `${t('missing')} ${fmt(extra)}` : `${fmt(left)} ${t('leftOver')}`}</td>
@@ -376,7 +377,7 @@ function MaxBox({ res, adj, maxRate, adjRate, item, inputs, setAdjust, others, c
               if (Math.abs(b - a) < 1e-6 && b < 1e-6) return null;
               return (
                 <tr key={'m' + it}>
-                  <td><i className="dot" style={{ background: itemColor(it) }} /> {itemName(it)} <small className="muted">({t('resultRaw')})</small></td>
+                  <td><ItemIcon id={it} /> {itemName(it)} <small className="muted">({t('resultRaw')})</small></td>
                   <td className="num">{fmt(b)}</td>
                   <td className="num">{sign(b - a)}</td>
                   <td />
@@ -423,7 +424,7 @@ function SupplyPicker({ fid, rows, setRows }: { fid: string; rows: Row[]; setRow
                 {sp.items.map((x) => (
                   <label key={x.item} className="check supply-it">
                     <input type="checkbox" checked={has(sp.f.id, x.item)} onChange={(e) => toggle(sp, [x], e.target.checked)} />
-                    <i className="dot" style={{ background: itemColor(x.item) }} />
+                    <ItemIcon id={x.item} />
                     <span className="grow">{itemName(x.item)}</span>
                     <small className="muted">{fmt(x.free)}/min {t('free')}</small>
                   </label>

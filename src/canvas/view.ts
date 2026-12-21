@@ -9,6 +9,8 @@ import { useUI, remote, cameras, type Camera, type PlaceSpec } from '../state/ui
 import { sendEphemeral, peerColor, peerName } from '../sync/session';
 import { SESSION_ID } from '../sync/backend';
 import { t, issueText } from '../i18n';
+import { iconImg, onIconLoad } from './iconCache';
+import { recipeDef, isPowerItem } from '../game/power';
 import { hasMode, modeOf, TRAIN_STATION, FREIGHT_PLATFORM, FLUID_PLATFORM, EMPTY_PLATFORM } from '../game/transport';
 
 const BUILDING_TINT: Record<string, string> = {
@@ -86,6 +88,7 @@ export class FactoryCanvas {
     this.ro.observe(canvas);
     this.resize();
     this.unsub.push(doc.subscribe(() => this.invalidate()));
+    this.unsub.push(onIconLoad(() => this.invalidate()));
     this.unsub.push(useUI.subscribe(() => this.invalidate()));
     const rl = () => this.invalidate();
     remote.listeners.add(rl);
@@ -1122,6 +1125,21 @@ export class FactoryCanvas {
       }
       ctx.stroke();
     }
+    // Spiel-Symbol des Produkts: groß rechts neben dem Text, bei kleinem Zoom mittig als einziges Merkmal
+    const img = !isLogistic(n) && small >= 12 ? iconImg(this.iconOf(n)) : undefined;
+    // Textbreite je Zeile: schmaler nur dort, wo die Zeile neben dem Symbol liegt
+    let icoTop = Infinity, icoBot = -Infinity, icoW = 0;
+    const textW = (y0: number, y1: number) => (y1 > icoTop && y0 < icoBot ? sw - 10 - icoW : sw - 10);
+    if (img) {
+      if (small >= 26) {
+        const sz = Math.min(56, sh * 0.42, sw * 0.3);
+        icoTop = s.y + sh / 2 - sz / 2; icoBot = icoTop + sz; icoW = sz + 6;
+        ctx.drawImage(img, s.x + sw - sz - 6, icoTop, sz, sz);
+      } else {
+        const sz = small * 0.72;
+        ctx.drawImage(img, s.x + sw / 2 - sz / 2, s.y + sh / 2 - sz / 2, sz, sz);
+      }
+    }
     // Texte
     if (small >= 26 && !isLogistic(n) || (n.kind === 'storage' || n.kind === 'tank') && small >= 30) {
       const code = shortCode(nodeBuilding(n) || n.kind);
@@ -1134,8 +1152,9 @@ export class FactoryCanvas {
       if (title) {
         ctx.font = `600 ${Math.round(fs)}px system-ui, sans-serif`;
         ctx.fillStyle = '#eef0f2';
-        const lines = wrap(ctx, title, sw - 10).slice(0, Math.max(1, Math.floor((sh - fs * 2.6) / (fs * 1.15))));
-        lines.forEach((l, i) => ctx.fillText(clip(ctx, l, sw - 10), s.x + 5, s.y + 6 + fs * 0.95 + i * fs * 1.15));
+        const ly = (i: number) => s.y + 6 + fs * 0.95 + i * fs * 1.15;
+        const lines = wrap(ctx, title, textW(ly(0), ly(0) + fs * 0.75)).slice(0, Math.max(1, Math.floor((sh - fs * 2.6) / (fs * 1.15))));
+        lines.forEach((l, i) => ctx.fillText(clip(ctx, l, textW(ly(i), ly(i) + fs * 0.75)), s.x + 5, ly(i)));
       }
       if (r && n.kind === 'station' && sh >= 40) {
         // Station: Modus und was umgeschlagen wird
@@ -1146,7 +1165,7 @@ export class FactoryCanvas {
         if (unl > 1e-6) parts.push(`⬇ ${fmt(unl)}/min`);
         ctx.font = `${Math.round(fs * 0.8)}px system-ui, sans-serif`;
         ctx.fillStyle = issues.length ? '#ffd98a' : '#b8c4d0';
-        ctx.fillText(clip(ctx, parts.join(' · '), sw - 10), s.x + 5, s.y + sh - fs * 0.8 - 8);
+        ctx.fillText(clip(ctx, parts.join(' · '), textW(s.y + sh - fs * 0.8 - 8, s.y + sh - 8)), s.x + 5, s.y + sh - fs * 0.8 - 8);
       }
       if (r && prod && sh >= 40) {
         // Abbau: tatsächliche Förderung von der möglichen (im Spiel zeigt der Miner immer die mögliche Rate)
@@ -1156,7 +1175,7 @@ export class FactoryCanvas {
         const clock = (n.clock ?? 1) !== 1 ? ` · ⏱${Math.round((n.clock ?? 1) * 1000) / 10} %` : '';
         ctx.font = `${Math.round(fs * 0.8)}px system-ui, sans-serif`;
         ctx.fillStyle = status === 'ok' ? '#9fe29f' : status === 'bad' ? '#ff9a9a' : '#ffd98a';
-        ctx.fillText(clip(ctx, pct + clock, sw - 10), s.x + 5, s.y + sh - fs * 0.8 - 8);
+        ctx.fillText(clip(ctx, pct + clock, textW(s.y + sh - fs * 0.8 - 8, s.y + sh - 8)), s.x + 5, s.y + sh - fs * 0.8 - 8);
       }
     }
     // Auslastungsbalken unten
@@ -1228,11 +1247,15 @@ export class FactoryCanvas {
     rr(ctx, x, y, w, h, Math.min(w, h) * 0.25); ctx.fill();
     ctx.strokeStyle = ghostColor || (hl ? SEL_COL : r?.issues.length ? WARN_COL : col); ctx.lineWidth = hl ? 2.5 : 2;
     rr(ctx, x, y, w, h, Math.min(w, h) * 0.25); ctx.stroke();
-    // Pfeil
+    // Item-Symbol aus dem Spiel, sonst ein Pfeil in Itemfarbe
     const cx = x + w / 2, cy = y + h / 2, a = Math.min(w, h) * 0.28;
-    const dir = (n.kind === 'source' ? 1 : 1) * (dx || 1);
-    ctx.fillStyle = col;
-    ctx.beginPath(); ctx.moveTo(cx + dir * a, cy); ctx.lineTo(cx - dir * a * 0.6, cy - a * 0.8); ctx.lineTo(cx - dir * a * 0.6, cy + a * 0.8); ctx.closePath(); ctx.fill();
+    const img = Math.min(w, h) >= 10 ? iconImg(n.item) : undefined;
+    if (img) { const sz = Math.min(w, h) * 0.78; ctx.drawImage(img, cx - sz / 2, cy - sz / 2, sz, sz); }
+    else {
+      const dir = dx || 1;
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.moveTo(cx + dir * a, cy); ctx.lineTo(cx - dir * a * 0.6, cy - a * 0.8); ctx.lineTo(cx - dir * a * 0.6, cy + a * 0.8); ctx.closePath(); ctx.fill();
+    }
     // Beschriftung daneben
     if (this.cam.z >= 2 && n.id !== '__ghost') {
       const rate = n.kind === 'source' ? Object.values(r?.out || {}).reduce((s, v) => s + v, 0) : Object.values(r?.in || {}).reduce((s, v) => s + v, 0);
@@ -1326,6 +1349,13 @@ export class FactoryCanvas {
     for (let k = 0; k < rotOf(n); k++) [ox, oy] = [-oy, ox];
     const [fx, fy] = footprint(n);
     return this.toScreen(n.x + fx / 2 + ox, n.y + fy / 2 + oy);
+  }
+
+  /** Welches Spiel-Symbol ein Gebäude zeigt: Produkt, Rohstoff bzw. Brennstoff, sonst das Gebäude */
+  private iconOf(n: NodeEntity): string | undefined {
+    if (n.kind === 'machine') { const o = n.recipe ? recipeDef(n.recipe)?.out[0]?.[0] : undefined; return o && !isPowerItem(o) ? o : nodeBuilding(n); }
+    if (n.kind === 'extractor' || n.kind === 'generator') return n.item || nodeBuilding(n);
+    return nodeBuilding(n);
   }
 
   private shortTitle(n: NodeEntity) {

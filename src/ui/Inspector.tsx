@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ItemIcon } from './ItemIcon';
 import { StatusSelect } from './factoryStatus';
 import { doc } from '../model/doc';
 import type { EdgeEntity, FactoryEntity, NodeEntity, SettingsEntity, SplitRule } from '../model/types';
@@ -7,7 +8,7 @@ import { useUI } from '../state/ui';
 import { useDocRev } from './hooks';
 import { t, issueText, fmtDuration } from '../i18n';
 import { storageFill } from '../game/hub';
-import { BUILDINGS, RECIPES, RESOURCES, fmt, itemName, itemColor, buildingName, shardsFor, recipeName, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER, extractorFor, extractRate, unlockSet } from '../game/data';
+import { BUILDINGS, RECIPES, RESOURCES, fmt, itemName, buildingName, shardsFor, recipeName, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER, extractorFor, extractRate, unlockSet } from '../game/data';
 import { factoryResult, groupStats, worldFlow, type GroupStats, type Rates } from '../game/calc';
 import type { Issue } from '../game/sim';
 import { nodeBuilding, ports, SMART_SPLITTER, splitRule } from '../game/geometry';
@@ -50,7 +51,7 @@ export function RateList({ rates, empty, title }: { rates: Rates; empty?: string
       {title && <h4>{title}</h4>}
       {!entries.length && <div className="muted">{empty || '–'}</div>}
       {entries.map(([it, v]) => (
-        <div key={it} className="rate"><i className="dot" style={{ background: itemColor(it) }} /><span>{itemName(it)}</span><b>{fmt(v)}</b></div>
+        <div key={it} className="rate"><ItemIcon id={it} /><span>{itemName(it)}</span><b>{fmt(v)}</b></div>
       ))}
     </div>
   );
@@ -369,7 +370,7 @@ function StorageFillInfo({ n }: { n: NodeEntity }) {
   return (
     <div className="field"><label>{t('fill')}</label>
       <div className="small">
-        {f.item && <div><i className="dot" style={{ background: itemColor(f.item) }} /> {itemName(f.item)}</div>}
+        {f.item && <div><ItemIcon id={f.item} /> {itemName(f.item)}</div>}
         <div>{t('fillIn')}: {fmt(Math.max(0, f.net))}{t('perMin')}</div>
         {f.item && <div>{t('fillCap')}: {fmt(f.cap, 0)}{f.boxes > 1 ? ` · ${t('fillChain').replace('{n}', String(f.boxes))}` : ''}</div>}
         {f.item && <div><b>{f.hours === Infinity ? t('fillNever') : `${t('fillFull')} ${fmtDuration(f.hours, fmt)}`}</b></div>}
@@ -554,7 +555,7 @@ function NodeEditor({ n }: { n: NodeEntity }) {
             const it = s ? Object.keys(s.items)[0] : undefined;
             return (
               <div key={e.id} className={'rate edge' + (s?.limit ? ' bad' : '')} onClick={() => useUI.getState().select([e.id])}>
-                <i className="dot" style={{ background: it ? itemColor(it) : '#666' }} />
+                <ItemIcon id={it} fallback={it ? undefined : '#666'} />
                 <span>{(e.from === n.id) !== !!s?.rev ? '→' : '←'} {other ? nodeLabel(other) : '?'}</span>
                 <small className="muted">Mk.{s?.tier}</small>
                 <b>{fmt(s?.flow || 0)}</b>
@@ -650,7 +651,7 @@ function IOTable({ title, nom, act, ext, kind, showAct }: { title: string; nom: 
         const short = need > 0 && got < need * 0.995 - 1e-6;
         return (
           <div key={it} className={'rate' + (short && kind === 'in' ? ' bad' : '')}>
-            <i className="dot" style={{ background: itemColor(it) }} />
+            <ItemIcon id={it} />
             <span>{itemName(it)}</span>
             <b>{fmt(got)}{need > 0 ? ` / ${fmt(need)}` : ''}</b>
             {ext?.[it] !== undefined && <small className="muted" title={t('extHint')}>{t('external')}</small>}

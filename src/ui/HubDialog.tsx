@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
+import { ItemIcon } from './ItemIcon';
 import { doc } from '../model/doc';
 import { uid, type FactoryEntity } from '../model/types';
 import { useUI } from '../state/ui';
 import { t, fmtDuration } from '../i18n';
 import { Picker } from './Picker';
 import { itemOptions } from './options';
-import { itemName, itemColor, MAX_TIER, buildingName, buildingAvailable, unlockSet, fmt } from '../game/data';
+import { itemName, MAX_TIER, buildingName, buildingAvailable, unlockSet, fmt } from '../game/data';
 import { factoryIO, factoryResult } from '../game/calc';
 import { SMART_SPLITTER } from '../game/geometry';
 import { buildHub, belowExisting, hubCandidates, hubItemOk, hubItems, hubLinks, sinkable, HUB_BLOCK, hubMode, hubContainer, containerCap, containersFor, producerRate, type HubMode } from '../game/hub';
@@ -97,7 +98,7 @@ export function HubDialog() {
   const row = (it: string, sub?: string) => (
     <label key={it} className="hub-item">
       <input type="checkbox" checked={sel.has(it)} onChange={() => toggle(it)} />
-      <i className="dot" style={{ background: itemColor(it) }} />
+      <ItemIcon id={it} />
       <span className="grow">{itemName(it)}{sub && <small className="muted"> · {sub}</small>}</span>
       {store && sel.has(it) && <small className="muted">{fillInfo(it)}</small>}
       {overflow && canOver && !sinkable(it) && <small className="muted" title={t('hubNoSinkHint')}>{t('hubNoSink')}</small>}

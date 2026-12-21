@@ -1,6 +1,9 @@
 import { useState } from 'react';
+import { ItemIcon } from './ItemIcon';
+import { iconUrl } from './icons';
 import { doc } from '../model/doc';
-import { uid, type FactoryEntity, type LineEntity } from '../model/types';
+import { uid, type FactoryEntity, type LineEntity, type NodeEntity } from '../model/types';
+import { nodeBuilding } from '../game/geometry';
 import { useUI } from '../state/ui';
 import { useDocRev } from './hooks';
 import { t } from '../i18n';
@@ -161,7 +164,7 @@ function Palette() {
                 return (
                   <button key={e.key} disabled={locked} className={on ? 'on' : ''} title={locked ? `${t('locked')} · ${e.u > tier ? `${t('lockedFrom')} ${e.u}` : t('needResearch')}` : e.label()}
                     onClick={() => { ui.set({ place: on ? null : { ...e.spec, rot: ui.place?.rot ?? 0 } }); ui.select([]); }}>
-                    <span className="ico">{e.icon}</span><span className="lbl">{e.label()}</span>{locked && <small>🔒{e.u > tier ? e.u : 'MAM'}</small>}
+                    <span className="ico">{iconUrl(e.spec.building || nodeBuilding(e.spec as NodeEntity)) ? <ItemIcon id={e.spec.building || nodeBuilding(e.spec as NodeEntity)} size={20} /> : e.icon}</span><span className="lbl">{e.label()}</span>{locked && <small>🔒{e.u > tier ? e.u : 'MAM'}</small>}
                   </button>
                 );
               })}

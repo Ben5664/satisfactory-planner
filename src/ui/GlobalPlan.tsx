@@ -9,6 +9,7 @@ import { isStopStation, VEHICLES } from '../game/transport';
 import { RoutePanel, stationName, stopNode } from './Routes';
 import type { NodeEntity } from '../model/types';
 import { fmt, itemColor, itemName } from '../game/data';
+import { iconUrl } from './icons';
 import { STATUSES, STATUS_STYLE, StatusSelect, statusLabel, statusHint } from './factoryStatus';
 
 /**
@@ -20,7 +21,7 @@ import { STATUSES, STATUS_STYLE, StatusSelect, statusLabel, statusHint } from '.
 const W = 250, HEAD = 46, ROW = 22;
 interface Port { item: string; rate: number; y: number }
 interface StationRow { n: NodeEntity; y: number; load: number; unload: number; icon: string }
-interface Box { f: FactoryEntity; x: number; y: number; h: number; ins: Port[]; outs: Port[]; stations: StationRow[] }
+interface Box { f: FactoryEntity; x: number; y: number; h: number; ins: Port[]; outs: Port[]; stations: StationRow[]; main?: string }
 interface Cam { x: number; y: number; z: number }
 type Drag =
   | { k: 'move'; id: string; sx: number; sy: number; ox: number; oy: number; dx: number; dy: number }
@@ -75,7 +76,10 @@ export function GlobalPlan() {
         });
       const rows = ins.length + outs.length + stations.length;
       const h = HEAD + 14 + Math.max(1, rows) * ROW + (ins.length && outs.length ? 6 : 0) + (stations.length && (ins.length || outs.length) ? 6 : 0);
-      boxes.push({ f, x: f.gx ?? 40 + (i % 4) * (W + 110), y: f.gy ?? 40 + Math.floor(i / 4) * 260, h, ins, outs, stations });
+      // Hauptprodukt (größter Ausgang) als Symbol im Kopf; Lager zeigen ihr eigenes Zeichen
+      const surplus = new Set([...doc.nodes(f.id).values()].filter((n) => n.kind === 'sink' && n.label === 'surplus' && n.item).map((n) => n.item!));
+      const main = f.hub ? undefined : [...outs].sort((a, b) => +surplus.has(a.item) - +surplus.has(b.item) || b.rate - a.rate)[0]?.item;
+      boxes.push({ f, x: f.gx ?? 40 + (i % 4) * (W + 110), y: f.gy ?? 40 + Math.floor(i / 4) * 260, h, ins, outs, stations, main });
     });
     return { boxes, byId: new Map(boxes.map((b) => [b.f.id, b])) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -236,11 +240,17 @@ export function GlobalPlan() {
                   const f = g.t1 > g.t0 + 0.05 ? g.t0 + (g.t1 - g.t0) * (g === segs[0] ? 0.5 : 0.3 + (ri % 3) * 0.15) : 0.5;
                   const mx = g.x1 + (g.x2 - g.x1) * f, my = g.y1 + (g.y2 - g.y1) * f;
                   const label = `${VEHICLES[r.vehicle].icon} ${g === segs[0] ? r.name + ' · ' : ''}${fmt(g.amt)}/min`;
-                  const w = label.length * 6.4 + 22;
+                  // Ladung als Symbole (höchstens 4, größte Mengen zuerst)
+                  const leg = rf?.legs[g.i] || {};
+                  const cargo = Object.keys(leg).filter((k) => leg[k] > 1e-6 && iconUrl(k)).sort((a, b) => leg[b] - leg[a]).slice(0, 4);
+                  const iw = cargo.length * 18;
+                  const w = label.length * 6.4 + 22 + iw;
                   return (
                     <g key={'l' + g.i} transform={`translate(${mx},${my})`}>
-                      <rect x={-w / 2} y={-10} width={w} height={20} rx={10} fill="#15171b" stroke={bad ? 'var(--bad)' : r.color} strokeWidth={on ? 2 : 1} />
-                      <text textAnchor="middle" y={4} className="gp-lbl" fill={bad ? '#ffb0b0' : '#e6e8eb'}>{label}</text>
+                      <title>{Object.keys(leg).filter((k) => leg[k] > 1e-6).map((k) => `${itemName(k)} ${fmt(leg[k])}/min`).join('\n')}</title>
+                      <rect x={-w / 2} y={-11} width={w} height={22} rx={11} fill="#15171b" stroke={bad ? 'var(--bad)' : r.color} strokeWidth={on ? 2 : 1} />
+                      {cargo.map((k, j) => <image key={k} href={iconUrl(k)} x={-w / 2 + 6 + j * 18} y={-8} width={16} height={16} />)}
+                      <text textAnchor="middle" x={iw / 2} y={4} className="gp-lbl" fill={bad ? '#ffb0b0' : '#e6e8eb'}>{label}</text>
                       <path d="M-4,-4 L4,0 L-4,4 Z" fill={r.color} transform={`translate(${w / 2 + 8},0) rotate(${(g.ang * 180) / Math.PI})`} />
                     </g>
                   );
@@ -262,13 +272,17 @@ export function GlobalPlan() {
             const plan = a.f.status === 'concept' || b.f.status === 'concept';
             const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
             const label = f ? `${fmt(f.flow)} / ${fmt(f.want)}` : '–';
+            const lic = iconUrl(l.item);
+            const lw = label.length * 6.8 + 16 + (lic ? 20 : 0);
             return (
               <g key={l.id} className="gp-link" onPointerDown={(e) => { e.stopPropagation(); setSelLink(l.id); setSel(null); }}>
                 <path d={curve(x1, y1, x2, y2)} stroke="transparent" strokeWidth={14} fill="none" />
                 <path d={curve(x1, y1, x2, y2)} stroke={col} strokeWidth={selLink === l.id ? 5 : 3} fill="none" strokeDasharray={short ? '7 5' : undefined} opacity={plan && selLink !== l.id ? 0.45 : 0.9} />
                 <g transform={`translate(${mx},${my})`}>
-                  <rect x={-label.length * 3.4 - 8} y={-10} width={label.length * 6.8 + 16} height={20} rx={10} fill="#15171b" stroke={selLink === l.id ? 'var(--accent)' : col} />
-                  <text textAnchor="middle" y={4} className="gp-lbl" fill={short ? '#ffb0b0' : '#e6e8eb'}>{label}</text>
+                  <title>{itemName(l.item)}</title>
+                  <rect x={-lw / 2} y={-12} width={lw} height={24} rx={12} fill="#15171b" stroke={selLink === l.id ? 'var(--accent)' : col} />
+                  {lic && <image href={lic} x={-lw / 2 + 4} y={-9} width={18} height={18} />}
+                  <text textAnchor="middle" x={lic ? 10 : 0} y={4} className="gp-lbl" fill={short ? '#ffb0b0' : '#e6e8eb'}>{label}</text>
                 </g>
               </g>
             );
@@ -289,6 +303,8 @@ export function GlobalPlan() {
             const stLabel = st ? `${ss!.icon} ${statusLabel(st)}` : '';
             const pw = Math.round(stLabel.length * 6.3 + 16);
             const headFill = concept ? 'rgba(40,44,52,.55)' : 'var(--panel2)';
+            const mainIc = iconUrl(b.main);
+            const tx = mainIc ? 46 : 12;
             return (
               <g key={b.f.id} transform={`translate(${p.x},${p.y})`} className="gp-box" opacity={concept && sel !== b.f.id ? 0.85 : 1} onPointerDown={(e) => down(e, { box: { ...b, ...p } })} onDoubleClick={() => open(b.f.id)}>
                 <rect width={W} height={b.h} rx={8} fill={concept ? 'rgba(30,33,38,.55)' : 'var(--panel)'}
@@ -297,7 +313,8 @@ export function GlobalPlan() {
                 <rect x={0.8} y={0.8} width={W - 1.6} height={HEAD - 0.8} rx={7.5} fill={headFill} />
                 <rect x={0.8} y={HEAD - 8} width={W - 1.6} height={8} fill={headFill} />
                 {st === 'building' && <rect x={0.8} y={0.8} width={W - 1.6} height={HEAD - 0.8} rx={7.5} fill="url(#gp-build)" />}
-                <text x={12} y={19} className="gp-title">{(b.f.hub ? (b.f.hubMode === 'store' ? '📦 ' : '🏬 ') : '') + clipText(b.f.name, st ? (b.f.hub ? 15 : 17) : 26)}</text>
+                {mainIc && <image href={mainIc} x={8} y={7} width={32} height={32}><title>{itemName(b.main!)}</title></image>}
+                <text x={tx} y={19} className="gp-title">{(b.f.hub ? (b.f.hubMode === 'store' ? '📦 ' : '🏬 ') : '') + clipText(b.f.name, (st ? (b.f.hub ? 15 : 17) : 26) - (mainIc ? 4 : 0))}</text>
                 {st && (
                   <g transform={`translate(${W - pw - 8},6)`}>
                     <title>{statusHint(st)}</title>
@@ -305,7 +322,7 @@ export function GlobalPlan() {
                     <text x={pw / 2} y={13} textAnchor="middle" className="gp-status" fill={ss!.col}>{stLabel}</text>
                   </g>
                 )}
-                <text x={12} y={36} className="gp-sub" fill={statusCol}>
+                <text x={tx} y={36} className="gp-sub" fill={statusCol}>
                   {!nIssues ? '✓ ' + t('ok') : `⚠ ${nIssues} ${t('issues')}`}
                   {/* Strom: Verbrauch (−) und Erzeugung (+) */}
                   <tspan fill="var(--muted)">{`  ·  −${fmt(res.power)} MW`}<title>{t('powerUse')}</title></tspan>
@@ -319,7 +336,8 @@ export function GlobalPlan() {
                   return (
                     <g key={'i' + q.item}>
                       <circle cx={0} cy={q.y} r={5.5} fill={st ? itemColor(q.item) : '#15171b'} stroke={itemColor(q.item)} strokeWidth={2} />
-                      <text x={14} y={q.y + 4} className="gp-port" fill={bad ? '#ffb0b0' : st ? '#e6e8eb' : 'var(--muted)'}>{'→ ' + clipText(itemName(q.item), 22)}</text>
+                      {iconUrl(q.item) && <image href={iconUrl(q.item)} x={12} y={q.y - 9} width={18} height={18} opacity={st ? 1 : 0.6} />}
+                      <text x={iconUrl(q.item) ? 34 : 14} y={q.y + 4} className="gp-port" fill={bad ? '#ffb0b0' : st ? '#e6e8eb' : 'var(--muted)'}>{clipText(itemName(q.item), 20)}</text>
                       <text x={W - 14} y={q.y + 4} textAnchor="end" className="gp-port gp-num" fill={bad ? '#ffb0b0' : st ? '#e6e8eb' : 'var(--muted)'}>{st ? `${fmt(st.got)} / ${fmt(st.want)}` : fmt(q.rate)}</text>
                     </g>
                   );
@@ -344,7 +362,8 @@ export function GlobalPlan() {
                   <g key={'o' + q.item} className={ro ? '' : 'gp-out'} onPointerDown={(e) => down(e, { box: { ...b, ...p }, out: q })}>
                     <circle cx={W} cy={q.y} r={9} fill="transparent" />
                     <circle cx={W} cy={q.y} r={5.5} fill={linkedOut.has(q.item) ? itemColor(q.item) : '#15171b'} stroke={itemColor(q.item)} strokeWidth={2} />
-                    <text x={14} y={q.y + 4} className="gp-port" fill="#e6e8eb">{clipText(itemName(q.item), 22) + ' →'}</text>
+                    {iconUrl(q.item) && <image href={iconUrl(q.item)} x={12} y={q.y - 9} width={18} height={18} />}
+                    <text x={iconUrl(q.item) ? 34 : 14} y={q.y + 4} className="gp-port" fill="#e6e8eb">{clipText(itemName(q.item), 20)}</text>
                     <text x={W - 14} y={q.y + 4} textAnchor="end" className="gp-port gp-num" fill="#e6e8eb">{fmt(q.rate)}</text>
                   </g>
                 ))}

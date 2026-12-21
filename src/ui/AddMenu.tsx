@@ -69,7 +69,7 @@ export function AddMenu({ x, y, wx, wy, node, factoryId, onClose }: {
       )}
       {mode === 'node' && (
         <Picker autoFocus value={undefined} placeholder={t('node')}
-          options={RESOURCES.map((id) => ({ value: id, label: itemName(id), color: itemColor(id), sub: buildingName(extractorFor(id, tier) || '') }))}
+          options={RESOURCES.map((id) => ({ value: id, label: itemName(id), color: itemColor(id), icon: id, sub: buildingName(extractorFor(id, tier) || '') }))}
           onChange={(item) => { placeAt(factoryId, { kind: 'extractor', building: extractorFor(item, tier), item, rot: 0 }, wx, wy); onClose(); }} />
       )}
       {(mode === 'source' || mode === 'sink') && (

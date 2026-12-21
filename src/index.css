@@ -322,3 +322,11 @@ small.bad { color: var(--bad); }
 .cv-lname { font: 11px system-ui, sans-serif; fill: #c9ced4; }
 .cv-lrate { font: 600 11px system-ui, sans-serif; fill: #f0f2f5; }
 .cv-link { pointer-events: none; }
+/* Spiel-Symbole (transparent) */
+.gicon { display: inline-block; vertical-align: middle; object-fit: contain; flex: none; margin-right: 6px; }
+.picker-opt .gicon, .picker-btn .gicon { margin-right: 7px; }
+.palette button .ico { width: 22px; display: inline-flex; justify-content: center; }
+.palette button .ico .gicon { margin: 0; opacity: 1; }
+.rc-item { display: inline-flex; align-items: center; margin-right: 6px; white-space: nowrap; }
+.rc-item .gicon { margin-right: 3px; }
+.rc-arrow { margin: 0 6px 0 0; opacity: .7; }

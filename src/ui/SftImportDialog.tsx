@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ItemIcon } from './ItemIcon';
 import { doc } from '../model/doc';
 import { uid, SETTINGS_ID, type FactoryEntity, type FactoryStatus, type SettingsEntity } from '../model/types';
 import { useUI } from '../state/ui';
@@ -6,7 +7,7 @@ import { t } from '../i18n';
 import { parseSft, type SftPlan } from '../game/sftImport';
 import { buildFromPlan, LINE_COLORS, newLine } from '../game/layout';
 import { belowExisting } from '../game/hub';
-import { fmt, itemName, itemColor, recipeUnlocked, unlockSet, maxBelt, maxPipe, MAX_TIER, RECIPES } from '../game/data';
+import { fmt, itemName, recipeUnlocked, unlockSet, maxBelt, maxPipe, MAX_TIER, RECIPES } from '../game/data';
 import { STATUSES, STATUS_STYLE, statusLabel } from './factoryStatus';
 import { canvasRef } from './CanvasPane';
 
@@ -95,7 +96,7 @@ export function SftImportDialog() {
                         <b>{p.name}</b>
                       </label>
                       <div className="small sft-meta">
-                        {p.targets.map((x) => <span key={x.item}><i className="dot" style={{ background: itemColor(x.item) }} /> {fmt(x.rate)}/min {itemName(x.item)}</span>)}
+                        {p.targets.map((x) => <span key={x.item}><ItemIcon id={x.item} /> {fmt(x.rate)}/min {itemName(x.item)}</span>)}
                         <span className="muted">· {machines} {t('machines')}</span>
                         {p.overclocked && <span className="muted">· {t('sftOverclock')} {fmt(p.maxClock * 100)} %</span>}
                       </div>

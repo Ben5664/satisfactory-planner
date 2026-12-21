@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ItemIcon } from './ItemIcon';
 import { t } from '../i18n';
 
-export interface Option { value: string; label: string; sub?: string; color?: string }
+export interface Option { value: string; label: string; sub?: string; color?: string; /** Item/Gebäude für das Spiel-Symbol */ icon?: string }
 
 /** Durchsuchbare Auswahl, schnell auch bei vielen Einträgen. */
 export function Picker({ value, options, onChange, placeholder, autoFocus, disabled }: {
@@ -41,7 +42,7 @@ export function Picker({ value, options, onChange, placeholder, autoFocus, disab
         />
       ) : (
         <button className="picker-btn" disabled={disabled} onClick={() => setOpen(true)} type="button">
-          {current ? <>{current.color && <i className="dot" style={{ background: current.color }} />}{current.label}</> : <span className="muted">{placeholder || '…'}</span>}
+          {current ? <>{current.icon ? <ItemIcon id={current.icon} fallback={current.color} /> : current.color && <i className="dot" style={{ background: current.color }} />}{current.label}</> : <span className="muted">{placeholder || '…'}</span>}
         </button>
       )}
       {open && (
@@ -49,7 +50,7 @@ export function Picker({ value, options, onChange, placeholder, autoFocus, disab
           {filtered.map((o, i) => (
             <div key={o.value} className={'picker-opt' + (i === hi ? ' hi' : '') + (o.value === value ? ' cur' : '')}
               onMouseEnter={() => setHi(i)} onMouseDown={(e) => { e.preventDefault(); pick(o.value); }}>
-              {o.color && <i className="dot" style={{ background: o.color }} />}
+              {o.icon ? <ItemIcon id={o.icon} fallback={o.color} /> : o.color && <i className="dot" style={{ background: o.color }} />}
               <span>{o.label}</span>{o.sub && <small>{o.sub}</small>}
             </div>
           ))}

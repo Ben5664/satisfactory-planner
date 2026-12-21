@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { ItemIcon } from './ItemIcon';
 import { StatusPill } from './factoryStatus';
 import { doc } from '../model/doc';
 import type { FactoryStatus } from '../model/types';
@@ -6,7 +7,7 @@ import { useUI } from '../state/ui';
 import { useDocRev } from './hooks';
 import { t } from '../i18n';
 import { groupStats, mergeRates, type GroupStats, type Rates } from '../game/calc';
-import { fmt, itemName, itemColor, buildingName } from '../game/data';
+import { fmt, itemName, buildingName } from '../game/data';
 import { canvasRef } from './CanvasPane';
 import { factoryResult } from '../game/calc';
 import { IssueList } from './Inspector';
@@ -16,7 +17,7 @@ function Chips({ rates, max = 4 }: { rates: Rates; max?: number }) {
   return (
     <span className="chips">
       {e.slice(0, max).map(([it, v]) => (
-        <span key={it} className="chip" title={itemName(it)}><i className="dot" style={{ background: itemColor(it) }} />{itemName(it)} <b>{fmt(v)}</b></span>
+        <span key={it} className="chip" title={itemName(it)}><ItemIcon id={it} />{itemName(it)} <b>{fmt(v)}</b></span>
       ))}
       {e.length > max && <span className="chip muted" title={e.slice(max).map(([it, v]) => `${itemName(it)} ${fmt(v)}`).join('\n')}>+{e.length - max}</span>}
     </span>
@@ -155,7 +156,7 @@ export function Overview() {
               .sort((a, b) => itemName(a).localeCompare(itemName(b)))
               .map((it) => (
                 <tr key={it}>
-                  <td><i className="dot" style={{ background: itemColor(it) }} /> {itemName(it)}</td>
+                  <td><ItemIcon id={it} /> {itemName(it)}</td>
                   <td className="num">{fmt((w.raw[it] || 0) + (w.inputs[it] || 0))}</td>
                   <td className="num">{fmt(w.produced[it] || 0)}</td>
                   <td className="num">{fmt(w.consumed[it] || 0)}</td>
