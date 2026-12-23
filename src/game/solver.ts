@@ -1,6 +1,6 @@
 import solver from 'javascript-lp-solver';
-import { GAME, ITEMS, RECIPES, RESOURCES, MAM_RECIPE, recipeUnlocked, buildingUnlocked, itemName, type RecipeDef } from './data';
-import { isPowerItem, genRecipe, genRecipeFor, parsePowerItem } from './power';
+import { GAME, ITEMS, RECIPES, RESOURCES, MAM_RECIPE, recipeUnlocked, buildingUnlocked, itemName, fmt, type RecipeDef } from './data';
+import { isPowerItem, genRecipe, genRecipeFor, parsePowerItem, targetName, WATER } from './power';
 
 export interface PlanTarget {
   item: string;
@@ -37,6 +37,12 @@ export interface PlanRequest {
    */
   scarce?: boolean;
   soft?: boolean;
+  /**
+   * Fördermenge der vorhandenen Vorkommen je Rohstoff (pro Minute). Ist sie angegeben, wird nur daraus
+   * abgebaut – außer Wasser, das es überall gibt, und mit mineOthers auch Rohstoffen ohne Angabe.
+   */
+  nodes?: Record<string, number>;
+  mineOthers?: boolean;
 }
 
 export interface PlanResult {
@@ -48,11 +54,13 @@ export interface PlanResult {
   surplus: Record<string, number>;
   /** Nur bei soft: so viel mehr als angegeben wäre nötig */
   inputsExtra?: Record<string, number>;
+  /** Nur bei soft: so viel mehr als die Vorkommen hergeben wäre nötig (in mined enthalten) */
+  minedExtra?: Record<string, number>;
   /** Tatsächlich geplante Zielmengen (bei Maximieren das Ergebnis) */
   targets?: { item: string; rate: number }[];
   /** Maximieren: Faktor T (Zielmenge = Gewicht × T) und was die Menge begrenzt */
   maxT?: number;
-  limitedBy?: { item: string; kind: 'input' | 'world' }[];
+  limitedBy?: { item: string; kind: 'input' | 'world' | 'node' }[];
 }
 
 const fail = (message: string): PlanResult => ({ ok: false, message, recipes: [], mined: {}, inputsUsed: {}, surplus: {} });
@@ -98,6 +106,8 @@ function buildModel(req: PlanRequest, targetMap: Record<string, number>): Model 
     if (req.blocked?.has(id)) continue;
     if (req.tier !== undefined && !recipeUnlocked(id, req.tier, req.alts)) continue;
     if (r.out.some(([it]) => noOwn.has(it))) continue;
+    // Angegebene Vorkommen sind die Grenze: nicht über den Konverter aus beliebig viel anderem Rohstoff umgehen
+    if (req.nodes && req.mineOthers && req.nodes[r.out[0][0]]) continue;
     addRecipe(id, r);
   }
   // Strom als Ziel: der gewählte Generator mit seinem Brennstoff (und Wasser) als Rezept
@@ -110,15 +120,19 @@ function buildModel(req: PlanRequest, targetMap: Record<string, number>): Model 
     addRecipe(id, r);
   }
   for (const res of RESOURCES) {
-    if (req.noMining?.has(res) || noOwn.has(res)) continue;
+    const node = req.nodes?.[res];
+    if (req.noMining?.has(res) || (noOwn.has(res) && !node)) continue;
+    if (req.nodes && !node && !req.mineOthers && res !== WATER) continue;
     const lim = GAME.limits[res] || 1000;
-    const weight = res === 'Desc_Water_C' ? 1e-4 : 100 / lim;
+    const weight = res === WATER ? 1e-4 : 100 / lim;
     variables['m_' + res] = {
       ['i_' + res]: 1,
       ['cap_m_' + res]: 1,
       cost: req.objective === 'resources' ? weight : weight * 0.01,
     };
-    if (res !== 'Desc_Water_C') constraints['cap_m_' + res] = { max: lim };
+    if (res !== WATER) constraints['cap_m_' + res] = { max: node ?? lim };
+    // Mehr als die Vorkommen hergeben nur mit hohem Aufpreis (zeigt, wie viel fehlt)
+    if (node && req.soft) variables['z_' + res] = { ['i_' + res]: 1, cost: 1000 };
     items.add(res);
   }
   for (const inp of req.inputs) {
@@ -135,12 +149,75 @@ function buildModel(req: PlanRequest, targetMap: Record<string, number>): Model 
   return { variables, constraints, items };
 }
 
+/** Vorkommen angegeben, aber es fehlen Rohstoffe oder Menge: sagen, welche */
+function missingNodes(req: PlanRequest): string | undefined {
+  if (!req.nodes) return undefined;
+  const all = solvePlan({ ...req, nodes: undefined, targets: req.targets.map((t) => (t.max ? { item: t.item, rate: Math.max(0, t.rate || 1) } : t)), scarce: true });
+  if (!all.ok) return undefined;
+  const none = Object.keys(all.mined).filter((it) => it !== WATER && !req.nodes![it] && !req.mineOthers);
+  const goal = req.targets.filter((t) => t.item).map((t) => targetName(t.item)).join(', ');
+  if (none.length) return `Für ${goal} fehlen Vorkommen: ${none.map(itemName).join(', ')}. Trage sie ein oder erlaube, fehlende Rohstoffe zusätzlich abzubauen.`;
+  const less = Object.entries(all.mined).filter(([it, v]) => req.nodes![it] && v > req.nodes![it] + 1e-6);
+  if (less.length) return `Die Vorkommen reichen für diese Menge nicht. Zum Beispiel nötig: ${less.map(([it, v]) => `${fmt(v)}/min ${itemName(it)} (vorhanden ${fmt(req.nodes![it])})`).join(', ')}. Mit „Maximieren“ rechnet der Planer die größte mögliche Menge aus.`;
+  return undefined;
+}
+
 /** Häufigster Grund für „nicht lösbar“: für ein Ziel ist gar kein Rezept freigeschaltet */
 function infeasible(req: PlanRequest, variables: Model['variables'], targetMap: Record<string, number>): PlanResult {
+  const raw = missingNodes(req);
+  if (raw) return fail(raw);
   const missing = [...new Set([...Object.keys(targetMap), ...req.targets.filter((t) => t.max).map((t) => t.item)])].map((it) => (isPowerItem(it) ? parsePowerItem(it).fuel : it))
     .filter((it) => it && !RESOURCES.includes(it) && !req.inputs.some((x) => x.item === it && x.rate > 0) && !Object.keys(variables).some((k) => k.startsWith('r_') && (variables[k]['i_' + it] || 0) > 0));
   const hint = missing.length ? ` Kein freigeschaltetes Rezept für: ${missing.map(itemName).join(', ')} (evtl. Alternativrezept nötig).` : '';
   return fail('Mit den freigeschalteten Rezepten und Eingängen nicht herstellbar.' + hint);
+}
+
+/** Größter Faktor T, sodass Gewicht × T jedes Maximierungsziels herstellbar ist */
+function maximize(req: PlanRequest, m: Model): { feasible: boolean; bounded: boolean; T: number } {
+  const T: Record<string, number> = { T: 1 };
+  for (const t of req.targets) if (t.max && t.item) T['i_' + t.item] = (T['i_' + t.item] || 0) - Math.max(0, t.rate || 1);
+  const vars: Model['variables'] = {};
+  for (const [k, v] of Object.entries(m.variables)) { const { cost: _c, ...rest } = v; void _c; vars[k] = rest; }
+  vars.T = T;
+  const sol = solver.Solve({ optimize: 'T', opType: 'max', constraints: m.constraints, variables: vars }) as Record<string, number> & { feasible: boolean; bounded?: boolean };
+  const t = sol.T || 0;
+  return { feasible: sol.feasible, bounded: sol.bounded !== false && isFinite(t) && t <= 1e6, T: t };
+}
+
+export interface Suggestion { item: string; rate: number; /** AWESOME-Punkte pro Minute */ points: number }
+
+/**
+ * Welche Produkte lohnen sich aus den angegebenen Vorkommen und Inputs? Rechnet für jedes herstellbare
+ * Item die größtmögliche Menge und sortiert nach AWESOME-Punkten pro Minute – dem Wert im Spiel.
+ */
+export function suggestProducts(req: PlanRequest): Suggestion[] {
+  const base: PlanRequest = { ...req, scarce: true, targets: [] };
+  const m = buildModel(base, {});
+  if ('ok' in m) return [];
+  // Nur Rezepte, deren Zutaten sich aus dem Vorhandenen überhaupt herstellen lassen
+  const have = new Set(Object.keys(m.variables).filter((k) => !k.startsWith('r_')).map((k) => k.slice(2)));
+  const usable = new Set<string>();
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [k, v] of Object.entries(m.variables)) {
+      if (!k.startsWith('r_') || usable.has(k)) continue;
+      const io = Object.entries(v).filter(([c]) => c.startsWith('i_'));
+      if (!io.every(([c, a]) => a >= 0 || have.has(c.slice(2)))) continue;
+      usable.add(k); grew = true;
+      for (const [c, a] of io) if (a > 0) have.add(c.slice(2));
+    }
+  }
+  const variables = Object.fromEntries(Object.entries(m.variables).filter(([k]) => !k.startsWith('r_') || usable.has(k)));
+  const given = new Set(req.inputs.map((i) => i.item));
+  const out: Suggestion[] = [];
+  for (const item of have) {
+    const sink = ITEMS[item]?.sink || 0;
+    // Flüssigkeiten nimmt der AWESOME-Schredder nicht an
+    if (!sink || ITEMS[item].liq || RESOURCES.includes(item) || given.has(item)) continue;
+    const r = maximize({ ...base, targets: [{ item, rate: 1, max: true }] }, { ...m, variables });
+    if (r.feasible && r.bounded && r.T > 1e-3) out.push({ item, rate: r.T, points: r.T * sink });
+  }
+  return out.sort((a, b) => b.points - a.points);
 }
 
 /**
@@ -153,25 +230,19 @@ export function solvePlan(req: PlanRequest): PlanResult {
   const base = fixedTargets(req);
   const m = buildModel(scarce, base);
   if ('ok' in m) return m;
-  // Stufe 1: Faktor T maximieren
-  const T: Record<string, number> = { T: 1 };
-  for (const t of req.targets) if (t.max && t.item) T['i_' + t.item] = (T['i_' + t.item] || 0) - Math.max(0, t.rate || 1);
-  const vars1: Model['variables'] = {};
-  for (const [k, v] of Object.entries(m.variables)) { const { cost: _c, ...rest } = v; void _c; vars1[k] = rest; }
-  vars1.T = T;
-  const sol = solver.Solve({ optimize: 'T', opType: 'max', constraints: m.constraints, variables: vars1 }) as Record<string, number> & { feasible: boolean; bounded?: boolean; result: number };
+  const sol = maximize(req, m);
   if (!sol.feasible) return infeasible(req, m.variables, base);
-  const t = sol.T || 0;
-  if (sol.bounded === false || !isFinite(t) || t > 1e6) return fail('Nichts begrenzt die Menge: Trage einen festen Input ein, der nicht selbst hergestellt werden darf.');
-  if (t < 1e-6) return { ...infeasible(req, m.variables, base), message: 'Mit diesen Inputs lässt sich nichts davon herstellen. Prüfe, ob alle nötigen Vorprodukte als Input oder per Abbau verfügbar sind.' };
+  const t = sol.T;
+  if (!sol.bounded) return fail('Nichts begrenzt die Menge: Trage ein Vorkommen oder einen festen Input ein, der nicht selbst hergestellt werden darf.');
+  if (t < 1e-6) return { ...infeasible(req, m.variables, base), message: missingNodes(req) ?? 'Mit diesen Inputs lässt sich nichts davon herstellen. Prüfe, ob alle nötigen Vorprodukte als Input oder per Abbau verfügbar sind.' };
   // Stufe 2: für (knapp unter) dem Maximum den sparsamsten Plan
   const res = solveFixed(scarce, fixedTargets(req, t * (1 - 1e-7)));
   if (!res.ok) return res;
   res.maxT = t;
-  // Was begrenzt? Inputs, die (fast) ganz verbraucht werden, sonst Rohstoffe am Weltlimit
-  const lim: { item: string; kind: 'input' | 'world' }[] = [];
+  // Was begrenzt? Inputs und Vorkommen, die (fast) ganz verbraucht werden, sonst Rohstoffe am Weltlimit
+  const lim: { item: string; kind: 'input' | 'world' | 'node' }[] = [];
   for (const inp of req.inputs) if (inp.item && inp.rate > 0 && (res.inputsUsed[inp.item] || 0) >= inp.rate * 0.999) lim.push({ item: inp.item, kind: 'input' });
-  for (const [it, v] of Object.entries(res.mined)) if (GAME.limits[it] && v >= GAME.limits[it] * 0.999) lim.push({ item: it, kind: 'world' });
+  for (const [it, v] of Object.entries(res.mined)) if (req.nodes?.[it]) { if (v >= req.nodes[it] * 0.999) lim.push({ item: it, kind: 'node' }); } else if (GAME.limits[it] && v >= GAME.limits[it] * 0.999) lim.push({ item: it, kind: 'world' });
   res.limitedBy = lim;
   return res;
 }
@@ -202,7 +273,8 @@ function solveFixed(req: PlanRequest, targetMap: Record<string, number>): PlanRe
     if (!vars) continue;
     for (const [c, coef] of Object.entries(vars)) if (c.startsWith('i_')) net[c.slice(2)] = (net[c.slice(2)] || 0) + coef * val;
     if (k.startsWith('r_')) out.recipes.push({ recipe: k.slice(2), machines: val });
-    else if (k.startsWith('m_')) out.mined[k.slice(2)] = val;
+    else if (k.startsWith('m_')) out.mined[k.slice(2)] = (out.mined[k.slice(2)] || 0) + val;
+    else if (k.startsWith('z_')) { out.mined[k.slice(2)] = (out.mined[k.slice(2)] || 0) + val; (out.minedExtra ||= {})[k.slice(2)] = val; }
     else if (k.startsWith('x_')) out.inputsUsed[k.slice(2)] = (out.inputsUsed[k.slice(2)] || 0) + val;
     else if (k.startsWith('y_')) { out.inputsUsed[k.slice(2)] = (out.inputsUsed[k.slice(2)] || 0) + val; (out.inputsExtra ||= {})[k.slice(2)] = val; }
   }

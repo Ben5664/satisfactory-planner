@@ -548,3 +548,13 @@ li.stop-route .grow { white-space: normal; }
 .list.sorting li { transition: transform .12s ease; }
 .list.sorting li.dragged { position: relative; z-index: 2; transition: none; background: var(--panel3); outline: 1px solid var(--accent); box-shadow: 0 8px 20px rgba(0,0,0,.5); }
 body.list-sorting, body.list-sorting * { cursor: grabbing !important; }
+
+/* Planer: vorhandene Vorkommen und Produktvorschläge */
+.node-rows .row .numfield { width: 58px; flex: none; }
+.node-rows .row select { width: 96px; flex: none; }
+.node-rows .from b { color: var(--text); }
+.planner .warnc { color: #ffcc66; }
+.node-opts { margin-bottom: 8px; } .node-opts > button { height: 32px; margin-bottom: 6px; }
+.idea { display: flex; width: 100%; align-items: center; gap: 10px; margin: 4px 0; padding: 6px 10px; text-align: left; }
+.idea .grow { flex: 1; min-width: 0; } .idea small { width: 120px; text-align: right; white-space: nowrap; }
+.link.back { margin-bottom: 8px; }
