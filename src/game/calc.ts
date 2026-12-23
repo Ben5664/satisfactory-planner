@@ -24,6 +24,13 @@ const cachesOf = (d: Doc): DocCache => {
   if (!c) docCaches.set(d, (c = { base: new Map(), lim: new Map(), wf: null, docks: new Map() }));
   return c;
 };
+/** Womit ein Ergebnis gerechnet wurde (Zulieferungen und Stationen nach Gesamtplan) – Grundlage für den Zeitablauf. */
+export interface SimInputs { nodes: Map<string, NodeEntity>; stations?: Map<string, StationParam> }
+const inputsOf = new WeakMap<SimResult, SimInputs>();
+export function factoryInputs(d: Doc, factoryId: string): SimInputs {
+  return inputsOf.get(factoryResult(d, factoryId)) || { nodes: d.nodes(factoryId) };
+}
+
 /** Simulation einer Fabrik für sich allein (Zulieferungen so, wie sie eingetragen sind). */
 export function baseResult(d: Doc, factoryId: string): SimResult {
   const rev = d.factoryRev.get(factoryId) || 0;
@@ -35,6 +42,7 @@ export function baseResult(d: Doc, factoryId: string): SimResult {
   const ok = paramKey(off);
   if (c && c.rev === rev && c.sv === sv && c.ok === ok) return c.res;
   const res = simulate(d.nodes(factoryId), d.edges(factoryId), { ...simOptions(d), stations: off });
+  inputsOf.set(res, { nodes: d.nodes(factoryId), stations: off });
   markNoRoute(d, factoryId, res, off);
   cache.set(factoryId, { rev, sv, ok, res });
   return res;
@@ -153,6 +161,7 @@ function limitedResult(d: Doc, factoryId: string, avail: Rates, st?: StationPara
     limited.push({ id: n.id, item: n.item, want: flow });
   }
   const res = simulate(nodes, d.edges(factoryId), { ...simOptions(d), stations: params });
+  inputsOf.set(res, { nodes, stations: params });
   markNoRoute(d, factoryId, res, off);
   for (const l of limited) {
     if (take.has(l.item)) continue;
@@ -582,7 +591,10 @@ function addRouteIssues(d: Doc, wf: WorldFlow, routes: RouteEntity[]) {
       if (ns) nodes.set(id, { ...ns, issues: [...l, ...ns.issues] });
       issues.unshift(...l);
     }
-    wf.results.set(f, { ...res, nodes, issues });
+    const marked = { ...res, nodes, issues };
+    const inp = inputsOf.get(res);
+    if (inp) inputsOf.set(marked, inp);
+    wf.results.set(f, marked);
   }
 }
 

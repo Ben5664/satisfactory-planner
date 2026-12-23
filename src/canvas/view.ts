@@ -5,12 +5,14 @@ import { BUILDINGS, FOUNDATION, RECIPES, extractRate, fmt, itemColor, itemName, 
 import { factoryResult, factoryDocks } from '../game/calc';
 import { stopsAt } from '../ui/trainActions';
 import type { SimResult } from '../game/sim';
+import { Pipe, type LiveSim } from '../game/live';
+import { liveRun } from '../state/liveRun';
 import { footprint, nodeBuilding, ports, portPos, portItem, route, snap, rotOf, frontDir, isLogistic, isJunction, connectDir, polyLength, rotateGroup, type Route, type PortPos } from '../game/geometry';
 import { splitPipe, valveLimit, valveOnRoute, VALVE_MAX } from '../game/valve';
 import { useUI, remote, cameras, type Camera, type PlaceSpec } from '../state/ui';
 import { sendEphemeral, peerColor, peerName } from '../sync/session';
 import { SESSION_ID } from '../sync/backend';
-import { t, issueText } from '../i18n';
+import { t, issueText, liveText } from '../i18n';
 import { iconImg, onIconLoad } from './iconCache';
 import { recipeDef, isPowerItem } from '../game/power';
 import { hasMode, modeOf, TRAIN_STATION, FREIGHT_PLATFORM, FLUID_PLATFORM, EMPTY_PLATFORM, isTrainPart, isPlatform, dockSnap } from '../game/transport';
@@ -79,6 +81,8 @@ export class FactoryCanvas {
   private sIdx: { fid: string; rev: number; nCells: Map<number, NodeRec[]>; eCells: Map<number, EdgeRec[]>; nodeRecs: NodeRec[]; edgeRecs: EdgeRec[]; byNode: Map<string, EdgeRec[]> } | null = null;
   private linesIdx: { rev: number; fid: string; m: Map<string, LineEntity> } | null = null;
   private animating = false;
+  /** Laufende Simulation (Zeitablauf) der gezeigten Fabrik */
+  private live: LiveSim | null = null;
   factoryId: string | null = null;
   onContext?: (x: number, y: number, wx: number, wy: number, nodeId: string | null) => void;
 
@@ -810,7 +814,9 @@ export class FactoryCanvas {
     const ui = useUI.getState();
     const pad = 2;
     const view = { x0: this.cam.x - pad, y0: this.cam.y - pad, x1: this.cam.x + this.w / z + pad, y1: this.cam.y + this.h / z + pad };
-    const sim = factoryResult(doc, this.factoryId);
+    this.live = this.w >= 10 ? liveRun.frame(this.factoryId) : null;
+    const live = this.live;
+    const sim = (live && liveRun.snap) || factoryResult(doc, this.factoryId);
     const nodes = doc.nodes(this.factoryId);
     const sel = ui.selection;
     const focusLine = ui.focusLine;
@@ -852,8 +858,8 @@ export class FactoryCanvas {
     }
 
     // ---- Bänder und Rohre ----
-    const now = performance.now() / 1000;
-    const anim = ui.anim && z >= 1.6;
+    const now = live ? live.time : performance.now() / 1000;
+    const anim = (ui.anim || !!live) && z >= 1.6;
     let animNeeded = false;
     const thin = z < 0.8;
     const beltW = Math.max(thin ? 1 : 1.6, 1.0 * z), pipeW = Math.max(thin ? 1 : 2, 1.3 * z);
@@ -886,7 +892,10 @@ export class FactoryCanvas {
       const fluid = !!s?.fluid;
       const flow = s?.flow || 0;
       const items = s?.items || {};
-      const main = dominantItem(items);
+      const lane = live?.lane(e.id);
+      let main = dominantItem(items);
+      // Zeitablauf: Farbe nach dem, was gerade darauf liegt (auch wenn nichts fließt)
+      if (lane) main = lane instanceof Pipe ? (lane.fill > 0.002 ? lane.item || undefined : undefined) : lane.last;
       const col = main ? itemColor(main) : IDLE_COL;
       const scr: number[] = new Array(p.length);
       const cx = this.cam.x, cy = this.cam.y;
@@ -895,13 +904,30 @@ export class FactoryCanvas {
       const width = fluid ? pipeW : beltW;
       if (sel.has(e.id)) addBody(`${SEL_COL}|${(width + 4).toFixed(1)}|1`, scr);
       else if (s?.limit || s?.bad || (s && s.cap === 0)) addBody(`${BAD_COL}|${(width + 3).toFixed(1)}|1`, scr);
+      else if (live?.stalled(e.id)) addBody(`${OUT_COL}|${(width + 3).toFixed(1)}|0.9`, scr);
       if (thin) addBody(`${col}|${width.toFixed(1)}|${faded ? 0.25 : 0.8}`, scr);
       else {
         // Körper deutlich heller als der Hintergrund, damit auch stehende Bänder sichtbar sind
         addBody(`${fluid ? '#3b4b59' : '#3a404a'}|${width.toFixed(1)}|${faded ? 0.35 : 1}`, scr);
-        addBody(`${flow > 1e-6 ? col : IDLE_COL}|${Math.max(1, width * (fluid ? 0.45 : 0.32)).toFixed(1)}|${faded ? 0.3 : flow > 1e-6 ? 0.9 : 0.85}`, scr);
+        if (lane instanceof Pipe) {
+          // Füllstand des Rohrs als Breite der Flüssigkeit
+          if (main) addBody(`${col}|${Math.max(1, width * (0.12 + 0.6 * Math.round(lane.fill * 6) / 6)).toFixed(1)}|${faded ? 0.3 : 0.9}`, scr);
+        } else if (lane) addBody(`${anim ? '#565d68' : main ? col : '#565d68'}|${Math.max(1, width * 0.32).toFixed(1)}|${faded ? 0.3 : 0.85}`, scr);
+        else addBody(`${flow > 1e-6 ? col : IDLE_COL}|${Math.max(1, width * (fluid ? 0.45 : 0.32)).toFixed(1)}|${faded ? 0.3 : flow > 1e-6 ? 0.9 : 0.85}`, scr);
       }
-      if (anim && flow > 1e-6 && !faded && main) {
+      if (lane && !(lane instanceof Pipe)) {
+        // Zeitablauf: jedes Teil dort, wo es gerade liegt
+        if (anim && !faded) {
+          const len = polyLength(p);
+          lane.each((it, pos) => {
+            const pt = pointAt(p, pos * len);
+            const x = (pt[0] - cx) * z, y = (pt[1] - cy) * z;
+            if (x < -9 || y < -9 || x > this.w + 9 || y > this.h + 9) return;
+            const c = itemColor(it), arr = dots.get(c);
+            if (arr) arr.push(x, y); else dots.set(c, [x, y]);
+          });
+        }
+      } else if (anim && flow > 1e-6 && !faded && main) {
         animNeeded = true;
         const v = fluid ? 2 : 0.8 + (s!.tier || 1) * 0.5;
         const spacing = Math.min(40, Math.max(fluid ? 2.5 : 0.9, (v * 60) / flow));
@@ -958,6 +984,8 @@ export class FactoryCanvas {
         const r = sim.nodes.get(n.id);
         let col = tintOf(n);
         if (r?.issues.length && (n.kind === 'machine' || n.kind === 'generator' || n.kind === 'extractor')) col = r.eff < 0.01 ? '#8a3a3a' : '#7d6630';
+        const st = live && (n.kind === 'machine' || n.kind === 'generator' || n.kind === 'extractor') ? live.nodes.get(n.id)?.shown : undefined;
+        if (st) col = st === 'run' ? '#3d7a4a' : st === 'full' ? '#96691f' : st === 'off' ? '#8a3a3a' : tintOf(n);
         if (sel.has(n.id)) col = SEL_COL;
         if (dim(n)) col = '#2a2d33';
         const s = this.toScreen(b.x, b.y);
@@ -1056,7 +1084,7 @@ export class FactoryCanvas {
     this.drawScale();
 
     // Animation weiterlaufen lassen
-    if (animNeeded && !document.hidden) {
+    if ((live ? ui.live === 'run' : animNeeded) && !document.hidden) {
       if (!this.animating) this.animating = true;
       this.invalidate();
     } else this.animating = false;
@@ -1082,7 +1110,8 @@ export class FactoryCanvas {
     if (n.kind === 'note') { this.drawNote(n, s.x, s.y, sw, sh, selected); ctx.globalAlpha = a0; return; }
     const prod = n.kind === 'machine' || n.kind === 'generator' || n.kind === 'extractor';
     const issues = r?.issues || [];
-    const status = n.kind === 'station' ? (issues.length ? 'warn' : null) : !prod ? null : !issues.length ? 'ok' : (r?.eff ?? 0) < 0.01 ? 'bad' : 'warn';
+    const lv = ghostColor ? undefined : this.live?.nodeLive(n.id);
+    const status = lv ? (!prod ? null : lv.state === 'off' ? 'bad' : lv.state === 'full' ? 'warn' : lv.state === 'wait' ? null : 'ok') : n.kind === 'station' ? (issues.length ? 'warn' : null) : !prod ? null : !issues.length ? 'ok' : (r?.eff ?? 0) < 0.01 ? 'bad' : 'warn';
     const rad = Math.min(sw, sh) * (isLogistic(n) ? 0.2 : 0.08);
 
     // Linienfarbe als Rahmen außen
@@ -1105,7 +1134,7 @@ export class FactoryCanvas {
     } else { rr(ctx, s.x, s.y, sw, sh, rad); ctx.fill(); }
     // Rahmen
     ctx.lineWidth = selected ? 2.5 : 1.5;
-    ctx.strokeStyle = ghostColor || (selected ? SEL_COL : status === 'bad' ? BAD_COL : status === 'warn' ? WARN_COL : hovered ? '#9aa4b0' : 'rgba(255,255,255,0.18)');
+    ctx.strokeStyle = ghostColor || (selected ? SEL_COL : status === 'bad' ? BAD_COL : status === 'warn' ? (lv ? OUT_COL : WARN_COL) : lv && status === 'ok' ? '#7ad37a' : hovered ? '#9aa4b0' : 'rgba(255,255,255,0.18)');
     rr(ctx, s.x, s.y, sw, sh, rad); ctx.stroke();
 
     const small = Math.min(sw, sh);
@@ -1239,9 +1268,10 @@ export class FactoryCanvas {
         const pct = n.kind === 'generator' && r.genMax ? `${fmt(r.gen)} MW`
           : n.kind === 'extractor' && n.item ? this.fitText(`${fmt(r.out[n.item] || 0)} / ${fmt(this.extractMax(n))} /min`, `${fmt(r.out[n.item] || 0)}/${fmt(this.extractMax(n))}`, sw - 10, `${Math.round(fs * 0.8)}px Barlow, system-ui, sans-serif`)
           : `${Math.round(r.eff * 100)} %`;
-        const clock = (n.clock ?? 1) !== 1 ? ` · ⏱${Math.round((n.clock ?? 1) * 1000) / 10} %` : '';
+        const st = lv?.state === 'wait' ? ` · ${t('simWaitShort')}` : lv?.state === 'full' ? ` · ${t('simFullShort')}` : '';
+        const clock = st ? st : (n.clock ?? 1) !== 1 ? ` · ⏱${Math.round((n.clock ?? 1) * 1000) / 10} %` : '';
         ctx.font = `${Math.round(fs * 0.8)}px Barlow, system-ui, sans-serif`;
-        ctx.fillStyle = status === 'ok' ? '#9fe29f' : status === 'bad' ? '#ff9a9a' : '#ffd98a';
+        ctx.fillStyle = status === 'ok' ? '#9fe29f' : status === 'bad' ? '#ff9a9a' : status ? '#ffd98a' : '#b8c4d0';
         ctx.fillText(clip(ctx, pct + clock, textW(s.y + sh - fs * 0.8 - 8, s.y + sh - 8)), s.x + 5, s.y + sh - fs * 0.8 - 8);
       }
     }
@@ -1249,8 +1279,15 @@ export class FactoryCanvas {
     if (r && prod && sw >= 18) {
       const bhh = Math.max(2, Math.min(4, sh * 0.06));
       ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(s.x + 2, s.y + sh - bhh - 2, sw - 4, bhh);
-      ctx.fillStyle = status === 'ok' ? '#7ad37a' : status === 'bad' ? BAD_COL : WARN_COL;
-      ctx.fillRect(s.x + 2, s.y + sh - bhh - 2, (sw - 4) * Math.max(0, Math.min(1, n.kind === 'generator' && r.genMax ? r.gen / r.genMax : r.eff)), bhh);
+      ctx.fillStyle = status === 'ok' ? '#7ad37a' : status === 'bad' ? BAD_COL : status ? WARN_COL : '#7d8794';
+      // Zeitablauf: Fortschritt des laufenden Zyklus statt der Auslastung
+      ctx.fillRect(s.x + 2, s.y + sh - bhh - 2, (sw - 4) * Math.max(0, Math.min(1, lv && n.kind === 'machine' ? lv.progress : n.kind === 'generator' && r.genMax ? r.gen / r.genMax : r.eff)), bhh);
+    }
+    // Zeitablauf: Füllstand von Lager und Speicher
+    if (lv?.fill !== undefined && sw >= 10) {
+      const bhh = Math.max(2, Math.min(5, sh * 0.1));
+      ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(s.x + 2, s.y + sh - bhh - 2, sw - 4, bhh);
+      ctx.fillStyle = lv.fill > 0.999 ? OUT_COL : itemColor(lv.store[0]?.item); ctx.fillRect(s.x + 2, s.y + sh - bhh - 2, (sw - 4) * lv.fill, bhh);
     }
     if (n.sloops && sw >= 24) { ctx.fillStyle = '#d9a8ff'; ctx.font = `${Math.max(9, Math.min(13, small / 5))}px Barlow, system-ui`; ctx.textBaseline = 'top'; ctx.fillText('◆'.repeat(Math.min(4, n.sloops)), s.x + sw - 6 - Math.min(4, n.sloops) * 9, s.y + 4); }
 
@@ -1369,6 +1406,12 @@ export class FactoryCanvas {
       if (n.kind === 'generator') lines.push(`${fmt(r.gen)} / ${fmt(r.genMax)} MW`);
       for (const [it, v] of Object.entries(r.out)) if (v > 1e-6) lines.push(`→ ${itemName(it)}: ${fmt(v)}/min`);
       for (const [it, v] of Object.entries(r.in)) if (v > 1e-6) lines.push(`← ${itemName(it)}: ${fmt(v)}/min`);
+      const lv = this.live?.nodeLive(n.id);
+      if (lv) {
+        if (n.kind === 'machine' || n.kind === 'extractor' || n.kind === 'generator') lines.push(liveText(lv.state, lv.why));
+        for (const b of [...lv.in, ...lv.out, ...lv.store]) lines.push(`${itemName(b.item)}: ${fmt(b.amount, 0)} / ${fmt(b.cap, 0)}`);
+        if (lv.got) lines.push(`${t('simGot')}: ${fmt(lv.got, 0)}`);
+      }
       for (const is of r.issues.slice(0, 3)) lines.push('⚠ ' + issueText(is, itemName, fmt));
       if (r.issues.length) accent = r.eff < 0.01 ? BAD_COL : WARN_COL;
     } else if (this.hover.edge) {
@@ -1376,6 +1419,10 @@ export class FactoryCanvas {
       if (!s) return;
       lines.push(`${s.fluid ? t('pipeLabel') : t('beltLabel')} Mk.${s.tier} · ${fmt(s.flow)} / ${fmt(s.cap)} /min`);
       for (const [it, v] of Object.entries(s.items)) lines.push(`${itemName(it)}: ${fmt(v)}/min`);
+      const lane = this.live?.lane(this.hover.edge);
+      if (lane instanceof Pipe) lines.push(`${lane.item ? itemName(lane.item) + ': ' : ''}${fmt(lane.amount, 1)} / ${fmt(lane.vol, 0)} m³`);
+      else if (lane) lines.push(t('simOnBelt').replace('{n}', String(lane.count)));
+      if (this.live?.stalled(this.hover.edge)) { lines.push('⚠ ' + t('simStall')); accent = OUT_COL; }
       if (s.limit) { lines.push('⚠ ' + issueText({ kind: 'beltLimit', tier: s.tier, a: Math.min(s.offer, s.acc), b: s.cap }, itemName, fmt)); accent = BAD_COL; }
       if (s.bad) { lines.push('⚠ ' + issueText({ kind: 'wrongItem', item: s.bad }, itemName, fmt)); accent = BAD_COL; }
     } else if (this.hover.port) {

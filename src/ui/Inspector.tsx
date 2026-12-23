@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Icon } from './Icon';
 import { ItemIcon } from './ItemIcon';
+import { LiveNodeInfo } from './SimBar';
 import { StatusSelect } from './factoryStatus';
 import { doc } from '../model/doc';
 import type { EdgeEntity, FactoryEntity, NodeEntity, SettingsEntity, SplitRule } from '../model/types';
@@ -448,6 +449,7 @@ function NodeEditor({ n }: { n: NodeEntity }) {
   return (
     <div>
       <h3>{title}</h3>
+      <LiveNodeInfo id={n.id} />
       {n.kind === 'machine' && (
         <div className="field"><label>{t('recipe')}</label>
           <Picker key={n.id} disabled={ro} value={n.recipe} placeholder={t('chooseRecipe')} autoFocus={!n.recipe && !ro && !useUI.getState().place}

@@ -6,6 +6,7 @@ import { t } from '../i18n';
 import { useDocRev } from './hooks';
 import { setPresenceFactory } from '../sync/session';
 import { AddMenu } from './AddMenu';
+import { SimBar } from './SimBar';
 
 export const canvasRef: { current: FactoryCanvas | null } = { current: null };
 
@@ -39,6 +40,7 @@ export function CanvasPane() {
       <canvas ref={el} tabIndex={0} />
       {!factoryId && <div className="canvas-empty">{t('noFactory')}</div>}
       {empty && <div className="canvas-empty">{t('emptyFactory')}</div>}
+      <SimBar />
       <div className="canvas-hint">{t('hintCanvas')}</div>
       {hs.length > 1 && (
         <div className="level-bar">
