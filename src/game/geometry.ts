@@ -72,6 +72,8 @@ const PORT_ORDER: Record<string, { in?: number[]; out?: number[] }> = {
   Desc_GeneratorCoal_C: { in: [1, 0] },
   // Raffinerie: in Flussrichtung gesehen liegen die Rohre links und die Bänder rechts, vorne wie hinten
   Desc_OilRefinery_C: { in: [1, 0], out: [1, 0] },
+  // Quantenkodierer: ebenso, das Rohr liegt links von allen Bändern
+  Desc_QuantumEncoder_C: { in: [1, 2, 3, 0], out: [1, 0] },
 };
 const spread = (n: number, i: number) => (i + 0.5) / n;
 
