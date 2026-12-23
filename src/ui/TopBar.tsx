@@ -7,6 +7,7 @@ import { leaveWorld } from './worldActions';
 import { canvasRef } from './CanvasPane';
 import { fitCompact } from './CompactView';
 import { Icon, BrandMark } from './Icon';
+import { liveRun } from '../state/liveRun';
 
 export function LangSwitch() {
   const [, force] = useReducer((x) => x + 1, 0);
@@ -31,9 +32,12 @@ export function TopBar() {
       </nav>
       {ui.view === 'plan' && (
         <div className="tools">
+          {ui.live === 'off'
+            ? <button className="sim-start" title={t('simStartHint')} disabled={!ui.factoryId || !doc.nodes(ui.factoryId).size} onClick={() => liveRun.start()}><Icon name="play" /> {t('simStart')}</button>
+            : <button className="sim-start on" onClick={() => liveRun.stop()}><Icon name="stop" /> {t('simStop')}</button>}
           <div className="seg small" title={t('planModeHint')}>
             {(['detail', 'compact'] as const).map((m) => (
-              <button key={m} className={ui.planMode === m ? 'on' : ''} onClick={() => { localStorage.setItem('sp.planMode', m); ui.set({ planMode: m }); }}>{t(m === 'detail' ? 'planDetail' : 'planCompact')}</button>
+              <button key={m} className={ui.planMode === m ? 'on' : ''} onClick={() => { localStorage.setItem('sp.planMode', m); if (m === 'compact' && ui.live !== 'off') liveRun.stop(); ui.set({ planMode: m }); }}>{t(m === 'detail' ? 'planDetail' : 'planCompact')}</button>
             ))}
           </div>
           <button title={t('undo') + ' (Strg+Z)'} disabled={doc.readOnly} onClick={() => doc.undo()}><Icon name="undo" /></button>

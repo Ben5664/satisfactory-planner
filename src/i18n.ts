@@ -1,6 +1,11 @@
-import { getLang } from './game/data';
+import { getLang, itemName } from './game/data';
 
 const de = {
+  simStart: 'Simulieren', simStartHint: 'Ablauf ab leerer Fabrik abspielen: Miner geben aus, Bänder und Puffer füllen sich, Nichtabgenommenes staut zurück',
+  simPause: 'Pause', simResume: 'Weiter', simStop: 'Beenden', simRestart: 'Neu', simRestartHint: 'Noch einmal ab leerer Fabrik', simSpeed: 'Geschwindigkeit',
+  simTimeHint: 'Vergangene Spielzeit', simSlowHint: 'Große Fabrik: Dein Gerät schafft gerade nur diese Geschwindigkeit', simRunning: 'laufen', simWaiting: 'warten auf Material', simFull: 'gestaut', simOff: 'ohne Rezept',
+  simWorks: 'Läuft', simWaitsFor: 'Wartet auf {item}', simBlockedBy: 'Gestaut: {item} wird nicht abgenommen', simWaitShort: 'wartet', simFullShort: 'gestaut',
+  simInBuf: 'Eingangspuffer', simOutBuf: 'Ausgangspuffer', simStored: 'Inhalt', simEmpty: 'Leer', simGot: 'Angekommen seit Start', simOnBelt: '{n} Teile auf dem Band', simStall: 'Rückstau bis hier, nichts fließt',
   wpPlayer: 'Spieler', wpData: 'Daten', wpDataHint: 'Sicherung der ganzen Welt als Datei, oder Pläne aus Satisfactory Tools übernehmen.', wpDanger: 'Gefahrenzone', wpDangerHint: 'Löscht die Welt mit allen Fabriken für alle Mitglieder. Das lässt sich nicht rückgängig machen.',
   startKicker: 'Fabrikplaner für Pioniere', startTagline: 'Fabriken im echten Maßstab planen, simulieren und gemeinsam ausbauen. Von der ersten Schmelze bis zum Quantenkodierer.',
   feat1: 'Maßstab 1:1', feat1Text: 'Gebäude, Bänder und Rohre in echten Metern auf 8-m-Fundamenten, simuliert wie im Spiel.',
@@ -129,6 +134,11 @@ const de = {
 };
 type Dict = typeof de;
 const en: Dict = {
+  simStart: 'Simulate', simStartHint: 'Play the run from an empty factory: miners output, belts and buffers fill, anything not taken backs up',
+  simPause: 'Pause', simResume: 'Resume', simStop: 'Stop', simRestart: 'Restart', simRestartHint: 'Once more from an empty factory', simSpeed: 'Speed',
+  simTimeHint: 'Game time passed', simSlowHint: 'Large factory: your device currently only reaches this speed', simRunning: 'running', simWaiting: 'waiting for material', simFull: 'backed up', simOff: 'no recipe',
+  simWorks: 'Running', simWaitsFor: 'Waiting for {item}', simBlockedBy: 'Backed up: {item} is not taken', simWaitShort: 'waiting', simFullShort: 'backed up',
+  simInBuf: 'Input buffer', simOutBuf: 'Output buffer', simStored: 'Contents', simEmpty: 'Empty', simGot: 'Arrived since start', simOnBelt: '{n} items on the belt', simStall: 'Backed up to here, nothing moves',
   wpPlayer: 'Player', wpData: 'Data', wpDataHint: 'Back up the whole world as a file, or bring in plans from Satisfactory Tools.', wpDanger: 'Danger zone', wpDangerHint: 'Deletes the world with all factories for all members. This cannot be undone.',
   startKicker: 'Factory planner for pioneers', startTagline: 'Plan, simulate and expand factories at true scale, together. From the first smelter to the quantum encoder.',
   feat1: 'True scale', feat1Text: 'Buildings, belts and pipes in real metres on 8 m foundations, simulated like in the game.',
@@ -288,6 +298,13 @@ export function issueText(is: { kind: string; item?: string; a?: number; b?: num
     .replace('{a}', is.a !== undefined ? fmt(is.a) : '?')
     .replace('{b}', is.b !== undefined ? fmt(is.b) : '?')
     .replace('{tier}', String(is.tier ?? '?'));
+}
+
+/** Zustand eines Gebäudes in der laufenden Simulation als Text */
+export function liveText(state: 'run' | 'wait' | 'full' | 'off', item?: string): string {
+  if (state === 'wait') return t('simWaitsFor').replace('{item}', item ? itemName(item) : '?');
+  if (state === 'full') return t('simBlockedBy').replace('{item}', item ? itemName(item) : '?');
+  return state === 'run' ? t('simWorks') : t('simOff');
 }
 
 /** Dauer in Stunden lesbar: Minuten, Stunden oder Tage */

@@ -78,9 +78,9 @@ export function fairShare(total: number, others: number[]): number {
   return rem / k;
 }
 
-const T_MACHINE = 1, T_EXTRACT = 2, T_GEN = 3, T_SOURCE = 4, T_SPLIT = 5, T_MERGE = 6, T_STORE = 7, T_SINK = 8, T_AWESOME = 9, T_STATION = 10, T_NONE = 0;
+export const T_MACHINE = 1, T_EXTRACT = 2, T_GEN = 3, T_SOURCE = 4, T_SPLIT = 5, T_MERGE = 6, T_STORE = 7, T_SINK = 8, T_AWESOME = 9, T_STATION = 10, T_NONE = 0;
 
-interface Info {
+export interface Info {
   n: NodeEntity;
   t: number;
   ports: PortDef[];
@@ -107,14 +107,25 @@ interface Info {
   limit?: number;
 }
 
-export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, EdgeEntity>, opt: SimOptions): SimResult {
+/** Aufbereitetes Netz einer Fabrik: Gebäude mit ihren Mengen und gerichtete Verbindungen (auch für den Zeitablauf in live.ts). */
+export interface Network {
+  infos: Info[];
+  E: EdgeEntity[];
+  from: number[]; to: number[]; fpA: number[]; tpA: number[];
+  cap: number[]; fluidA: boolean[]; tierA: number[];
+  edgeIssues: Issue[];
+  /** Rohre, die entgegen der gezeichneten Richtung fließen */
+  revSet: Set<string>;
+}
+
+export function buildNetwork(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, EdgeEntity>, stations?: Map<string, StationParam>): Network {
   const infos: Info[] = [];
   const index = new Map<string, number>();
   for (const n of nodeMap.values()) {
     if (n.kind === 'note') continue;
     index.set(n.id, infos.length);
     const I = makeInfo(n);
-    if (I.t === T_STATION || I.t === T_SINK) I.st = opt.stations?.get(n.id);
+    if (I.t === T_STATION || I.t === T_SINK) I.st = stations?.get(n.id);
     infos.push(I);
   }
 
@@ -150,9 +161,14 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
     const lst = A.outByPort.get(fp); if (lst) lst.push(k); else A.outByPort.set(fp, [k]);
     B.ins.push(k);
   }
-  const M = E.length;
   // Pipeline-Kreuzung: mehrere Zuläufe auf einen Ablauf verhalten sich wie ein Zusammenführer, sonst wie ein Verteiler
   for (const I of infos) if (I.n.kind === 'pjunc' && I.ins.length > 1 && I.outs.length === 1) I.t = T_MERGE;
+  return { infos, E, from, to, fpA, tpA, cap, fluidA, tierA, edgeIssues, revSet };
+}
+
+export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, EdgeEntity>, opt: SimOptions): SimResult {
+  const { infos, E, from, to, fpA, tpA, cap, fluidA, tierA, edgeIssues, revSet } = buildNetwork(nodeMap, edgeMap, opt.stations);
+  const M = E.length;
   const offer = new Float64Array(M);
   const acc = new Float64Array(M);
   for (let k = 0; k < M; k++) acc[k] = cap[k];
