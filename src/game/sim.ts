@@ -1,5 +1,6 @@
 import { BUILDINGS, ITEMS, PURITY, RECIPES, BELTS, PIPES, machinePower, shardsFor } from './data';
 import { nodeBuilding, ports, portItem, isJunction, splitRule, SMART_SPLITTER, type PortDef } from './geometry';
+import { valveLimit } from './valve';
 import type { EdgeEntity, NodeEntity } from '../model/types';
 
 /**
@@ -102,6 +103,8 @@ interface Info {
   st?: StationParam;
   /** Intelligenter Splitter (Ausgänge mit Regeln) */
   smart?: boolean;
+  /** Ventil: höchster Durchfluss in m³/min */
+  limit?: number;
 }
 
 export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, EdgeEntity>, opt: SimOptions): SimResult {
@@ -275,6 +278,13 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
     return S;
   };
 
+  /** Was hinter einem Rohr hängt, durch Ventile hindurch (ein Ventil vor der Maschine ändert den Verteiler-Strang nicht). */
+  const behindValves = (k: number): number => {
+    let i = to[k];
+    for (let g = 0; g < 20 && infos[i].limit !== undefined && infos[i].outs.length === 1; g++) i = to[infos[i].outs[0]];
+    return i;
+  };
+
   const portAccept = (I: Info, port: number): number => {
     const lst = I.outByPort.get(port);
     if (!lst || !lst.length) return opt.blockOut ? 0 : INF;
@@ -331,7 +341,7 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
           // Rohrnetz wie im Spiel (Verteiler-Strang): Maschinen an dieser Kreuzung werden zuerst gefüllt,
           // der Rest teilt sich gleichmäßig auf (weiter zur nächsten Kreuzung, Ausgänge, Speicher).
           // So kann ein Strang auch von zwei Seiten gespeist werden.
-          const isUser = (k: number) => infos[to[k]].t === T_MACHINE || infos[to[k]].t === T_GEN;
+          const isUser = (k: number) => { const u = infos[behindValves(k)]; return u.t === T_MACHINE || u.t === T_GEN; };
           const local = I.outs.filter(isUser), onward = I.outs.filter((k) => !isUser(k));
           let taken = 0;
           for (const k of local) taken += accept(k);
@@ -369,6 +379,7 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
         for (const k of I.ins) { const s = supply(k); X += s; const w = Math.min(s, accept(k)); wsum += w; addMix(m, mix[k], w); }
         if (wsum < EPS) for (const k of I.ins) addMix(m, mix[k], supply(k));
         const mm = normMix(m, I.ins.map((k) => mix[k]));
+        if (I.limit !== undefined) X = Math.min(X, I.limit); // Ventil drosselt
         if (I.t === T_STORE && I.outs.length > 1) {
           // Industrieller Lagercontainer: beide Ausgänge ziehen aus demselben Lager – was einer nicht abnimmt, geht an den anderen
           const a = I.outs.map((k) => accept(k));
@@ -417,6 +428,7 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
           break;
         }
         let A = 0; for (const k of I.outs) A += accept(k);
+        if (I.limit !== undefined) A = Math.min(A, I.limit);
         for (const k of I.ins) {
           const others: number[] = [];
           for (const k2 of I.ins) if (k2 !== k) others.push(supply(k2));
@@ -620,16 +632,20 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
  * Rohre zwischen zwei Kreuzungen werden deshalb hier ausgerichtet: je Rohrnetz ein maximaler Fluss
  * (kürzeste Wege zuerst, also nächste Abnehmer zuerst) mit den Nennmengen der Erzeuger und Abnehmer.
  * Fließt ein Rohr netto entgegen der gezeichneten Richtung, wird es für die Simulation umgedreht.
+ * Ventile gehören zum Netz, lassen aber nur in ihrer Richtung und höchstens ihren Durchfluss durch.
  */
 function orientPipes(infos: Info[], index: Map<string, number>, edgeMap: Map<string, EdgeEntity>, revSet: Set<string>): Map<string, EdgeEntity> {
-  const J = (i: number | undefined) => i !== undefined && isJunction(infos[i].n);
+  const V = (i: number | undefined) => i !== undefined && infos[i].limit !== undefined;
+  const J = (i: number | undefined) => i !== undefined && (V(i) || isJunction(infos[i].n));
   const und: EdgeEntity[] = [];
   for (const e of edgeMap.values()) {
     const a = index.get(e.from), b = index.get(e.to);
     if (a !== b && J(a) && J(b) && e.fp !== undefined && e.tp !== undefined) und.push(e);
   }
-  if (!und.length) return edgeMap;
-  const pipeCap = (e: EdgeEntity) => PIPES[Math.min(Math.max(e.tier ?? 2, 1), 2) - 1];
+  // Fest gerichtet: Rohre an einem Ventil
+  const fixed = (e: EdgeEntity) => V(index.get(e.from)) || V(index.get(e.to));
+  if (und.every(fixed)) return edgeMap;
+  const pipeCap = (e: EdgeEntity) => Math.min(PIPES[Math.min(Math.max(e.tier ?? 2, 1), 2) - 1], infos[index.get(e.from)!].limit ?? INF, infos[index.get(e.to)!].limit ?? INF);
   // Netze (Union-Find über Kreuzungen)
   const par = new Map<number, number>();
   const find = (x: number): number => { let r = x; while (par.has(r) && par.get(r) !== r) r = par.get(r)!; par.set(x, r); return r; };
@@ -671,7 +687,7 @@ function orientPipes(infos: Info[], index: Map<string, number>, edgeMap: Map<str
   for (const e of und) {
     const a = index.get(e.from)!, b = index.get(e.to)!;
     const n = net(find(a)), c = pipeCap(e);
-    n.und.push({ e, arc: arc(n, vid(n, a), vid(n, b), c, c), c });
+    n.und.push({ e, arc: arc(n, vid(n, a), vid(n, b), c, fixed(e) ? 0 : c), c });
   }
   for (const e of edgeMap.values()) {
     const a = index.get(e.from), b = index.get(e.to);
@@ -679,12 +695,34 @@ function orientPipes(infos: Info[], index: Map<string, number>, edgeMap: Map<str
     if (J(b)) { const n = nets.get(find(b!)); if (n) arc(n, 0, vid(n, b), Math.min(supplyOf(infos[a], e), pipeCap(e)), 0); }
     else { const n = nets.get(find(a)); if (n) arc(n, vid(n, a), 1, Math.min(demandOf(infos[b], e), pipeCap(e)), 0); }
   }
+  // Rohre ohne Nettofluss behalten ihre gezeichnete Richtung – außer ihr Anfang bekommt sonst von nirgends etwas,
+  // ihr Ende aber schon (sonst bliebe alles dahinter trocken, obwohl z. B. ein anderer Abnehmer nur zuerst dran war).
+  const feedIdlePipes = (n: Net) => {
+    const { to, cap, adj } = n.arcs;
+    const next: number[][] = adj.map(() => []), idle: { from: number; id: string }[][] = adj.map(() => []);
+    for (const u of n.und) {
+      const v = to[u.arc], w = to[u.arc ^ 1], flow = u.c - cap[u.arc];
+      if (!(u.c > 0)) continue;
+      if (flow < -1e-6) next[v].push(w); else next[w].push(v);
+      if (Math.abs(flow) <= 1e-6 && !fixed(u.e)) idle[v].push({ from: w, id: u.e.id });
+    }
+    const fed = new Set<number>(), q: number[] = [];
+    const reach = (v: number) => { if (!fed.has(v)) { fed.add(v); q.push(v); } };
+    for (const k of adj[0]) if (cap[k] + cap[k ^ 1] > 1e-9) reach(to[k]);
+    const turn: { from: number; id: string }[] = [];
+    for (let h = 0, j = 0; ;) {
+      if (h < q.length) { const v = q[h++]; next[v].forEach(reach); turn.push(...idle[v]); continue; }
+      if (j >= turn.length) break;
+      const r = turn[j++];
+      if (!fed.has(r.from)) { revSet.add(r.id); reach(r.from); }
+    }
+  };
   // Maximaler Fluss je Netz (Edmonds-Karp: kürzeste Wege zuerst)
   for (const n of nets.values()) {
     const { to, cap, adj } = n.arcs;
-    const V = n.nodes.size + 2;
+    const size = n.nodes.size + 2;
     for (let guard = 0; guard < 10000; guard++) {
-      const prev = new Int32Array(V).fill(-1);
+      const prev = new Int32Array(size).fill(-1);
       prev[0] = -2;
       const q = [0];
       for (let h = 0; h < q.length && prev[1] === -1; h++) {
@@ -701,6 +739,7 @@ function orientPipes(infos: Info[], index: Map<string, number>, edgeMap: Map<str
       const net = u.c - cap[u.arc]; // Nettofluss in gezeichneter Richtung
       if (net < -1e-6) revSet.add(u.e.id);
     }
+    feedIdlePipes(n);
   }
   if (!revSet.size) return edgeMap;
   const m = new Map(edgeMap);
@@ -815,6 +854,8 @@ function makeInfo(n: NodeEntity): Info {
     case 'psplit': case 'pjunc': I.t = T_SPLIT; I.junc = true; break;
     case 'merger': I.t = T_MERGE; break;
     case 'pmerge': I.t = T_MERGE; I.junc = true; break;
+    // Ventil: ein Zulauf, ein Ablauf, dazwischen gedrosselt; zurück fließt nichts
+    case 'valve': I.t = T_MERGE; I.limit = valveLimit(n); break;
     case 'storage': case 'tank': I.t = T_STORE; break;
   }
   I.needKeys = Object.keys(I.need);

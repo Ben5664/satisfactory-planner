@@ -44,7 +44,7 @@ export interface CLink {
 }
 export interface CGraph { groups: CGroup[]; links: CLink[]; w: number; h: number }
 
-const PASS = new Set(['splitter', 'merger', 'pjunc', 'psplit', 'pmerge', 'storage', 'tank']);
+const PASS = new Set(['splitter', 'merger', 'pjunc', 'psplit', 'pmerge', 'valve', 'storage', 'tank']);
 
 export function groupKey(n: NodeEntity): { key: string; kind: GroupKind } {
   const b = nodeBuilding(n) || '';

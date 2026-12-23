@@ -25,7 +25,7 @@ SIZE = {
     "Desc_GeneratorBiomass_Automated_C": (8, 8), "Desc_GeneratorGeoThermal_C": (20, 19),
     "Desc_ResourceSink_C": (16, 14), "Desc_StorageContainerMk1_C": (5, 10), "Desc_StorageContainerMk2_C": (5, 10),
     "Desc_IndustrialTank_C": (14, 14), "Desc_PipeStorageTank_C": (6, 6),
-    "Desc_ConveyorAttachmentSplitter_C": (2, 2), "Desc_ConveyorAttachmentMerger_C": (2, 2), "Desc_PipelineJunction_Cross_C": (4, 4),
+    "Desc_ConveyorAttachmentSplitter_C": (2, 2), "Desc_ConveyorAttachmentMerger_C": (2, 2), "Desc_PipelineJunction_Cross_C": (4, 4), "Desc_Valve_C": (2, 2),
     # Transport: Bahnhof und Plattformen 34 m quer zum Gleis, 16 m entlang des Gleises (Gleis läuft in x-Richtung)
     "Desc_TrainStation_C": (34, 16), "Desc_TrainDockingStation_C": (34, 16), "Desc_TrainDockingStationLiquid_C": (34, 16),
     "Desc_TrainPlatformEmpty_C": (34, 16), "Desc_DroneStation_C": (24, 24), "Desc_TruckStation_C": (16, 22),
@@ -42,7 +42,7 @@ PORTS = {
     "Desc_GeneratorBiomass_Automated_C": (1, 0, 0, 0), "Desc_GeneratorGeoThermal_C": (0, 0, 0, 0),
     "Desc_ResourceSink_C": (1, 0, 0, 0), "Desc_StorageContainerMk1_C": (1, 0, 1, 0), "Desc_StorageContainerMk2_C": (2, 0, 2, 0),
     "Desc_PipeStorageTank_C": (0, 1, 0, 1), "Desc_IndustrialTank_C": (0, 1, 0, 1),
-    "Desc_ConveyorAttachmentSplitter_C": (1, 0, 3, 0), "Desc_ConveyorAttachmentMerger_C": (3, 0, 1, 0), "Desc_PipelineJunction_Cross_C": (0, 1, 0, 3),
+    "Desc_ConveyorAttachmentSplitter_C": (1, 0, 3, 0), "Desc_ConveyorAttachmentMerger_C": (3, 0, 1, 0), "Desc_PipelineJunction_Cross_C": (0, 1, 0, 3), "Desc_Valve_C": (0, 1, 0, 1),
     # Transport (Anschlüsse liegen wie im Spiel, siehe geometry.ts stationPorts)
     "Desc_TrainDockingStation_C": (2, 0, 2, 0), "Desc_TrainDockingStationLiquid_C": (0, 2, 0, 2),
     "Desc_DroneStation_C": (2, 0, 1, 0), "Desc_TruckStation_C": (3, 0, 2, 0),
@@ -106,7 +106,7 @@ for cls in list(used) + ["Desc_MinerMk1_C", "Desc_MinerMk2_C", "Desc_MinerMk3_C"
                          "Desc_FrackingSmasher_C", "Desc_GeneratorCoal_C", "Desc_GeneratorFuel_C", "Desc_GeneratorNuclear_C",
                          "Desc_GeneratorBiomass_Automated_C", "Desc_GeneratorGeoThermal_C", "Desc_ResourceSink_C",
                          "Desc_FrackingExtractor_C", "Desc_ConveyorAttachmentSplitter_C", "Desc_ConveyorAttachmentMerger_C",
-                         "Desc_PipelineJunction_Cross_C", "Desc_StorageContainerMk1_C", "Desc_StorageContainerMk2_C", "Desc_PipeStorageTank_C"] + TRANSPORT:
+                         "Desc_PipelineJunction_Cross_C", "Desc_StorageContainerMk1_C", "Desc_StorageContainerMk2_C", "Desc_PipeStorageTank_C", "Desc_Valve_C"] + TRANSPORT:
     b = d["buildings"][cls]
     w, l = SIZE.get(cls, (8, 8))
     kind = "machine"
@@ -115,7 +115,7 @@ for cls in list(used) + ["Desc_MinerMk1_C", "Desc_MinerMk2_C", "Desc_MinerMk3_C"
     elif cls == "Desc_FrackingSmasher_C":
         kind = "pressurizer"
     elif cls in ("Desc_ConveyorAttachmentSplitter_C", "Desc_ConveyorAttachmentMerger_C", "Desc_PipelineJunction_Cross_C",
-                 "Desc_StorageContainerMk1_C", "Desc_StorageContainerMk2_C", "Desc_PipeStorageTank_C"):
+                 "Desc_StorageContainerMk1_C", "Desc_StorageContainerMk2_C", "Desc_PipeStorageTank_C", "Desc_Valve_C"):
         kind = "logistic"
     elif cls in d["generators"] or cls == "Desc_GeneratorGeoThermal_C":
         kind = "generator"

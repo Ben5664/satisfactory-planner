@@ -50,6 +50,7 @@ python3 scripts/build_data.py data1.0.json item_display_names_de.json src/data/g
 | Zoomen | Mausrad |
 | Auswahl | Klick, Shift+Klick, Shift+Ziehen, Strg+A |
 | Verbinden | Punkt rechts am Gebäude auf ein anderes Gebäude ziehen |
+| Ventil einsetzen | Ventil in der Palette wählen und auf ein Rohr klicken, Durchfluss rechts im Inspektor einstellen |
 | Menü | Rechtsklick / Doppelklick auf leere Fläche |
 | Duplizieren / Drehen / Löschen | Strg+D / R / Entf |
 | Rückgängig / Wiederholen | Strg+Z / Strg+Y |
