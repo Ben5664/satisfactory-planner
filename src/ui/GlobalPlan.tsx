@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from './Icon';
 import { ItemIcon } from './ItemIcon';
 import { doc } from '../model/doc';
+import { defaultBoxPos } from '../model/factoryOrder';
 import { uid, type FactoryEntity, type FactoryLinkEntity, type FactoryStatus } from '../model/types';
 import { useUI } from '../state/ui';
 import { useDocRev } from './hooks';
@@ -84,7 +85,7 @@ export function GlobalPlan() {
       // Was per Zug/Drohne/Lkw abfährt, zählt wie ein Ausgang
       const cands = [...outs.map((o) => ({ item: o.item, rate: o.rate })), ...Object.entries(loaded).map(([item, rate]) => ({ item, rate }))];
       const main = f.hub ? undefined : cands.sort((a, b) => +surplus.has(a.item) - +surplus.has(b.item) || b.rate - a.rate)[0]?.item;
-      boxes.push({ f, x: f.gx ?? 40 + (i % 4) * (W + 110), y: f.gy ?? 40 + Math.floor(i / 4) * 260, h, ins, outs, stations, main });
+      boxes.push({ f, x: f.gx ?? defaultBoxPos(i).x, y: f.gy ?? defaultBoxPos(i).y, h, ins, outs, stations, main });
     });
     return { boxes, byId: new Map(boxes.map((b) => [b.f.id, b])) };
     // eslint-disable-next-line react-hooks/exhaustive-deps

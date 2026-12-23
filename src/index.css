@@ -541,3 +541,10 @@ li.stop-route .grow { white-space: normal; }
 .sim-buf span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sim-buf b { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sim-buf > i { position: absolute; left: 0; bottom: 2px; height: 2px; background: var(--accent); }
+/* Fabrikliste per Ziehen sortieren */
+.list.sortable { position: relative; }
+.list.sortable li { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.list.sortable li input { user-select: text; -webkit-user-select: text; }
+.list.sorting li { transition: transform .12s ease; }
+.list.sorting li.dragged { position: relative; z-index: 2; transition: none; background: var(--panel3); outline: 1px solid var(--accent); box-shadow: 0 8px 20px rgba(0,0,0,.5); }
+body.list-sorting, body.list-sorting * { cursor: grabbing !important; }

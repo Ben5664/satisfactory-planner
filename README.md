@@ -56,6 +56,7 @@ python3 scripts/build_data.py data1.0.json item_display_names_de.json src/data/g
 | Duplizieren / Drehen / Löschen | Strg+D / R / Entf |
 | Rückgängig / Wiederholen | Strg+Z / Strg+Y |
 | Ansicht anpassen | F |
+| Fabriken sortieren | Fabrik in der Liste links gedrückt halten und an die gewünschte Stelle ziehen (Esc bricht ab) |
 
 Nicht verbundene Eingänge gelten als „von außen versorgt“ und erscheinen in der Übersicht als Eingänge der Linie.
 
