@@ -1,6 +1,6 @@
-import { CRAFTABLE_ITEMS, ITEMS, RECIPES, BUILDINGS, itemName, recipeName, buildingName, itemColor, EXTRACTORS, getLang, recipeUnlocked } from '../game/data';
+import { CRAFTABLE_ITEMS, ITEMS, RECIPES, BUILDINGS, itemName, recipeName, buildingName, itemColor, EXTRACTORS, getLang, recipeUnlocked, buildingUnlocked, RESOURCES } from '../game/data';
 import type { Option } from './Picker';
-import { powerTargets, POWER_COLOR } from '../game/power';
+import { powerTargets, POWER_COLOR, WATER } from '../game/power';
 import { t } from '../i18n';
 
 const cache = new Map<string, Option[]>();
@@ -53,6 +53,12 @@ export function extractorOptions(tier = 9): Option[] {
 }
 export function resourceOptions(building: string): Option[] {
   return (BUILDINGS[building]?.res || []).map((id) => ({ value: id, label: itemName(id), color: itemColor(id), icon: id }));
+}
+/** Rohstoffe, für die man im Planer Vorkommen angeben kann (Wasser gibt es überall) */
+export function nodeOptions(tier = 9): Option[] {
+  return RESOURCES.filter((id) => id !== WATER && EXTRACTORS.some((b) => BUILDINGS[b].res?.includes(id) && buildingUnlocked(b, tier)))
+    .map((id) => ({ value: id, label: itemName(id), color: itemColor(id), icon: id }))
+    .sort((a, b) => a.label.localeCompare(b.label));
 }
 export function fuelOptions(building: string): Option[] {
   return (BUILDINGS[building]?.fuel || []).map((id) => ({ value: id, label: itemName(id), color: itemColor(id), icon: id }));

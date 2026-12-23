@@ -1,4 +1,5 @@
 import { BUILDINGS, ITEMS, BELTS, PIPES, MAX_TIER, extractorFor, extractRate, type Purity } from './data';
+import { assignNodes, type NodeUse, type ResourceNodes } from './nodes';
 import { ports, footprint, IO_SIZE, PRESSURIZER } from './geometry';
 import type { PlanResult } from './solver';
 import type { EdgeEntity, LineEntity, NodeEntity, NodeKind } from '../model/types';
@@ -21,6 +22,10 @@ export interface BuildOptions {
   purity?: Purity;
   /** Bevorzugter Miner für feste Rohstoffe */
   miner?: string;
+  /** Vorhandene Vorkommen: Diese Rohstoffe kommen genau daher, ein Abbaugebäude je Vorkommen */
+  nodes?: ResourceNodes[];
+  /** Höchste Taktrate der Abbaugebäude auf diesen Vorkommen (sonst maxClock) */
+  nodeClock?: number;
 }
 
 /** Höchstens so viele Maschinen untereinander in einer Reihe. */
@@ -56,7 +61,7 @@ interface Group {
   x: number; y: number; width: number; height: number;
 }
 interface ConsRef { g: Group; row: Row; j: number; rate: number; depth: number; order: number }
-interface Bus { cons: ConsRef[]; demand: number; sink?: string; ins: { end: End; rate: number }[] }
+interface Bus { cons: ConsRef[]; demand: number; sink?: string; /** Rest neben den Verbrauchern, der an den Ausgang geht */ sinkRest?: number; ins: { end: End; rate: number }[] }
 interface Unit { g: Group; row: Row; j: number }
 
 /**
@@ -298,7 +303,95 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
       }
     }
   };
+  /**
+   * Rohstoff aus angegebenen Vorkommen: Jedes Vorkommen hat genau ein Abbaugebäude und seine feste Menge.
+   * Darum richten sich hier die Sammelbänder nach den Vorkommen (gebündelt bis zur Bandgrenze), und die
+   * Maschinenreihen dahinter werden so geteilt, dass jedes Band exakt aufgebraucht wird.
+   */
+  const nodeUses = new Map<string, { use: NodeUse; bus: number }[]>();
+  const allocateNodes = (item: string) => {
+    const C = cmax(isLiq(item));
+    const cons = busesFor(item).flatMap((b) => b.cons);
+    const demand = cons.reduce((s, c) => s + c.rate, 0);
+    const sinks = sinkSpecs.get(item);
+    const want = demand + (sinks || []).reduce((s, x) => s + x.rate, 0);
+    // Was sonst noch liefert: feste Reihen (Nebenprodukte) und Zulieferungen
+    const sup: { amt: number; put(bus: number): void }[] = [];
+    for (const p of producers.get(item) || []) for (const row of p.g.rows) {
+      const u = { g: p.g, row, j: p.j };
+      sup.push({ amt: unitRate(u), put: (bus) => { row.busOf[p.j] = bus; } });
+    }
+    for (const s of srcSpecs.get(item) || []) {
+      if (s.label === 'raw') continue;
+      for (let have = s.rate; have > 1e-3; have -= C) {
+        const amt = Math.min(have, C);
+        sup.push({ amt, put: (bus) => { (srcAlloc.get(item) || srcAlloc.set(item, []).get(item)!).push({ label: s.label, bus, amt }); } });
+      }
+    }
+    const uses: { use: NodeUse; bus: number }[] = [];
+    nodeUses.set(item, uses);
+    const other = sup.reduce((s, x) => s + x.amt, 0);
+    for (const use of assignNodes(item, Math.max(0, want - other), o.nodes!, { tier: o.tier, miner: o.miner, clock: o.nodeClock ?? o.maxClock, beltMax: o.beltMax, pipeMax: o.pipeMax }))
+      sup.push({ amt: use.rate, put: (bus) => { uses.push({ use, bus }); } });
+
+    // Lieferungen zu Bändern bündeln: je auf das vollste Band, auf das sie noch passen
+    const buses: Bus[] = [];
+    busMap.set(item, buses);
+    const size: number[] = [];
+    for (const s of sup.sort((a, b) => b.amt - a.amt)) {
+      let bi = -1;
+      size.forEach((v, i) => { if (v + s.amt <= C + EPS && (bi < 0 || v > size[bi])) bi = i; });
+      if (bi < 0) { bi = size.length; size.push(0); buses.push({ cons: [], demand: 0, ins: [] }); }
+      size[bi] += s.amt;
+      s.put(bi);
+    }
+    // Verbraucher der Reihe nach auf die Bänder; an der Grenze wird die Reihe geteilt
+    let bi = 0;
+    let room = size[0] ?? 0;
+    const next = () => { bi++; room = size[bi] ?? 0; };
+    for (let c of cons) {
+      while (room <= 1e-3 && bi < size.length - 1) next();
+      while (c.rate > room + 1e-3 && bi < size.length - 1 && !fanRows.has(c.row)) {
+        const rest = splitRowAt(c, room);
+        buses[bi].cons.push(c); buses[bi].demand += c.rate;
+        next();
+        c = rest;
+      }
+      if (!buses[bi]) break;
+      buses[bi].cons.push(c); buses[bi].demand += c.rate; room -= c.rate;
+    }
+    for (const bus of buses) for (const ref of bus.cons) for (const e of consByRow.get(ref.row) || []) if (e.ref === ref) e.bus = bus;
+    // Der Rohstoff selbst ist auch Ziel: was die Verbraucher übrig lassen, geht an den Ausgang
+    if (sinks?.length) for (; bi < size.length; next()) {
+      if (room <= 1e-3) continue;
+      const bus = buses[bi];
+      bus.sink = sinks.some((x) => x.label === 'target') ? 'target' : 'surplus';
+      if (bus.cons.length) bus.sinkRest = room; else bus.demand = room;
+    }
+  };
+  /** Reihe so teilen, dass der Verbraucher `ref` genau `rate` abnimmt; der Rest wird eine neue Reihe (eigene Taktrate). */
+  const splitRowAt = (ref: ConsRef, rate: number): ConsRef => {
+    const { g, row } = ref;
+    const total = row.m * row.clock, xa = total * (rate / ref.rate), xb = total - xa;
+    const count = (x: number) => Math.max(1, Math.ceil(x / o.maxClock - EPS));
+    const nr: Row = { m: count(xb), clock: xb / count(xb), busOf: [...row.busOf], y: 0, ins: [], outs: [] };
+    row.m = count(xa); row.clock = xa / row.m;
+    g.rows.splice(g.rows.indexOf(row) + 1, 0, nr);
+    let res = ref;
+    for (const { bus, ref: r } of [...(consByRow.get(row) || [])]) {
+      const per = g.inItems[r.j].per;
+      r.rate = per * xa;
+      const nref: ConsRef = { ...r, row: nr, rate: per * xb };
+      const at = bus.cons.indexOf(r);
+      if (at >= 0) bus.cons.splice(at + 1, 0, nref);
+      (consByRow.get(nr) || consByRow.set(nr, []).get(nr)!).push({ bus, ref: nref });
+      if (r === ref) res = nref;
+    }
+    return res;
+  };
+  const fromNodes = (item: string) => !!plan.mined[item] && !!o.nodes?.some((n) => n.item === item && n.count > 0);
   const ready = (item: string, self: Group) =>
+    !fromNodes(item) &&
     (consumers.get(item) || []).every((c) => c !== self && processed.has(c)) &&
     (producers.get(item) || []).every((p) => p.j === p.g.primary || processed.has(p.g));
   for (const g of [...groups].sort((a, b) => b.depth - a.depth || a.order - b.order)) {
@@ -309,7 +402,10 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
     processed.add(g);
   }
   // Übrige Items (Nebenprodukte, Kreisläufe, reine Rohstoffe) – alle Reihen stehen jetzt fest
-  for (const item of new Set<string>([...consumers.keys(), ...sinkSpecs.keys(), ...producers.keys()])) if (!busMap.has(item)) allocate(item);
+  const rest = [...new Set<string>([...consumers.keys(), ...sinkSpecs.keys(), ...producers.keys()])].filter((item) => !busMap.has(item));
+  // Erst alle anderen, dann die Rohstoffe aus Vorkommen: Sie teilen Reihen passend zu den Vorkommen
+  for (const item of rest) if (!fromNodes(item)) allocate(item);
+  for (const item of rest) if (fromNodes(item)) allocateNodes(item);
 
   // ---------- B) Gebäude platzieren ----------
   for (const g of groups) {
@@ -404,10 +500,20 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
     srcY += 8;
     return { node: n, port: 0 };
   };
-  /** Abbaugebäude für eine Menge: so wenige wie möglich, Taktrate passend, je Gebäude höchstens ein volles Band. */
   let wells = 0;
-  const newExtractors = (item: string, b: string, amt: number): { end: End; rate: number }[] => {
+  const placeExtractor = (item: string, b: string, purity: Purity, clock: number): End => {
     const def = BUILDINGS[b];
+    // Quellenextraktoren brauchen einen Quellenkompressor (bis zu 8 Satelliten je Quelle)
+    if (def.well && wells++ % 8 === 0) {
+      mk('pressurizer', { building: PRESSURIZER, x: colX[0] + col0 - BUILDINGS[PRESSURIZER].l, y: srcY });
+      srcY += BUILDINGS[PRESSURIZER].w + 2;
+    }
+    const e = mk('extractor', { building: b, item, purity: def.noPurity ? undefined : purity, clock, x: colX[0] + col0 - def.l, y: srcY, rot: 0 });
+    srcY += def.w + 2;
+    return { node: e, port: 0 };
+  };
+  /** Abbaugebäude für eine Menge: so wenige wie möglich, Taktrate passend, je Gebäude höchstens ein volles Band. */
+  const newExtractors = (item: string, b: string, amt: number): { end: End; rate: number }[] => {
     const per = extractRate(b, purity);
     const cap = Math.min(per * o.maxClock, cmax(isLiq(item)));
     const n = Math.max(1, Math.ceil(amt / cap - EPS));
@@ -415,16 +521,7 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
     // Merger verdrängen und die Anlage zum Stehen bringen (wie im Spiel).
     const clock = Math.max(0.01, amt / n / per);
     const res: { end: End; rate: number }[] = [];
-    for (let k = 0; k < n; k++) {
-      // Quellenextraktoren brauchen einen Quellenkompressor (bis zu 8 Satelliten je Quelle)
-      if (def.well && wells++ % 8 === 0) {
-        mk('pressurizer', { building: PRESSURIZER, x: colX[0] + col0 - BUILDINGS[PRESSURIZER].l, y: srcY });
-        srcY += BUILDINGS[PRESSURIZER].w + 2;
-      }
-      const e = mk('extractor', { building: b, item, purity: def.noPurity ? undefined : purity, clock, x: colX[0] + col0 - def.l, y: srcY, rot: 0 });
-      srcY += def.w + 2;
-      res.push({ end: { node: e, port: 0 }, rate: amt / n });
-    }
+    for (let k = 0; k < n; k++) res.push({ end: placeExtractor(item, b, purity, clock), rate: amt / n });
     return res;
   };
   const chanCount = new Map<number, number>();
@@ -433,6 +530,8 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
     // Abbau und Zulieferungen zuerst in den Sammelstrang, Maschinenausgänge zuletzt: Fehlt unten
     // etwas Abnahme, staut der Merger dann den größten Zulauf – das sind die Miner, die gefahrlos
     // zurückstauen – und nicht eine Rückführung (z. B. Wasser), die sonst die Anlage lahmlegt.
+    for (const { use, bus } of nodeUses.get(item) || [])
+      buses[bus].ins.push({ end: placeExtractor(item, use.building, use.purity, use.clock), rate: use.rate });
     for (const s of srcAlloc.get(item) || []) {
       if (!buses[s.bus]) continue;
       const b = s.label === 'raw' ? rawB.get(item) : undefined;
@@ -456,13 +555,14 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
 
   function buildBus(item: string, bus: Bus, fluid: boolean) {
     if (!bus.ins.length) return;
-    let cons: { end: End; rate: number; depth: number }[];
+    const cons: { end: End; rate: number; depth: number }[] = [];
     if (bus.sink) {
-      const n = mk('sink', { item, rate: bus.sink === 'target' ? round(bus.demand) : 0, label: bus.sink, x: colX[maxDepth + 1], y: sinkY });
+      const rate = bus.sinkRest ?? bus.demand;
+      const n = mk('sink', { item, rate: bus.sink === 'target' ? round(rate) : 0, label: bus.sink, x: colX[maxDepth + 1], y: sinkY });
       sinkY += 8;
-      cons = [{ end: { node: n, port: 0 }, rate: bus.demand, depth: maxDepth + 1 }];
-    } else {
-      cons = [];
+      cons.push({ end: { node: n, port: 0 }, rate, depth: maxDepth + 1 });
+    }
+    if (!bus.sink || bus.sinkRest !== undefined) {
       for (const c of bus.cons) { const end = c.row.ins[c.j]; if (end) cons.push({ end, rate: c.rate, depth: c.depth }); }
     }
     if (!cons.length) return;
