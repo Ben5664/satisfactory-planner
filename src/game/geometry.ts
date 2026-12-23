@@ -70,6 +70,8 @@ const portCache = new Map<string, PortDef[]>();
 const PORT_ORDER: Record<string, { in?: number[]; out?: number[] }> = {
   // Kohlegenerator: Band- und Wasseranschluss liegen im Spiel andersherum (Hinweis von Ben)
   Desc_GeneratorCoal_C: { in: [1, 0] },
+  // Raffinerie: in Flussrichtung gesehen liegen die Rohre links und die Bänder rechts, vorne wie hinten
+  Desc_OilRefinery_C: { in: [1, 0], out: [1, 0] },
 };
 const spread = (n: number, i: number) => (i + 0.5) / n;
 
