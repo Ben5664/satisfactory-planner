@@ -7,6 +7,8 @@ import { uid, type FactoryEntity, type LineEntity, type NodeEntity } from '../mo
 import { nodeBuilding } from '../game/geometry';
 import { useUI } from '../state/ui';
 import { useDocRev } from './hooks';
+import { useListSort } from './useListSort';
+import { moveFactory } from '../model/factoryOrder';
 import { t } from '../i18n';
 import { CATALOG, CATEGORIES } from '../game/catalog';
 import { getLang, MAX_TIER, maxBelt, maxPipe, BELTS, PIPES, MAM_BUILDING, unlockSet } from '../game/data';
@@ -24,6 +26,8 @@ export function Sidebar() {
   const ro = doc.readOnly;
   const [editing, setEditing] = useState<string | null>(null);
 
+  const sort = useListSort(factories.map((f) => f.id), (id, to) => moveFactory(doc, id, to), !ro && factories.length > 1);
+
   const addFactory = () => {
     const f: FactoryEntity = { id: uid(), type: 'factory', name: `${t('factory')} ${factories.length + 1}`, order: Date.now(), v: 0 };
     doc.put(f);
@@ -40,9 +44,11 @@ export function Sidebar() {
     <aside className="sidebar">
       <section>
         <header><h3>{t('factories')}</h3>{!ro && <span><button className="icon" title={t('sftImportHint')} onClick={() => ui.set({ sftOpen: true })}><Icon name="import" /></button><button className="icon" title={t('hubButtonHint')} onClick={() => ui.set({ hubOpen: true })}>🏬</button><button className="icon" title={t('newFactory')} onClick={addFactory}>＋</button></span>}</header>
-        <ul className="list">
-          {factories.map((f) => (
-            <li key={f.id} className={f.id === fid ? 'on' : ''} onClick={() => ui.setFactory(f.id)}>
+        <ul ref={sort.listRef} className={`list sortable${sort.sortingId ? ' sorting' : ''}`}>
+          {factories.map((f, i) => (
+            <li key={f.id} className={`${f.id === fid ? 'on' : ''}${f.id === sort.sortingId ? ' dragged' : ''}`} style={sort.style(i)}
+              title={!ro && factories.length > 1 && editing !== f.id ? t('sortHint') : undefined}
+              onPointerDown={(e) => sort.start(f.id, e)} onClick={() => ui.setFactory(f.id)}>
               {editing === f.id ? (
                 <input autoFocus defaultValue={f.name} onClick={(e) => e.stopPropagation()}
                   onBlur={(e) => { setEditing(null); if (e.target.value.trim() && e.target.value !== f.name) doc.patch(f.id, { name: e.target.value.trim() }); }}
