@@ -28,7 +28,7 @@ export type SplitRule = 'any' | 'overflow' | 'none';
 
 export type NodeKind =
   | 'machine' | 'extractor' | 'generator' | 'pressurizer'
-  | 'splitter' | 'merger' | 'pjunc' | 'psplit' | 'pmerge' | 'storage' | 'tank' | 'awesome'
+  | 'splitter' | 'merger' | 'pjunc' | 'psplit' | 'pmerge' | 'valve' | 'storage' | 'tank' | 'awesome'
   | 'source' | 'sink' | 'note'
   /** Bahnhof, Fracht-/Flüssigkeitsplattform, leere Plattform, Drohnenlandeplatz, Lkw-/Tanklaster-Station */
   | 'station';
@@ -69,6 +69,8 @@ export interface NodeEntity extends Base {
   station?: string;
   /** Intelligenter Splitter: Regel je Ausgang [vorne, links, rechts]; fehlt = Beliebig */
   rules?: SplitRule[];
+  /** Ventil: höchster Durchfluss in m³/min (0 = zu … 600 = ganz offen); fehlt = ganz offen */
+  limit?: number;
   /**
    * Ausgang: nimmt nur so viel auf, wie die verbundenen Fabriken im Gesamtplan abholen (Rest staut bzw.
    * geht über einen Überlauf z. B. zur AWESOME-Senke). Ohne Verbindung im Gesamtplan nimmt er alles.

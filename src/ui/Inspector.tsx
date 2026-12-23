@@ -13,6 +13,7 @@ import { BUILDINGS, RECIPES, RESOURCES, fmt, itemName, buildingName, shardsFor, 
 import { factoryResult, groupStats, worldFlow, type GroupStats, type Rates } from '../game/calc';
 import type { Issue } from '../game/sim';
 import { nodeBuilding, ports, SMART_SPLITTER, splitRule } from '../game/geometry';
+import { flipValve, valveLimit, VALVE_MAX } from '../game/valve';
 import { Picker } from './Picker';
 import { buildingRecipeOptions, extractorOptions, fuelOptions, itemOptions, resourceOptions } from './options';
 import { canvasRef } from './CanvasPane';
@@ -401,6 +402,34 @@ function StorageFillInfo({ n }: { n: NodeEntity }) {
   );
 }
 
+/** Ventil: Durchfluss begrenzen (wie der Regler im Spiel) und Fließrichtung umdrehen */
+function ValveFields({ n, p }: { n: NodeEntity; p: (patch: Partial<NodeEntity>) => void }) {
+  const ro = doc.readOnly;
+  const lim = valveLimit(n);
+  const [drag, setDrag] = useState<number | null>(null);
+  const commit = (v: number) => { setDrag(null); if (v !== lim) p({ limit: v >= VALVE_MAX ? undefined : v }); };
+  const flip = flipValve(n, doc.edges(n.factoryId).values(), (id) => doc.nodes(n.factoryId).get(id));
+  const r = factoryResult(doc, n.factoryId).nodes.get(n.id);
+  const flow = Object.values(r?.out || {}).reduce((s, v) => s + v, 0);
+  return (
+    <div className="field"><label>{t('valveLimit')}</label>
+      <NumberField disabled={ro} value={drag ?? lim} min={0} max={VALVE_MAX} onCommit={commit} suffix="m³/min" />
+      <input type="range" className="valve-range" disabled={ro} min={0} max={VALVE_MAX} step={5} value={drag ?? lim} aria-label={t('valveLimit')}
+        onChange={(e) => setDrag(+e.target.value)}
+        onPointerUp={() => { if (drag !== null) commit(drag); }} onKeyUp={() => { if (drag !== null) commit(drag); }} onBlur={() => { if (drag !== null) commit(drag); }} />
+      <div className="muted small">{t('actualNow')}: <b>{fmt(flow)} m³/min</b></div>
+      {!ro && (
+        <div className="btnrow">
+          <button disabled={lim >= VALVE_MAX} onClick={() => commit(VALVE_MAX)}>{t('valveOpen')}</button>
+          <button disabled={lim <= 0} onClick={() => commit(0)}>{t('valveShut')}</button>
+          <button disabled={!flip} title={t(flip ? 'valveFlipHint' : 'valveFlipNo')} onClick={() => { if (flip) doc.commit([flip.node, ...flip.edges].map((e) => ({ t: 'put' as const, e }))); }}>{t('valveFlip')}</button>
+        </div>
+      )}
+      <div className="muted small">{t('valveHint')}</div>
+    </div>
+  );
+}
+
 function NodeEditor({ n }: { n: NodeEntity }) {
   const ro = doc.readOnly;
   const p = (patch: Partial<NodeEntity>) => doc.patch<NodeEntity>(n.id, patch);
@@ -503,6 +532,7 @@ function NodeEditor({ n }: { n: NodeEntity }) {
           <div className="muted small">{t('smartHint')}</div>
         </div>
       )}
+      {n.kind === 'valve' && <ValveFields key={n.id} n={n} p={p} />}
       {n.kind === 'storage' && <StorageFillInfo n={n} />}
       {(n.kind === 'storage' || n.kind === 'tank') && (
         <div className="field"><label>{t('sign')}</label>

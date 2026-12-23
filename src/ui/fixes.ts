@@ -6,6 +6,7 @@ import type { Issue } from '../game/sim';
 import { BELTS, PIPES, CRAFTABLE_ITEMS, RESOURCES, BUILDINGS, RECIPES, MAX_TIER, maxBelt, maxPipe, fmt, itemName, recipeName, recipeUnlocked, isFluid, extractRate, unlockSet } from '../game/data';
 import { tierFor } from '../game/layout';
 import { ports, portPos, portItem, isLogistic } from '../game/geometry';
+import { valveLimit, VALVE_MAX } from '../game/valve';
 import { getLang } from '../game/data';
 import { dockPosition, targetStation } from './trainActions';
 
@@ -77,6 +78,42 @@ function upstream(factoryId: string, nodeId: string, item: string): NodeEntity[]
     }
   }
   return out;
+}
+
+/** Gedrosseltes Ventil auf dem Weg zum (up) bzw. vom Gebäude, das gerade weniger durchlässt, als fließen könnte: weiter öffnen. */
+function valveFix(factoryId: string, nodeId: string, item: string, up: boolean): Fix | null {
+  const nodes = doc.nodes(factoryId);
+  const sim = factoryResult(doc, factoryId).edges;
+  // Verbindungen in tatsächlicher Fließrichtung
+  const next = new Map<string, { to: string; id: string }[]>(), prev = new Map<string, { to: string; id: string }[]>();
+  const add = (m: typeof next, k: string, v: { to: string; id: string }) => { const l = m.get(k); if (l) l.push(v); else m.set(k, [v]); };
+  for (const e of doc.edges(factoryId).values()) {
+    const s = sim.get(e.id);
+    if (!s?.fluid) continue;
+    const [a, b] = s.rev ? [e.to, e.from] : [e.from, e.to];
+    add(next, a, { to: b, id: e.id }); add(prev, b, { to: a, id: e.id });
+  }
+  const seen = new Set([nodeId]);
+  const q = [nodeId];
+  while (q.length) {
+    for (const { to } of (up ? prev : next).get(q.shift()!) || []) {
+      const m = nodes.get(to);
+      if (seen.has(to) || !m || !isLogistic(m)) continue;
+      seen.add(to); q.push(to);
+      if (m.kind !== 'valve') continue;
+      const lim = valveLimit(m);
+      const offered = (prev.get(to) || []).reduce((x, e) => x + Math.min(sim.get(e.id)!.offer, sim.get(e.id)!.cap), 0);
+      const taken = (next.get(to) || []).reduce((x, e) => x + Math.min(sim.get(e.id)!.acc, sim.get(e.id)!.cap), 0);
+      const want = Math.min(VALVE_MAX, Math.ceil(Math.min(offered, taken) * 100) / 100);
+      if (want <= lim + 1e-3) continue;
+      return {
+        text: L(`Ein Ventil drosselt ${itemName(item)} auf ${fmt(lim)} m³/min – auf ${fmt(want)} m³/min öffnen.`, `A valve limits ${itemName(item)} to ${fmt(lim)} m³/min – open it to ${fmt(want)} m³/min.`),
+        label: `${fmt(want)} m³/min`,
+        apply: () => doc.patch<NodeEntity>(m.id, { limit: want >= VALVE_MAX ? undefined : want }),
+      };
+    }
+  }
+  return null;
 }
 
 /** Fehlendes Item: oberhalb mehr liefern (Zulieferung erhöhen, Miner übertakten). */
@@ -192,6 +229,7 @@ export function suggestFixes(factoryId: string, is: Issue): Fix[] {
     case 'starved': {
       if (!n) break;
       const missing = (is.b || 0) - (is.a || 0);
+      if (isFluid(item)) fixes.push(valveFix(factoryId, n.id, item, true));
       fixes.push(...supplyFixes(n, item, missing));
       if ((is.a || 0) > 1e-6) fixes.push(clockFix(n, (is.a || 0) / (is.b || 1), L(`passend zu den ${fmt(is.a || 0)}/min ${itemName(item)}, die ankommen`, `to match the ${fmt(is.a || 0)}/min ${itemName(item)} that arrive`)));
       if (!fixes.some((f) => f?.apply)) fixes.push(plannerFix(item, missing));
@@ -216,6 +254,7 @@ export function suggestFixes(factoryId: string, is: Issue): Fix[] {
     }
     case 'blocked': {
       if (!n || !r) break;
+      if (isFluid(item)) fixes.push(valveFix(factoryId, n.id, item, false));
       fixes.push(clockFix(n, r.eff, L(`so viel ${itemName(item)}, wie weiter unten abgenommen wird`, `as much ${itemName(item)} as is taken downstream`)));
       fixes.push({ text: L(`Oder den Überschuss mit einem Splitter in einen Ausgang/AWESOME-Schredder leiten.`, `Or route the surplus via a splitter into an output/AWESOME sink.`) });
       break;

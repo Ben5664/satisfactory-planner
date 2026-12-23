@@ -53,6 +53,7 @@ input[type=checkbox] { appearance: none; width: 15px; height: 15px; margin: 0; f
 input[type=checkbox]::after { content: ''; width: 8px; height: 4px; border: 2px solid var(--accent-ink); border-top: 0; border-right: 0; transform: rotate(-45deg) translate(1px, -1px); opacity: 0; }
 input[type=checkbox]:checked { background: var(--accent); border-color: var(--accent); } input[type=checkbox]:checked::after { opacity: 1; }
 input[type=checkbox]:disabled { opacity: .4; cursor: default; }
+input[type=range] { width: 100%; accent-color: var(--accent); padding: 0; border: 0; background: none; cursor: pointer; }
 h1, h2, h3, h4 { margin: 0; font-weight: 600; }
 h1, h2 { font-family: var(--font-cond); text-transform: uppercase; letter-spacing: .05em; }
 h2 { font-size: 19px; font-weight: 700; }

@@ -6,6 +6,7 @@ import { factoryResult, factoryDocks } from '../game/calc';
 import { stopsAt } from '../ui/trainActions';
 import type { SimResult } from '../game/sim';
 import { footprint, nodeBuilding, ports, portPos, portItem, route, snap, rotOf, frontDir, isLogistic, isJunction, connectDir, polyLength, rotateGroup, type Route, type PortPos } from '../game/geometry';
+import { splitPipe, valveLimit, valveOnRoute, VALVE_MAX } from '../game/valve';
 import { useUI, remote, cameras, type Camera, type PlaceSpec } from '../state/ui';
 import { sendEphemeral, peerColor, peerName } from '../sync/session';
 import { SESSION_ID } from '../sync/backend';
@@ -20,7 +21,7 @@ const BUILDING_TINT: Record<string, string> = {
   Desc_HadronCollider_C: '#48384b', Desc_Converter_C: '#464438', Desc_QuantumEncoder_C: '#4a354b',
 };
 const KIND_TINT: Record<string, string> = {
-  extractor: '#3e3b34', pressurizer: '#3e3b34', generator: '#2e3f39', splitter: '#3a3f48', merger: '#3a3f48', pjunc: '#2c343c', psplit: '#2c343c', pmerge: '#2c343c',
+  extractor: '#3e3b34', pressurizer: '#3e3b34', generator: '#2e3f39', splitter: '#3a3f48', merger: '#3a3f48', pjunc: '#2c343c', psplit: '#2c343c', pmerge: '#2c343c', valve: '#2c343c',
   storage: '#353d46', tank: '#34404c', awesome: '#3d364b', source: '#2e3d48', sink: '#3c3240', machine: '#343a45', station: '#303942',
 };
 const IN_COL = '#5fb0ff', OUT_COL = '#f5a028', SEL_COL = '#ffb46b', BAD_COL = '#ff6b6b', WARN_COL = '#f2c14e';
@@ -352,6 +353,20 @@ export class FactoryCanvas {
     return best;
   }
 
+  /** Rohr unter der Maus, auf das ein Ventil gesetzt würde. */
+  private hitPipe(wx: number, wy: number): PipeSnap | null {
+    if (!this.factoryId) return null;
+    const edges = doc.edges(this.factoryId);
+    let best: EdgeEntity | null = null, bd = Math.max(2, 10 / this.cam.z);
+    for (const [id, r] of this.routes) {
+      const d = routeDist(r.pts, wx, wy);
+      if (d >= bd) continue;
+      const e = edges.get(id);
+      if (e && factoryResult(doc, this.factoryId).edges.get(id)?.fluid) { bd = d; best = e; }
+    }
+    return best && pipeSnap(best, wx, wy);
+  }
+
   private hitHandle(wx: number, wy: number): string | null {
     const sel = useUI.getState().selection;
     const tol = Math.max(1.2, 8 / this.cam.z);
@@ -433,6 +448,9 @@ export class FactoryCanvas {
       const d = dockSnap(n, doc.nodes(this.factoryId).values());
       if (d) { n.x = d.x; n.y = d.y; }
     }
+    // Ventil sitzt wie im Spiel direkt auf dem Rohr, gedreht in Fließrichtung
+    const pipe = n.kind === 'valve' ? this.hitPipe(wx, wy) : null;
+    if (pipe) { n.x = pipe.x; n.y = pipe.y; n.rot = pipe.rot; }
     return n;
   }
 
@@ -452,7 +470,8 @@ export class FactoryCanvas {
     if (ui.place && !doc.readOnly) {
       const g = this.ghost(ui.place, w.x, w.y);
       const n: NodeEntity = { ...g, id: uid(), lineId: ui.focusLine, h: ui.level || undefined };
-      doc.put(n);
+      const pipe = n.kind === 'valve' ? this.hitPipe(w.x, w.y) : null;
+      if (pipe) insertValve(n, pipe); else doc.put(n);
       ui.select([n.id]);
       return;
     }
@@ -1133,8 +1152,26 @@ export class FactoryCanvas {
       ctx.fillStyle = tintOf(n);
       ctx.beginPath(); ctx.arc(cx, cy, lw * 0.35, 0, Math.PI * 2); ctx.fill();
     }
+    // Ventil: Rohr mit Rückschlag-Symbol (Dreieck in Fließrichtung gegen einen Balken), gedrosselt mit Grenzwert
+    if (n.kind === 'valve' && small >= 5) {
+      const cx = s.x + sw / 2, cy = s.y + sh / 2, a = small * 0.3;
+      const [dx, dy] = frontDir(n);
+      const lim = valveLimit(n);
+      ctx.strokeStyle = JUNC_COL; ctx.lineWidth = Math.max(2, Math.min(1.3 * z, small * 0.32)); ctx.lineCap = 'butt';
+      ctx.beginPath(); ctx.moveTo(cx - dx * sw / 2, cy - dy * sh / 2); ctx.lineTo(cx + dx * sw / 2, cy + dy * sh / 2); ctx.stroke();
+      ctx.fillStyle = tintOf(n);
+      ctx.beginPath(); ctx.arc(cx, cy, small * 0.42, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = ctx.strokeStyle = lim <= 0 ? BAD_COL : lim < VALVE_MAX ? OUT_COL : '#e3e6ea';
+      ctx.lineWidth = Math.max(1, small * 0.1);
+      ctx.beginPath(); ctx.moveTo(cx + dx * a, cy + dy * a); ctx.lineTo(cx - dx * a - dy * a, cy - dy * a + dx * a); ctx.lineTo(cx - dx * a + dy * a, cy - dy * a - dx * a); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(cx + dx * a - dy * a, cy + dy * a + dx * a); ctx.lineTo(cx + dx * a + dy * a, cy + dy * a - dx * a); ctx.stroke();
+      if (lim < VALVE_MAX && small >= 11 && !ghostColor) {
+        const text = lim <= 0 ? t('valveClosed') : `≤ ${fmt(lim)}`;
+        if (dx) this.tag(cx - 18, s.y - 11, text); else this.tag(s.x + sw + 6, cy, text);
+      }
+    }
     // Symbol für Splitter/Merger
-    if (isLogistic(n) && !isJunction(n) && small >= 10 && n.kind !== 'storage' && n.kind !== 'tank') {
+    if (isLogistic(n) && !isJunction(n) && n.kind !== 'valve' && small >= 10 && n.kind !== 'storage' && n.kind !== 'tank') {
       ctx.strokeStyle = '#e3e6ea'; ctx.lineWidth = Math.max(1, small * 0.08);
       const cx = s.x + sw / 2, cy = s.y + sh / 2, a = small * 0.3;
       const [dx, dy] = frontDir(n);
@@ -1328,6 +1365,7 @@ export class FactoryCanvas {
       if (n.kind === 'extractor' && n.item && !BUILDINGS[n.building || '']?.noPurity) lines.push(`${t('node')}: ${itemName(n.item)} · ${t(n.purity || 'normal')}`);
       if (n.kind === 'machine' || n.kind === 'extractor') lines.push(`${t('efficiency')}: ${Math.round(r.eff * 100)} % · ${t('clock').replace(' %', '')}: ${Math.round((n.clock ?? 1) * 1000) / 10} %`);
       if (n.kind === 'extractor' && n.item) lines.push(`${t('extractRate')}: ${fmt(r.out[n.item] || 0)} ${t('of')} ${fmt(this.extractMax(n))}/min`);
+      if (n.kind === 'valve') lines.push(`${t('valveLimit')}: ${fmt(valveLimit(n))} m³/min`);
       if (n.kind === 'generator') lines.push(`${fmt(r.gen)} / ${fmt(r.genMax)} MW`);
       for (const [it, v] of Object.entries(r.out)) if (v > 1e-6) lines.push(`→ ${itemName(it)}: ${fmt(v)}/min`);
       for (const [it, v] of Object.entries(r.in)) if (v > 1e-6) lines.push(`← ${itemName(it)}: ${fmt(v)}/min`);
@@ -1577,6 +1615,32 @@ function segDist(px: number, py: number, ax: number, ay: number, bx: number, by:
   return Math.hypot(px - (ax + tt * dx), py - (ay + tt * dy));
 }
 
+const routeDist = (p: number[], wx: number, wy: number) => {
+  let d = Infinity;
+  for (let i = 2; i < p.length; i += 2) d = Math.min(d, segDist(wx, wy, p[i - 2], p[i - 1], p[i], p[i + 1]));
+  return d;
+};
+
+/** Stelle auf einem Rohr, an der ein Ventil sitzen soll */
+interface PipeSnap { e: EdgeEntity; a: NodeEntity; b: NodeEntity; rev: boolean; x: number; y: number; rot: number }
+
+function pipeSnap(e0: EdgeEntity, wx: number, wy: number): PipeSnap | null {
+  const nodes = doc.nodes(e0.factoryId);
+  const a = nodes.get(e0.from), b = nodes.get(e0.to);
+  const s = factoryResult(doc, e0.factoryId).edges.get(e0.id);
+  if (!a || !b || !s?.fluid) return null;
+  const rev = !!s.rev;
+  const e = { ...e0, fp: e0.fp ?? s.fp, tp: e0.tp ?? s.tp };
+  const pos = valveOnRoute(route(portPos(a, e.fp), portPos(b, e.tp), e.mid || 0).pts, wx, wy, rev);
+  return pos && { e, a, b, rev, ...pos };
+}
+
+/** Ventil auf ein Rohr setzen: Das Rohr wird aufgetrennt und beidseitig angeschlossen. */
+function insertValve(n: NodeEntity, p: PipeSnap) {
+  const v: NodeEntity = { ...n, x: p.x, y: p.y, rot: p.rot, h: p.a.h === p.b.h ? p.a.h : n.h };
+  doc.commit([v, ...splitPipe(p.e, p.a, p.b, v, uid(), p.rev)].map((e) => ({ t: 'put' as const, e })));
+}
+
 function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, Math.max(0, Math.min(r, w / 2, h / 2)));
@@ -1612,7 +1676,19 @@ export function placeAt(factoryId: string, spec: PlaceSpec, wx: number, wy: numb
   };
   const [w, h] = footprint(n);
   n.x = Math.round(wx - w / 2); n.y = Math.round(wy - h / 2);
-  doc.put(n);
+  let pipe: PipeSnap | null = null;
+  if (n.kind === 'valve') {
+    let bd = 2;
+    const nodes = doc.nodes(factoryId);
+    for (const e of doc.edges(factoryId).values()) {
+      const a = nodes.get(e.from), b = nodes.get(e.to);
+      if (!a || !b || !ports(a)[e.fp ?? 0]?.fluid) continue;
+      const d = routeDist(route(portPos(a, e.fp ?? 0), portPos(b, e.tp ?? 0), e.mid || 0).pts, wx, wy);
+      const s = d < bd ? pipeSnap(e, wx, wy) : null;
+      if (s) { bd = d; pipe = s; }
+    }
+  }
+  if (pipe) insertValve(n, pipe); else doc.put(n);
   useUI.getState().select([n.id]);
   return n;
 }

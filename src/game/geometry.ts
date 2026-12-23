@@ -7,13 +7,14 @@ export const SMART_SPLITTER = 'Desc_ConveyorAttachmentSplitterSmart_C';
 export const MERGER = 'Desc_ConveyorAttachmentMerger_C';
 export const JUNCTION = 'Desc_PipelineJunction_Cross_C';
 export const JUNCTION_T = 'Desc_PipelineJunction_T_C';
+export const VALVE = 'Desc_Valve_C';
 export const STORAGE = 'Desc_StorageContainerMk1_C';
 export const TANK = 'Desc_PipeStorageTank_C';
 export const AWESOME = 'Desc_ResourceSink_C';
 export const PRESSURIZER = 'Desc_FrackingSmasher_C';
 
 export const KIND_BUILDING: Partial<Record<NodeKind, string>> = {
-  splitter: SPLITTER, merger: MERGER, pjunc: JUNCTION, psplit: JUNCTION, pmerge: JUNCTION,
+  splitter: SPLITTER, merger: MERGER, pjunc: JUNCTION, psplit: JUNCTION, pmerge: JUNCTION, valve: VALVE,
   storage: STORAGE, tank: TANK, awesome: AWESOME, pressurizer: PRESSURIZER,
 };
 
@@ -38,7 +39,7 @@ export const isVirtual = (n: NodeEntity) => n.kind === 'source' || n.kind === 's
  */
 export const isJunction = (n: { kind: NodeKind }) => n.kind === 'pjunc' || n.kind === 'psplit' || n.kind === 'pmerge';
 export const isLogistic = (n: NodeEntity) =>
-  n.kind === 'splitter' || n.kind === 'merger' || isJunction(n) || n.kind === 'storage' || n.kind === 'tank';
+  n.kind === 'splitter' || n.kind === 'merger' || isJunction(n) || n.kind === 'valve' || n.kind === 'storage' || n.kind === 'tank';
 
 /** Drehung 0..3 (alte Daten speichern 90). */
 export const rotOf = (n: { rot?: number }) => { const r = n.rot ?? 0; return r === 90 ? 1 : ((r % 4) + 4) % 4; };
