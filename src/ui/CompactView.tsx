@@ -8,6 +8,7 @@ import { compactGraph, labelText, BOX_W, type CGraph, type CGroup, type CLink } 
 import { buildingName, fmt, itemColor, itemName } from '../game/data';
 import { planRecipeName, recipeDef, isPowerItem, POWER_COLOR } from '../game/power';
 import { stationName } from './Routes';
+import { useGestures } from './useGestures';
 import { canvasRef } from './CanvasPane';
 import type { NodeEntity } from '../model/types';
 import { iconUrl } from './icons';
@@ -171,6 +172,29 @@ export function CompactView() {
     setTimeout(() => canvasRef.current?.fit(new Set(g.nodes)), 50);
   };
 
+  // Finger: Tippen wählt aus (bei Mehrfachauswahl dazu), Doppeltippen zeigt im Detailplan, zwei Finger zoomen
+  const pan = useRef({ sx: 0, sy: 0, cx: 0, cy: 0 });
+  const groupAt = (el: Element) => byKey.get(el.closest('[data-group]')?.getAttribute('data-group') || '');
+  const tap = (_x: number, _y: number, el: Element) => {
+    const g = groupAt(el), multi = useUI.getState().multi;
+    if (g) pick(g, multi); else if (!multi) useUI.getState().select([]);
+  };
+  useGestures(ref, {
+    tap,
+    doubleTap: (x, y, el) => { const g = groupAt(el); if (g && !useUI.getState().multi) showInDetail(g); else tap(x, y, el); },
+    dragStart: (x, y) => { pan.current = { sx: x, sy: y, cx: cam.x, cy: cam.y }; },
+    dragMove: (x, y) => { const p = pan.current; setCam((c) => ({ ...c, x: p.cx + x - p.sx, y: p.cy + y - p.sy })); },
+    dragEnd: () => {},
+    dragCancel: () => {},
+    pinch: (cx, cy, f, dx, dy) => {
+      const r = ref.current!.getBoundingClientRect(), mx = cx - r.left, my = cy - r.top;
+      setCam((c) => {
+        const z = Math.max(0.1, Math.min(3, c.z * f));
+        return { z, x: mx - ((mx - dx - c.x) / c.z) * z, y: my - ((my - dy - c.y) / c.z) * z };
+      });
+    },
+  }, !!fid);
+
   if (!fid) return <div className="cview"><div className="canvas-empty">{t('noFactory')}</div></div>;
   return (
     <div className="cview">
@@ -222,7 +246,7 @@ export function CompactView() {
             const showClocks = g.kind === 'machine' || g.kind === 'generator' || g.kind === 'extractor';
             const tx = ic ? 56 : 10;
             return (
-              <g key={g.key} transform={`translate(${g.x},${g.y})`} className="cv-box" opacity={focus.size > 0 && !near(g.key) ? 0.4 : 1}
+              <g key={g.key} transform={`translate(${g.x},${g.y})`} className="cv-box" data-group={g.key} opacity={focus.size > 0 && !near(g.key) ? 0.4 : 1}
                 onPointerDown={(e) => { e.stopPropagation(); pick(g, e.shiftKey || e.ctrlKey || e.metaKey); }}
                 onDoubleClick={(e) => { e.stopPropagation(); showInDetail(g); }}
                 onPointerEnter={() => setHover(g.key)} onPointerLeave={() => setHover(null)}>

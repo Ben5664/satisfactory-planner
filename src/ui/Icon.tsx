@@ -26,6 +26,15 @@ const P: Record<string, string> = {
   layers: 'M12 3 3 8l9 5 9-5zM3 13l9 5 9-5',
   target: 'M12 3v3M12 18v3M3 12h3M18 12h3M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z',
   focus: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3',
+  more: 'M12 5v.01M12 12v.01M12 19v.01',
+  select: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 12h8M12 8v8',
+  sliders: 'M4 7h9M17 7h3M15 5v4M4 17h3M11 17h9M9 15v4',
+  world: 'M3 5h7v6H3zM14 13h7v6h-7zM10 8h4a3 3 0 0 1 3 3v2',
+  chart: 'M4 20V10M10 20V4M16 20v-7M21 20H3',
+  unlock: 'M6 11h12v9H6zM9 11V8a3 3 0 0 1 5.8-1',
+  users: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 6.5M18 14.5a6.5 6.5 0 0 1 3.5 5.5',
+  copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+  hand: 'M9 11V5a1.5 1.5 0 0 1 3 0v5V4a1.5 1.5 0 0 1 3 0v7l3-1.5a1.6 1.6 0 0 1 1.7 2.7L15 19a4 4 0 0 1-3 1.5h-1A5 5 0 0 1 6 15.5V9.5a1.5 1.5 0 0 1 3 0z',
   route: 'M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6 15V9a3 3 0 0 1 3-3h7M18 9v6a3 3 0 0 1-3 3H8',
 };
 export type IconName = keyof typeof P;

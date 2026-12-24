@@ -7,6 +7,7 @@ import '@fontsource/barlow-condensed/latin-500.css';
 import '@fontsource/barlow-condensed/latin-600.css';
 import '@fontsource/barlow-condensed/latin-700.css';
 import './index.css';
+import './mobile.css';
 import App from './App';
 import { doc } from './model/doc';
 import { solvePlan } from './game/solver';

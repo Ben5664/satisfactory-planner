@@ -1,6 +1,11 @@
 import { getLang, itemName } from './game/data';
 
 const de = {
+  mFactories: 'Fabriken', mBuild: 'Bauen', mMulti: 'Mehrere', mMultiHint: 'Mehrfachauswahl: Tippen fügt hinzu, Ziehen markiert einen Bereich', mFit: 'Anpassen', mDetails: 'Details', mMore: 'Mehr', mFactoryInfo: 'Fabrik', mUnlocks: 'Rezepte', mWorld: 'Welt',
+  mRotate: 'Drehen', mDuplicate: 'Kopie', mDeselect: 'Auswahl aufheben', mPickRecipe: 'Rezept wählen', mShowDetail: 'Im Detailplan', mDone: 'Fertig', mPlaceHint: 'Tippe in den Plan zum Platzieren', mConnectHint: 'Tippe auf das Ziel zum Verbinden', mMultiOn: 'Antippen oder Bereich ziehen', mSelected: 'ausgewählt',
+  mView: 'Ansicht', mOnline: 'Dabei', mHelp: 'Bedienung', mLinkHint: 'Tippe auf die Fabrik, die beliefert wird', noPortHere: 'Hier passt kein freier Anschluss', mSnap8: 'Am Fundament einrasten (8 m)', mAnim: 'Bänder animieren',
+  mHelpPan: 'Ein Finger: Ansicht verschieben. Zwei Finger: zoomen.', mHelpTap: 'Gebäude oder Band antippen: auswählen. Ausgewähltes ziehen: verschieben.', mHelpConnect: 'Verbinden: Gebäude auswählen, Anschluss antippen, dann das Ziel antippen. Oder vom Anschluss zum Ziel ziehen.', mHelpHold: 'Lange drücken: Menü mit Hinzufügen, Kopieren und Einfügen.', mHelpDouble: 'Doppelt tippen: heranzoomen, im Gesamtplan die Fabrik öffnen.', mHelpGlobal: 'Gesamtplan: Fabrik auswählen, dann ziehen. Zum Verbinden einen Ausgang antippen, dann die Zielfabrik.', mHelpOk: 'Verstanden',
+  emptyFactoryTouch: 'Diese Fabrik ist leer. Tippe unten auf „Bauen“ und wähle ein Gebäude oder „Automatisch planen“.', noFactoryTouch: 'Lege unter „Fabriken“ eine Fabrik an, um zu starten.',
   simStart: 'Simulieren', simStartHint: 'Ablauf ab leerer Fabrik abspielen: Miner geben aus, Bänder und Puffer füllen sich, Nichtabgenommenes staut zurück',
   simPause: 'Pause', simResume: 'Weiter', simStop: 'Beenden', simRestart: 'Neu', simRestartHint: 'Noch einmal ab leerer Fabrik', simSpeed: 'Geschwindigkeit',
   simTimeHint: 'Vergangene Spielzeit', simSlowHint: 'Große Fabrik: Dein Gerät schafft gerade nur diese Geschwindigkeit', simRunning: 'laufen', simWaiting: 'warten auf Material', simFull: 'gestaut', simOff: 'ohne Rezept',
@@ -138,6 +143,11 @@ const de = {
 };
 type Dict = typeof de;
 const en: Dict = {
+  mFactories: 'Factories', mBuild: 'Build', mMulti: 'Multiple', mMultiHint: 'Multi-select: tap to add, drag to mark an area', mFit: 'Fit', mDetails: 'Details', mMore: 'More', mFactoryInfo: 'Factory', mUnlocks: 'Recipes', mWorld: 'World',
+  mRotate: 'Rotate', mDuplicate: 'Copy', mDeselect: 'Clear selection', mPickRecipe: 'Pick recipe', mShowDetail: 'In detail plan', mDone: 'Done', mPlaceHint: 'Tap the plan to place', mConnectHint: 'Tap the target to connect', mMultiOn: 'Tap or drag an area', mSelected: 'selected',
+  mView: 'View', mOnline: 'Here now', mHelp: 'How to use', mLinkHint: 'Tap the factory that receives it', noPortHere: 'No matching free port here', mSnap8: 'Snap to foundation (8 m)', mAnim: 'Animate belts',
+  mHelpPan: 'One finger: move the view. Two fingers: zoom.', mHelpTap: 'Tap a building or belt to select it. Drag what is selected to move it.', mHelpConnect: 'Connect: select a building, tap a port, then tap the target. Or drag from the port to the target.', mHelpHold: 'Press and hold: menu with add, copy and paste.', mHelpDouble: 'Double tap: zoom in, or open the factory in the global plan.', mHelpGlobal: 'Global plan: select a factory, then drag it. To link, tap an output, then the receiving factory.', mHelpOk: 'Got it',
+  emptyFactoryTouch: 'This factory is empty. Tap “Build” below and pick a building or “Auto plan”.', noFactoryTouch: 'Create a factory under “Factories” to get started.',
   simStart: 'Simulate', simStartHint: 'Play the run from an empty factory: miners output, belts and buffers fill, anything not taken backs up',
   simPause: 'Pause', simResume: 'Resume', simStop: 'Stop', simRestart: 'Restart', simRestartHint: 'Once more from an empty factory', simSpeed: 'Speed',
   simTimeHint: 'Game time passed', simSlowHint: 'Large factory: your device currently only reaches this speed', simRunning: 'running', simWaiting: 'waiting for material', simFull: 'backed up', simOff: 'no recipe',

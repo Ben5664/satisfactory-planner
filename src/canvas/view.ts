@@ -4,6 +4,7 @@ import { uid } from '../model/types';
 import { BUILDINGS, FOUNDATION, RECIPES, extractRate, fmt, itemColor, itemName, recipeName, buildingName, getLang, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER } from '../game/data';
 import { factoryResult, factoryDocks } from '../game/calc';
 import { stopsAt } from '../ui/trainActions';
+import { attachGestures } from './gestures';
 import type { SimResult } from '../game/sim';
 import { Pipe, type LiveSim } from '../game/live';
 import { liveRun } from '../state/liveRun';
@@ -101,6 +102,7 @@ export class FactoryCanvas {
     const rl = () => this.invalidate();
     remote.listeners.add(rl);
     this.unsub.push(() => remote.listeners.delete(rl));
+    this.unsub.push(attachGestures(canvas, () => this.touch));
     canvas.addEventListener('pointerdown', this.onDown);
     window.addEventListener('pointermove', this.onMove);
     window.addEventListener('pointerup', this.onUp);
@@ -159,6 +161,8 @@ export class FactoryCanvas {
 
   fit(ids?: Set<string>) {
     if (!this.factoryId) return;
+    // Mobile Ansicht: Wer eine Stelle zeigt, will sie sehen, also das Blatt davor schließen
+    if (ids && useUI.getState().sheet) useUI.getState().set({ sheet: null });
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const n of doc.nodes(this.factoryId).values()) {
       if (ids && ids.size && !ids.has(n.id)) continue;
@@ -317,9 +321,9 @@ export class FactoryCanvas {
     return best;
   }
 
-  private hitPort(wx: number, wy: number): { node: string; port: number } | null {
+  private hitPort(wx: number, wy: number, only?: Set<string>): { node: string; port: number } | null {
     if (!this.factoryId || this.cam.z < 0.9) return null;
-    const r = Math.max(1.3, 7 / this.cam.z);
+    const r = Math.max(1.3, 7 * this.reach / this.cam.z);
     // Im Inneren eines Gebäudes gewinnt das Gebäude (Auswählen/Verschieben). Anschlüsse greifen nur in einem
     // schmalen Randstreifen – sonst wären kleine Gebäude wie Splitter (2 × 2 m) komplett von Anschlüssen verdeckt.
     const inner = this.hitNode(wx, wy);
@@ -330,7 +334,7 @@ export class FactoryCanvas {
     }
     let best: { node: string; port: number } | null = null, bd = r;
     for (const n0 of doc.nodes(this.factoryId).values()) {
-      if (!this.onLevel(n0)) continue;
+      if (!this.onLevel(n0) || (only && !only.has(n0.id))) continue;
       const b = this.nodeBox(n0);
       if (wx < b.x - r || wx > b.x + b.w + r || wy < b.y - r || wy > b.y + b.h + r) continue;
       const n = this.shifted(n0);
@@ -345,7 +349,7 @@ export class FactoryCanvas {
   }
 
   private hitEdge(wx: number, wy: number): string | null {
-    const tol = Math.max(0.9, 5 / this.cam.z);
+    const tol = Math.max(0.9, 5 * this.reach / this.cam.z);
     let best: string | null = null, bd = tol;
     for (const [id, r] of this.routes) {
       const p = r.pts;
@@ -361,7 +365,7 @@ export class FactoryCanvas {
   private hitPipe(wx: number, wy: number): PipeSnap | null {
     if (!this.factoryId) return null;
     const edges = doc.edges(this.factoryId);
-    let best: EdgeEntity | null = null, bd = Math.max(2, 10 / this.cam.z);
+    let best: EdgeEntity | null = null, bd = Math.max(2, 10 * this.reach / this.cam.z);
     for (const [id, r] of this.routes) {
       const d = routeDist(r.pts, wx, wy);
       if (d >= bd) continue;
@@ -373,7 +377,7 @@ export class FactoryCanvas {
 
   private hitHandle(wx: number, wy: number): string | null {
     const sel = useUI.getState().selection;
-    const tol = Math.max(1.2, 8 / this.cam.z);
+    const tol = Math.max(1.2, 8 * this.reach / this.cam.z);
     for (const id of sel) {
       const r = this.routes.get(id);
       if (r?.axis && Math.hypot(r.hx - wx, r.hy - wy) < tol) return id;
@@ -408,7 +412,7 @@ export class FactoryCanvas {
   }
 
   // ---------- Eingabe ----------
-  private local(e: PointerEvent | WheelEvent | MouseEvent) {
+  private local(e: { clientX: number; clientY: number }) {
     const r = this.canvas.getBoundingClientRect();
     return { sx: e.clientX - r.left, sy: e.clientY - r.top };
   }
@@ -458,7 +462,18 @@ export class FactoryCanvas {
     return n;
   }
 
+  /** Gewähltes Gebäude an dieser Stelle setzen und auswählen. */
+  private placeHere(spec: PlaceSpec, w: { x: number; y: number }) {
+    const ui = useUI.getState();
+    const g = this.ghost(spec, w.x, w.y);
+    const n: NodeEntity = { ...g, id: uid(), lineId: ui.focusLine, h: ui.level || undefined };
+    const pipe = n.kind === 'valve' ? this.hitPipe(w.x, w.y) : null;
+    if (pipe) insertValve(n, pipe); else doc.put(n);
+    ui.select([n.id]);
+  }
+
   private onDown = (e: PointerEvent) => {
+    if (e.pointerType === 'touch') return; // Finger: siehe touch
     if (!this.factoryId) return;
     this.canvas.focus();
     const { sx, sy } = this.local(e);
@@ -471,14 +486,7 @@ export class FactoryCanvas {
       return;
     }
     if (e.button === 1 || this.spaceDown) { this.drag = { k: 'pan', sx, sy, cx: this.cam.x, cy: this.cam.y, click: false, ctx: false, node: null }; return; }
-    if (ui.place && !doc.readOnly) {
-      const g = this.ghost(ui.place, w.x, w.y);
-      const n: NodeEntity = { ...g, id: uid(), lineId: ui.focusLine, h: ui.level || undefined };
-      const pipe = n.kind === 'valve' ? this.hitPipe(w.x, w.y) : null;
-      if (pipe) insertValve(n, pipe); else doc.put(n);
-      ui.select([n.id]);
-      return;
-    }
+    if (ui.place && !doc.readOnly) { this.placeHere(ui.place, w); return; }
     const handle = this.hitHandle(w.x, w.y);
     if (handle && !doc.readOnly) {
       const r = this.routes.get(handle)!;
@@ -510,6 +518,7 @@ export class FactoryCanvas {
   };
 
   private onMove = (e: PointerEvent) => {
+    if (e.pointerType === 'touch') return; // Finger: siehe touch
     if (!this.factoryId) return;
     const { sx, sy } = this.local(e);
     const w = this.toWorld(sx, sy);
@@ -534,6 +543,13 @@ export class FactoryCanvas {
       if (changed || h.node || h.edge) this.invalidate();
       return;
     }
+    this.dragTo(d, sx, sy, w);
+  };
+
+  /** Laufendes Ziehen auf die neue Stelle nachführen (Maus und Finger). */
+  private dragTo(d: Drag, sx: number, sy: number, w: { x: number; y: number }) {
+    if (!this.factoryId) return;
+    const ui = useUI.getState();
     if (d.k === 'pan') {
       this.cam.x = d.cx - (sx - d.sx) / this.cam.z;
       this.cam.y = d.cy - (sy - d.sy) / this.cam.z;
@@ -557,7 +573,7 @@ export class FactoryCanvas {
       d.val = Math.round(d.base + cur - d.start);
       this.invalidate();
     }
-  };
+  }
 
   /** Passender freier Anschluss unter dem Mauszeiger (Port oder Gebäude). */
   private connectTarget(nodeId: string, port: number, wx: number, wy: number): { node: string; port: number } | null {
@@ -587,11 +603,17 @@ export class FactoryCanvas {
   }
 
   private onUp = (e: PointerEvent) => {
+    if (e.pointerType === 'touch') return; // Finger: siehe touch
     const d = this.drag;
     this.drag = null;
     if (!d || !this.factoryId) return;
     const { sx, sy } = this.local(e);
-    const w = this.toWorld(sx, sy);
+    this.finishDrag(d, this.toWorld(sx, sy), e);
+  };
+
+  /** Ziehen beendet: Ergebnis übernehmen (Maus und Finger). */
+  private finishDrag(d: Drag, w: { x: number; y: number }, e: { clientX: number; clientY: number }) {
+    if (!this.factoryId) return;
     const ui = useUI.getState();
     if (d.k === 'pan') {
       if (d.click) ui.select([]);
@@ -626,7 +648,142 @@ export class FactoryCanvas {
       if (d.val !== d.base) doc.patch<EdgeEntity>(d.edge, { mid: d.val });
     }
     this.invalidate();
+  }
+
+  // ---------- Finger ----------
+  /** Trefferflächen für den Finger vergrößern (nur während einer Fingereingabe) */
+  private reach = 1;
+  private at(x: number, y: number) {
+    const { sx, sy } = this.local({ clientX: x, clientY: y });
+    return { sx, sy, w: this.toWorld(sx, sy) };
+  }
+  private withReach<T>(f: () => T): T {
+    this.reach = 2.6;
+    try { return f(); } finally { this.reach = 1; }
+  }
+  /** Anschluss des ausgewählten Gebäudes unter dem Finger. Nur dort, damit Schieben der Ansicht nie aus Versehen verbindet. */
+  private touchPort(w: { x: number; y: number }) {
+    const ui = useUI.getState();
+    if (doc.readOnly || ui.selection.size !== 1 || this.cam.z < 1.4) return null;
+    return this.withReach(() => this.hitPort(w.x, w.y, ui.selection));
+  }
+
+  /** Tippen: setzen, verbinden oder auswählen. */
+  private touchTap(x: number, y: number) {
+    if (!this.factoryId) return;
+    const { w } = this.at(x, y);
+    const ui = useUI.getState();
+    this.canvas.focus({ preventScroll: true });
+    this.mouse.inside = false; this.hover = {};
+    if (ui.place && !doc.readOnly) { this.withReach(() => this.placeHere(ui.place!, w)); return; }
+    const from = ui.connectFrom;
+    if (from && !doc.readOnly && doc.nodes(this.factoryId).has(from.node)) {
+      const target = this.withReach(() => this.connectTarget(from.node, from.port, w.x, w.y));
+      // Gebäude ohne passenden Anschluss: weiter auf ein Ziel warten, freie Fläche bricht ab
+      if (!target && this.hitNode(w.x, w.y)) { ui.setStatus(ui.status, t('noPortHere')); return; }
+      ui.set({ connectFrom: null });
+      if (target) this.connectPorts(from, target);
+      return;
+    }
+    if (from) ui.set({ connectFrom: null });
+    const port = ui.multi ? null : this.touchPort(w);
+    if (port) {
+      const used = this.portUsed(port.node, port.port, ports(doc.nodes(this.factoryId).get(port.node)!)[port.port].out);
+      if (used) ui.select([used]); else ui.set({ connectFrom: port });
+      return;
+    }
+    const hit = this.hitNode(w.x, w.y)?.id ?? this.withReach(() => this.hitEdge(w.x, w.y));
+    if (hit) ui.select([hit], ui.multi);
+    else if (!ui.multi) ui.select([]);
+  }
+
+  private touch = {
+    tap: (x: number, y: number) => this.touchTap(x, y),
+    doubleTap: (x: number, y: number) => {
+      const ui = useUI.getState();
+      if (ui.place || ui.connectFrom || ui.multi) { this.touchTap(x, y); return; }
+      const { sx, sy, w } = this.at(x, y);
+      const n = this.hitNode(w.x, w.y);
+      if (n) this.fit(new Set([n.id])); else this.zoomAt(sx, sy, 1.8);
+    },
+    longPress: (x: number, y: number) => {
+      if (!this.factoryId || doc.readOnly) return;
+      const { w } = this.at(x, y);
+      const ui = useUI.getState();
+      if (ui.place) { this.touchTap(x, y); return; }
+      ui.set({ connectFrom: null });
+      const n = this.hitNode(w.x, w.y);
+      if (n && !ui.selection.has(n.id)) ui.select([n.id]);
+      navigator.vibrate?.(12);
+      this.onContext?.(x, y, w.x, w.y, n?.id ?? null);
+    },
+    dragStart: (x: number, y: number) => {
+      if (!this.factoryId) return;
+      const { sx, sy, w } = this.at(x, y);
+      const ui = useUI.getState();
+      this.mouse.inside = false; this.hover = {};
+      const pan = (): Drag => ({ k: 'pan', sx, sy, cx: this.cam.x, cy: this.cam.y, click: false, ctx: false, node: null });
+      const handle = doc.readOnly ? null : this.withReach(() => this.hitHandle(w.x, w.y));
+      const port = handle ? null : this.touchPort(w);
+      const node = this.hitNode(w.x, w.y);
+      if (handle) {
+        const r = this.routes.get(handle)!, mid = doc.get<EdgeEntity>(handle)?.mid || 0;
+        this.drag = { k: 'mid', edge: handle, axis: r.axis!, start: r.axis === 'x' ? w.x : w.y, base: mid, val: mid };
+      } else if (port && !this.portUsed(port.node, port.port, ports(doc.nodes(this.factoryId).get(port.node)!)[port.port].out)) {
+        ui.set({ connectFrom: null });
+        this.drag = { k: 'connect', node: port.node, port: port.port, ex: w.x, ey: w.y, target: null };
+      } else if (node && ui.selection.has(node.id) && !doc.readOnly) {
+        // Nur Ausgewähltes lässt sich verschieben, alles andere schiebt die Ansicht
+        const ids = [...ui.selection].filter((id) => doc.nodes(this.factoryId!).has(id));
+        this.drag = { k: 'move', wx: w.x, wy: w.y, ids, dx: 0, dy: 0, moved: false };
+      } else if (ui.multi) this.drag = { k: 'box', wx: w.x, wy: w.y, ex: w.x, ey: w.y, add: true };
+      else this.drag = pan();
+    },
+    dragMove: (x: number, y: number) => {
+      if (!this.drag || !this.factoryId) return;
+      const { sx, sy, w } = this.at(x, y);
+      sendEphemeral({ t: 'cursor', sid: SESSION_ID, factoryId: this.factoryId, x: w.x, y: w.y });
+      this.withReach(() => this.dragTo(this.drag!, sx, sy, w));
+    },
+    dragEnd: (x: number, y: number) => {
+      const d = this.drag;
+      this.drag = null;
+      if (d) this.withReach(() => this.finishDrag(d, this.at(x, y).w, { clientX: x, clientY: y }));
+    },
+    dragCancel: () => {
+      const d = this.drag;
+      this.drag = null;
+      if (d?.k === 'move' && d.moved) sendEphemeral({ t: 'dragend', sid: SESSION_ID });
+      this.invalidate();
+    },
+    pinch: (cx: number, cy: number, factor: number, dx: number, dy: number) => {
+      this.cam.x -= dx / this.cam.z; this.cam.y -= dy / this.cam.z;
+      const { sx, sy } = this.at(cx, cy);
+      this.zoomAt(sx, sy, factor);
+    },
   };
+
+  /** Um einen Bildschirmpunkt herum zoomen. */
+  private zoomAt(sx: number, sy: number, factor: number) {
+    const before = this.toWorld(sx, sy);
+    this.cam.z = Math.min(60, Math.max(0.01, this.cam.z * factor));
+    this.cam.x = before.x - sx / this.cam.z; this.cam.y = before.y - sy / this.cam.z;
+    this.invalidate();
+  }
+
+  /** Auswahl in den sichtbaren Teil schieben, wenn unten/rechts ein Blatt über dem Plan liegt. */
+  reveal(ids: Set<string>, freeW: number, freeH: number) {
+    if (!this.factoryId) return;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const nodes = doc.nodes(this.factoryId);
+    const add = (id: string) => { const n = nodes.get(id); if (!n) return; const b = this.nodeBox(n); x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); };
+    for (const id of ids) { const e = doc.get<EdgeEntity>(id); if (e?.type === 'edge') { add(e.from); add(e.to); } else add(id); }
+    if (!isFinite(x0)) return;
+    const c = this.toScreen((x0 + x1) / 2, (y0 + y1) / 2), m = 24;
+    if (c.x >= m && c.x <= freeW - m && c.y >= m && c.y <= freeH - m) return;
+    this.cam.x += (c.x - freeW / 2) / this.cam.z; this.cam.y += (c.y - freeH / 2) / this.cam.z;
+    this.invalidate();
+  }
 
   /** Band/Rohr zwischen zwei Anschlüssen anlegen (Richtung wird automatisch bestimmt). */
   connectPorts(a: { node: string; port: number }, b: { node: string; port: number }) {
@@ -662,11 +819,7 @@ export class FactoryCanvas {
       this.invalidate();
       return;
     }
-    const before = this.toWorld(sx, sy);
-    const factor = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015) * (e.ctrlKey ? 4 : 1));
-    this.cam.z = Math.min(60, Math.max(0.01, this.cam.z * factor));
-    this.cam.x = before.x - sx / this.cam.z; this.cam.y = before.y - sy / this.cam.z;
-    this.invalidate();
+    this.zoomAt(sx, sy, Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015) * (e.ctrlKey ? 4 : 1)));
   };
 
   private onDbl = (e: MouseEvent) => {
@@ -1315,6 +1468,9 @@ export class FactoryCanvas {
     const [fw, fh] = footprint(n);
     const size = Math.max(4, Math.min(1.3 * z, 0.42 * Math.min(fw, fh) * z, 14));
     const pm = this.factoryId && n.id !== '__ghost' ? this.portMap() : null;
+    // Touch: wartet ein Anschluss auf sein Ziel, leuchten er selbst und alle passenden freien Anschlüsse
+    const cf = useUI.getState().connectFrom, cn = cf && this.factoryId ? doc.nodes(this.factoryId).get(cf.node) : undefined;
+    const from = cn && ports(cn)[cf!.port];
     for (let i = 0; i < ps.length; i++) {
       const p = ps[i];
       const pp = portPos(n, i);
@@ -1335,7 +1491,9 @@ export class FactoryCanvas {
       const target = this.drag?.k === 'connect' && this.drag.target?.node === n.id && this.drag.target.port === i;
       ctx.fillStyle = used ? col : '#15171b';
       ctx.strokeStyle = target ? '#7ad37a' : col; ctx.lineWidth = hovered || target ? 2.5 : 1.5;
-      const sz = hovered || target ? size * 1.3 : size;
+      const wait = !!from && (cf!.node === n.id ? cf!.port === i : !used && connectDir(from, p) !== 0);
+      if (wait) { ctx.strokeStyle = '#7ad37a'; ctx.lineWidth = 3; }
+      const sz = hovered || target || wait ? size * 1.3 : size;
       ctx.beginPath();
       if (p.fluid) ctx.arc(q.x, q.y, sz / 2, 0, Math.PI * 2);
       else ctx.rect(q.x - sz / 2, q.y - sz / 2, sz, sz);

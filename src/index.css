@@ -558,3 +558,11 @@ body.list-sorting, body.list-sorting * { cursor: grabbing !important; }
 .idea { display: flex; width: 100%; align-items: center; gap: 10px; margin: 4px 0; padding: 6px 10px; text-align: left; }
 .idea .grow { flex: 1; min-width: 0; } .idea small { width: 120px; text-align: right; white-space: nowrap; }
 .link.back { margin-bottom: 8px; }
+
+/* Touch: Hinweisleiste über den Plänen; Handy-Elemente sind hier aus und werden in mobile.css sichtbar */
+.canvas-wrap canvas, .gplan-svg { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.touch-bar { position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100% - 20px); background: rgba(14,16,18,.96); border: 1px solid var(--line2); border-top: 2px solid var(--accent); padding: 6px 8px 6px 12px; }
+.touch-bar button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; }
+.touch-bar.idle { left: auto; right: 10px; transform: none; padding: 0; border: none; background: none; }
+.gplan-sel { display: contents; }
+.ctx-back { display: none; }

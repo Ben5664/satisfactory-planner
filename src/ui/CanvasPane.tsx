@@ -7,6 +7,8 @@ import { useDocRev } from './hooks';
 import { setPresenceFactory } from '../sync/session';
 import { AddMenu } from './AddMenu';
 import { SimBar } from './SimBar';
+import { TouchBar } from './TouchBar';
+import { useMobile } from './useMobile';
 
 export const canvasRef: { current: FactoryCanvas | null } = { current: null };
 
@@ -15,6 +17,7 @@ export function CanvasPane() {
   const factoryId = useUI((s) => s.factoryId);
   const level = useUI((s) => s.level);
   const [menu, setMenu] = useState<{ x: number; y: number; wx: number; wy: number; node: string | null } | null>(null);
+  const mobile = useMobile();
   useDocRev();
 
   useEffect(() => {
@@ -38,9 +41,10 @@ export function CanvasPane() {
   return (
     <div className="canvas-wrap">
       <canvas ref={el} tabIndex={0} />
-      {!factoryId && <div className="canvas-empty">{t('noFactory')}</div>}
-      {empty && <div className="canvas-empty">{t('emptyFactory')}</div>}
+      {!factoryId && <div className="canvas-empty">{t(mobile ? 'noFactoryTouch' : 'noFactory')}</div>}
+      {empty && <div className="canvas-empty">{t(mobile ? 'emptyFactoryTouch' : 'emptyFactory')}</div>}
       <SimBar />
+      <TouchBar />
       <div className="canvas-hint">{t('hintCanvas')}</div>
       {hs.length > 1 && (
         <div className="level-bar">

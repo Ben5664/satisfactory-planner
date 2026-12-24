@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useRef } from 'react';
 import { Icon } from './Icon';
 import { ItemIcon } from './ItemIcon';
 import { doc } from '../model/doc';
 import { useUI } from '../state/ui';
 import { t } from '../i18n';
+import { isMobile } from './useMobile';
 import { Picker } from './Picker';
 import { itemOptions, nodeOptions, targetOptions } from './options';
 import { NumberField } from './Inspector';
@@ -114,7 +115,10 @@ export function Planner() {
     if (!nodes.length && next.length) setTargets(targets.map((x) => (!x.max && (!x.item || x.rate === 60) ? { ...x, max: true, rate: 1 } : x)));
     setNodes(next);
   };
+  const resultTop = useRef<HTMLDivElement>(null);
   const reset = (r: PlanResult | null, req: PlanRequest | null) => {
+    // Mobile Ansicht: Das Ergebnis steht unter den Eingaben statt daneben
+    if (isMobile()) setTimeout(() => resultTop.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
     setRes(r);
     setMaxReq(r?.ok && r.maxT ? req : null);
     setAdjRate(null); setAdj(null);
@@ -284,12 +288,13 @@ export function Planner() {
             <div className="muted small">{t('planBuildHint')}</div>
             <label className="check"><input type="checkbox" checked={asLine} onChange={(e) => setAsLine(e.target.checked)} /> {t('asLine')}</label>
             {asLine && <input placeholder={t('lineName')} value={lineName} onChange={(e) => setLineName(e.target.value)} />}
-            <div className="btnrow">
+            <div className="btnrow planner-btns">
               <button className="primary" onClick={() => calc()}>{t('calculate')}</button>
               <button className="primary" disabled={!plan?.ok || doc.readOnly || !ui.factoryId} onClick={insert}>{t('buildIt')}</button>
             </div>
           </section>
           <section className="planner-result">
+            <div ref={resultTop} className="result-top" />
             {!res && !ideas && <div className="muted">{t('calculate')} …</div>}
             {!res && ideas && <Ideas list={ideas} pick={takeIdea} />}
             {res && ideas && <button className="link back" onClick={() => reset(null, null)}>← {t('backToSuggest')}</button>}

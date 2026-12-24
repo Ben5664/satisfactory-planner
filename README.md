@@ -59,6 +59,20 @@ python3 scripts/build_data.py data1.0.json item_display_names_de.json src/data/g
 | Ansicht anpassen | F |
 | Fabriken sortieren | Fabrik in der Liste links gedrückt halten und an die gewünschte Stelle ziehen (Esc bricht ab) |
 
+### Handy und Tablet
+
+Auf schmalen Bildschirmen (und Handys quer) erscheint die mobile Ansicht: Reiter unten, Listen, Palette und Inspektor als Blatt über dem Plan.
+
+| Aktion | Finger |
+|---|---|
+| Ansicht verschieben / zoomen | Ein Finger ziehen / zwei Finger |
+| Auswählen | Gebäude oder Band antippen |
+| Verschieben | Ausgewähltes Gebäude ziehen |
+| Verbinden | Gebäude auswählen, Anschluss antippen, Ziel antippen (oder vom Anschluss zum Ziel ziehen) |
+| Mehrere auswählen | „Mehrere“: antippen oder Bereich ziehen |
+| Menü | Lange drücken |
+| Heranzoomen / Fabrik öffnen (Gesamtplan) | Doppelt tippen |
+
 Nicht verbundene Eingänge gelten als „von außen versorgt“ und erscheinen in der Übersicht als Eingänge der Linie.
 
 ## Tests

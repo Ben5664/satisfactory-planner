@@ -9,6 +9,8 @@ import { useDocRev } from './hooks';
 import { t } from '../i18n';
 import { factoryIO, factoryResult, worldFlow, baseResult, stopCargo, takeItems } from '../game/calc';
 import { isStopStation, VEHICLES } from '../game/transport';
+import { useGestures } from './useGestures';
+import { useMobile } from './useMobile';
 import { RoutePanel, stationName, stopNode } from './Routes';
 import type { NodeEntity } from '../model/types';
 import { fmt, itemColor, itemName } from '../game/data';
@@ -38,6 +40,7 @@ export function GlobalPlan() {
   const rev = useDocRev();
   const ui = useUI();
   const ref = useRef<SVGSVGElement>(null);
+  const mobile = useMobile();
   const [cam, setCam] = useState<Cam>(() => savedCam || { x: 40, y: 40, z: 1 });
   const [drag, setDrag] = useState<Drag | null>(null);
   const [sel, setSel] = useState<string | null>(null);
@@ -104,10 +107,13 @@ export function GlobalPlan() {
   const fit = () => {
     if (!boxes.length || !ref.current) return;
     const r = ref.current.getBoundingClientRect();
-    const x0 = Math.min(...boxes.map((b) => b.x)) - 60, y0 = Math.min(...boxes.map((b) => b.y)) - 40;
-    const x1 = Math.max(...boxes.map((b) => b.x + W)) + 60, y1 = Math.max(...boxes.map((b) => b.y + b.h)) + 40;
-    const z = Math.max(0.2, Math.min(1.2, r.width / (x1 - x0), r.height / (y1 - y0)));
-    setCam({ z, x: (r.width - (x1 - x0) * z) / 2 - x0 * z, y: (r.height - (y1 - y0) * z) / 2 - y0 * z });
+    // Mobile Ansicht: Platz für die Knöpfe oben lassen, dafür seitlich weniger Rand
+    const top = mobile ? (ref.current.parentElement?.querySelector('.gplan-tools')?.getBoundingClientRect().height ?? 0) : 0;
+    const px = mobile ? 24 : 60, h = r.height - top;
+    const x0 = Math.min(...boxes.map((b) => b.x)) - px, y0 = Math.min(...boxes.map((b) => b.y)) - 40;
+    const x1 = Math.max(...boxes.map((b) => b.x + W)) + px, y1 = Math.max(...boxes.map((b) => b.y + b.h)) + 40;
+    const z = Math.max(0.2, Math.min(1.2, r.width / (x1 - x0), h / (y1 - y0)));
+    setCam({ z, x: (r.width - (x1 - x0) * z) / 2 - x0 * z, y: top + (h - (y1 - y0) * z) / 2 - y0 * z });
   };
   useEffect(() => { if (!fitted) { fitted = true; fit(); } /* nur beim ersten Öffnen */ // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -144,12 +150,16 @@ export function GlobalPlan() {
       setDrag({ k: 'link', from: b.f.id, item: target.out.item, ax: b.x + W, ay: b.y + target.out.y, wx: w.x, wy: w.y });
     } else setDrag({ k: 'move', id: b.f.id, sx: e.clientX, sy: e.clientY, ox: b.x, oy: b.y, dx: 0, dy: 0 });
   };
-  const move = (e: React.PointerEvent) => {
-    if (!drag) return;
-    if (drag.k === 'pan') setCam({ ...cam, x: drag.cx + e.clientX - drag.sx, y: drag.cy + e.clientY - drag.sy });
-    else if (drag.k === 'move') setDrag({ ...drag, dx: (e.clientX - drag.sx) / cam.z, dy: (e.clientY - drag.sy) / cam.z });
-    else { const w = toWorld(e.clientX, e.clientY); setDrag({ ...drag, wx: w.x, wy: w.y }); }
+  /** Laufendes Ziehen auf die neue Stelle nachführen (Maus und Finger) */
+  const dragTo = (d: Drag, x: number, y: number): Drag => {
+    if (d.k === 'pan') { setCam({ ...cam, x: d.cx + x - d.sx, y: d.cy + y - d.sy }); return d; }
+    let next: Drag;
+    if (d.k === 'move') next = { ...d, dx: (x - d.sx) / cam.z, dy: (y - d.sy) / cam.z };
+    else { const w = toWorld(x, y); next = { ...d, wx: w.x, wy: w.y }; }
+    setDrag(next);
+    return next;
   };
+  const move = (e: React.PointerEvent) => { if (drag) dragTo(drag, e.clientX, e.clientY); };
   /** Zulieferung (Eingang) unter dem Mauszeiger */
   const inPortAt = (wx: number, wy: number) => {
     for (const b of boxes) {
@@ -159,24 +169,77 @@ export function GlobalPlan() {
     }
     return null;
   };
-  const up = () => {
-    const d = drag;
+  /** Verbindung vom Ausgang einer Fabrik zu der Fabrik an dieser Stelle anlegen */
+  const linkTo = (from: string, item: string, wx: number, wy: number) => {
+    const hit = inPortAt(wx, wy);
+    if (!hit || hit.box.f.id === from) return;
+    const port = hit.port?.item === item ? hit.port : hit.box.ins.find((p) => p.item === item);
+    if (!port) { useUI.getState().setStatus(useUI.getState().status, `${hit.box.f.name}: ${t('noMatchingItem')} (${itemName(item)})`); return; }
+    if (links.some((l) => l.from === from && l.to === hit.box.f.id && l.item === item)) return;
+    const l: FactoryLinkEntity = { id: uid(), type: 'flink', from, to: hit.box.f.id, item, v: 0 };
+    doc.put(l);
+    setSelLink(l.id);
+  };
+  const up = () => finish(drag);
+  const finish = (d: Drag | null) => {
     setDrag(null);
     if (!d) return;
     if (d.k === 'move' && Math.hypot(d.dx, d.dy) > 1) {
       doc.patch<FactoryEntity>(d.id, { gx: Math.round(d.ox + d.dx), gy: Math.round(d.oy + d.dy) });
-    } else if (d.k === 'link') {
-      const hit = inPortAt(d.wx, d.wy);
-      if (!hit || hit.box.f.id === d.from) return;
-      const port = hit.port?.item === d.item ? hit.port : hit.box.ins.find((p) => p.item === d.item);
-      if (!port) { useUI.getState().setStatus(useUI.getState().status, `${hit.box.f.name}: ${t('noMatchingItem')} (${itemName(d.item)})`); return; }
-      if (links.some((l) => l.from === d.from && l.to === hit.box.f.id && l.item === d.item)) return;
-      const l: FactoryLinkEntity = { id: uid(), type: 'flink', from: d.from, to: hit.box.f.id, item: d.item, v: 0 };
-      doc.put(l);
-      setSelLink(l.id);
-    }
+    } else if (d.k === 'link') linkTo(d.from, d.item, d.wx, d.wy);
   };
   const open = (id: string) => { ui.setFactory(id); ui.setView('plan'); };
+
+  // ---- Finger: Tippen wählt aus, nur Ausgewähltes lässt sich ziehen, alles andere schiebt die Ansicht ----
+  /** Angetippter Ausgang, der auf die Zielfabrik wartet */
+  const [linkFrom, setLinkFrom] = useState<{ from: string; item: string } | null>(null);
+  const touchDrag = useRef<Drag | null>(null);
+  const idAt = (el: Element, key: 'box' | 'link' | 'route') => el.closest(`[data-${key}]`)?.getAttribute(`data-${key}`) ?? undefined;
+  /** Ausgang in der Zeile unter dem Finger (auch zwischen Name und Menge, wo kein Element liegt) */
+  const outAt = (b: Box | undefined, x: number, y: number) => {
+    if (!b) return undefined;
+    const w = toWorld(x, y);
+    return b.outs.map((p) => ({ p, d: Math.abs(w.y - b.y - p.y) })).filter((o) => o.d <= ROW / 2 + 2).sort((a, c) => a.d - c.d)[0]?.p;
+  };
+  const tap = (x: number, y: number, el: Element) => {
+    const id = idAt(el, 'box'), out = outAt(byId.get(id || ''), x, y)?.item, link = idAt(el, 'link'), route = idAt(el, 'route');
+    if (linkFrom) {
+      const w = toWorld(x, y);
+      setLinkFrom(null);
+      if (id !== linkFrom.from) linkTo(linkFrom.from, linkFrom.item, w.x, w.y);
+      return;
+    }
+    if (id && out && id === sel && !ro) { setLinkFrom({ from: id, item: out }); return; }
+    setSel(id ?? null); setSelLink(id ? null : link ?? null);
+    if (!id && !link && route) ui.set({ routeId: route });
+  };
+  useGestures(ref, {
+    tap,
+    doubleTap: (x, y, el) => { const id = idAt(el, 'box'); if (id && !linkFrom) open(id); else tap(x, y, el); },
+    dragStart: (x, y, el) => {
+      const b = byId.get(idAt(el, 'box') || '');
+      // Rechte Hälfte der Zeile zieht eine Verbindung, der Rest verschiebt die Fabrik
+      const port = b && toWorld(x, y).x > b.x + W / 2 ? outAt(b, x, y) : undefined;
+      let d: Drag = { k: 'pan', sx: x, sy: y, cx: cam.x, cy: cam.y };
+      if (b && b.f.id === sel && !ro) {
+        const w = toWorld(x, y);
+        d = port ? { k: 'link', from: b.f.id, item: port.item, ax: b.x + W, ay: b.y + port.y, wx: w.x, wy: w.y } : { k: 'move', id: b.f.id, sx: x, sy: y, ox: b.x, oy: b.y, dx: 0, dy: 0 };
+        setLinkFrom(null);
+      }
+      touchDrag.current = d;
+      setDrag(d);
+    },
+    dragMove: (x, y) => { if (touchDrag.current) touchDrag.current = dragTo(touchDrag.current, x, y); },
+    dragEnd: () => { finish(touchDrag.current); touchDrag.current = null; },
+    dragCancel: () => { touchDrag.current = null; setDrag(null); },
+    pinch: (cx, cy, f, dx, dy) => {
+      const r = ref.current!.getBoundingClientRect(), mx = cx - r.left, my = cy - r.top;
+      setCam((c) => {
+        const z = Math.max(0.15, Math.min(3, c.z * f));
+        return { z, x: mx - ((mx - dx - c.x) / c.z) * z, y: my - ((my - dy - c.y) / c.z) * z };
+      });
+    },
+  });
 
   const curve = (x1: number, y1: number, x2: number, y2: number) => {
     const dx = Math.max(50, Math.abs(x2 - x1) / 2);
@@ -230,7 +293,7 @@ export function GlobalPlan() {
               return { x1: a.x + nx, y1: a.y + ny, x2: b.x + nx, y2: b.y + ny, amt, i, ang: Math.atan2(dy, dx), t0, t1 };
             }).filter((x): x is NonNullable<typeof x> => !!x);
             return (
-              <g key={r.id} className="gp-route" opacity={ui.routeId && !on ? 0.45 : 1}
+              <g key={r.id} className="gp-route" data-route={r.id} opacity={ui.routeId && !on ? 0.45 : 1}
                 onPointerDown={(e) => { e.stopPropagation(); ui.set({ routeId: r.id }); setSel(null); setSelLink(null); }}>
                 {segs.map((g) => (
                   <g key={g.i}>
@@ -293,7 +356,7 @@ export function GlobalPlan() {
             const lic = iconUrl(l.item);
             const lw = label.length * 6.8 + 16 + (lic ? 20 : 0);
             return (
-              <g key={l.id} className="gp-link" onPointerDown={(e) => { e.stopPropagation(); setSelLink(l.id); setSel(null); }}>
+              <g key={l.id} className="gp-link" data-link={l.id} onPointerDown={(e) => { e.stopPropagation(); setSelLink(l.id); setSel(null); }}>
                 <path d={curve(x1, y1, x2, y2)} stroke="transparent" strokeWidth={14} fill="none" />
                 <path d={curve(x1, y1, x2, y2)} stroke={col} strokeWidth={selLink === l.id ? 5 : 3} fill="none" strokeDasharray={short ? '7 5' : undefined} opacity={plan && selLink !== l.id ? 0.45 : 0.9} />
                 <g transform={`translate(${mx},${my})`}>
@@ -315,7 +378,8 @@ export function GlobalPlan() {
             const ins = wf.ins.get(b.f.id) || {};
             const statusCol = !nIssues ? 'var(--good)' : short ? 'var(--bad)' : '#f2c14e';
             const linkedOut = new Set(links.filter((l) => l.from === b.f.id).map((l) => l.item));
-            const target = drag?.k === 'link' && drag.from !== b.f.id && b.ins.some((q) => q.item === drag.item);
+            const pull = drag?.k === 'link' ? drag : linkFrom;
+            const target = !!pull && pull.from !== b.f.id && b.ins.some((q) => q.item === pull.item);
             // Stand der Umsetzung: aufgebaut = fester Rahmen, im Aufbau = Baustellen-Streifen, Konzept = gestrichelt und durchscheinend
             const st = b.f.status, ss = st ? STATUS_STYLE[st] : undefined, concept = st === 'concept';
             const stLabel = st ? `${ss!.icon} ${statusLabel(st)}` : '';
@@ -324,7 +388,7 @@ export function GlobalPlan() {
             const mainIc = iconUrl(b.f.hub ? (b.f.hubMode === 'store' ? 'Desc_StorageContainerMk2_C' : 'Desc_StorageContainerMk1_C') : b.main);
             const tx = mainIc ? 46 : 12;
             return (
-              <g key={b.f.id} transform={`translate(${p.x},${p.y})`} className="gp-box" opacity={concept && sel !== b.f.id ? 0.85 : 1} onPointerDown={(e) => down(e, { box: { ...b, ...p } })} onDoubleClick={() => open(b.f.id)}>
+              <g key={b.f.id} transform={`translate(${p.x},${p.y})`} className="gp-box" data-box={b.f.id} opacity={concept && sel !== b.f.id ? 0.85 : 1} onPointerDown={(e) => down(e, { box: { ...b, ...p } })} onDoubleClick={() => open(b.f.id)}>
                 <rect width={W} height={b.h} rx={3} fill={concept ? 'rgba(30,33,38,.55)' : 'var(--panel)'}
                   stroke={sel === b.f.id ? 'var(--accent)' : target ? '#7ad37a' : short ? 'var(--bad)' : ss ? ss.col : 'var(--line)'}
                   strokeWidth={sel === b.f.id || target ? 2 : ss ? 1.6 : 1.2} strokeDasharray={concept ? '8 5' : undefined} />
@@ -387,6 +451,7 @@ export function GlobalPlan() {
                 {b.outs.map((q) => (
                   <g key={'o' + q.item} className={ro ? '' : 'gp-out'} onPointerDown={(e) => down(e, { box: { ...b, ...p }, out: q })}>
                     <circle cx={W} cy={q.y} r={9} fill="transparent" />
+                    {linkFrom?.from === b.f.id && linkFrom.item === q.item && <circle cx={W} cy={q.y} r={11} fill="none" stroke="#7ad37a" strokeWidth={3} />}
                     <circle cx={W} cy={q.y} r={5.5} fill={linkedOut.has(q.item) ? itemColor(q.item) : '#15171b'} stroke={itemColor(q.item)} strokeWidth={2} />
                     {iconUrl(q.item) && <image href={iconUrl(q.item)} x={12} y={q.y - 9} width={18} height={18} />}
                     <text x={iconUrl(q.item) ? 34 : 14} y={q.y + 4} className="gp-port" fill="#e6e8eb">{clipText(itemName(q.item), 20)}</text>
@@ -400,6 +465,7 @@ export function GlobalPlan() {
       </svg>
       <div className="gplan-tools">
         <button onClick={fit} title="F"><Icon name="fit" /> {t('fit').replace(' (F)', '')}</button>
+        {mobile && <button onClick={() => ui.set({ sheet: 'routes' })}><Icon name="route" /> {t('routes')}</button>}
         {!ro && <button onClick={() => ui.set({ hubOpen: true })} title={t('hubButtonHint')}><ItemIcon id="Desc_StorageContainerMk2_C" size={16} /> {t('hubButton')}</button>}
         {(() => {
           // Strom je Stand der Umsetzung: aufgebaut zuerst (das läuft ingame), dann Baustellen, Konzepte, ohne Status;
@@ -429,6 +495,7 @@ export function GlobalPlan() {
             </span>
           );
         })()}
+        <span className="gplan-sel">
         {sel && <button onClick={() => open(sel)}>↗ {t('openFactory')}</button>}
         {sel && byId.get(sel) && <label className="gplan-status">{t('buildStatus')} <StatusSelect f={byId.get(sel)!.f} /></label>}
         {sl && (
@@ -439,9 +506,13 @@ export function GlobalPlan() {
             {!ro && <button className="danger" onClick={() => { doc.del([sl.id]); setSelLink(null); }}>{t('linkDelete')}</button>}
           </span>
         )}
+        </span>
       </div>
+      {linkFrom && (
+        <div className="touch-bar"><Icon name="flow" /><span>{itemName(linkFrom.item)}: {t('mLinkHint')}</span><button onClick={() => setLinkFrom(null)}>{t('cancel')}</button></div>
+      )}
       <div className="canvas-hint">{boxes.some((b) => b.ins.length || b.outs.length) ? t('globalHint') : t('globalEmpty')}</div>
-      <RoutePanel />
+      {!mobile && <RoutePanel />}
     </div>
   );
 }
