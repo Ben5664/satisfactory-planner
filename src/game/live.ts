@@ -162,6 +162,8 @@ export interface Buffer { item: string; amount: number; cap: number }
 
 interface LiveNode {
   I: Info;
+  /** Stelle in list und hist */
+  idx: number;
   /** Dauer eines Zyklus in s und Mengen je Zyklus (Maschine, Generator) */
   cycle: number;
   need: Rates;
@@ -208,6 +210,10 @@ export interface NodeLive {
   in: Buffer[]; out: Buffer[]; store: Buffer[];
   /** Füllstand von Lager und Speicher 0..1 */
   fill?: number;
+  /** Lager und Speicher: nimmt nichts mehr an (auch: gemischtes Lager ohne freien Platz für das wartende Teil) */
+  full?: boolean;
+  /** Stunden Spielzeit, bis das Lager beim aktuellen Zufluss voll ist (fehlt, wenn es sich gerade nicht füllt) */
+  fullIn?: number;
   got: number;
 }
 
@@ -235,7 +241,7 @@ export class LiveSim {
   private passed: Float64Array;
   private lastOut: Float64Array;
   private lastItem: string[];
-  private hist: { t: number; passed: Float64Array; busy: Float64Array }[] = [];
+  private hist: { t: number; passed: Float64Array; busy: Float64Array; fill: Float64Array }[] = [];
   private seen: { busy: number; tWait: number; tFull: number }[] = [];
   private blockOut: boolean;
   private extIn: boolean;
@@ -265,7 +271,7 @@ export class LiveSim {
   private makeNode(I: Info): LiveNode {
     const n = I.n, count = Math.max(1, n.count || 1);
     const L: LiveNode = {
-      I, cycle: 0, need: {}, make: [], inBuf: {}, inCap: {}, outBuf: {}, outCap: {}, prog: -1, rrIn: 0, rrOut: 0, store: {}, credit: 0, owed: {},
+      I, idx: this.list.length, cycle: 0, need: {}, make: [], inBuf: {}, inCap: {}, outBuf: {}, outCap: {}, prog: -1, rrIn: 0, rrOut: 0, store: {}, credit: 0, owed: {},
       busy: 0, tWait: 0, tFull: 0, state: 'off', shown: 'off', got: 0, hold: I.ins.map(() => []), tiers: [I.outs],
       cargo: I.ins.filter((k) => !I.ports[this.net.tpA[k]]?.fuel), fuel: I.ins.filter((k) => I.ports[this.net.tpA[k]]?.fuel),
     };
@@ -364,7 +370,7 @@ export class LiveSim {
   }
 
   private mark() {
-    this.hist.push({ t: this.time, passed: this.passed.slice(), busy: Float64Array.from(this.list, (L) => L.busy) });
+    this.hist.push({ t: this.time, passed: this.passed.slice(), busy: Float64Array.from(this.list, (L) => L.busy), fill: Float64Array.from(this.list, (L) => this.fillOf(L)) });
     if (this.hist.length > HIST + 1) this.hist.shift();
   }
 
@@ -607,13 +613,7 @@ export class LiveSim {
       if (!(L.store[cur] > EPS)) delete L.store[cur];
       return;
     }
-    const slots = CONTAINER_SLOTS[n.building || ''] ?? 24;
-    const fits = (it: string) => {
-      if ((L.store[it] || 0) % stackOf(it)) return true;
-      let used = 0;
-      for (const k in L.store) used += Math.ceil(L.store[k] / stackOf(k));
-      return used < slots;
-    };
+    const fits = (it: string) => this.fits(L, it);
     for (let k = this.nextIn(L, ins, fits); k >= 0; k = this.nextIn(L, ins, fits)) { const it = this.popFrom(k); L.store[it] = (L.store[it] || 0) + 1; }
     for (;;) {
       const it = Object.keys(L.store)[0];
@@ -625,6 +625,28 @@ export class LiveSim {
       delete L.store[it];
       if (left > 0) L.store[it] = left;
     }
+  }
+
+  /** Lagercontainer: Platz für ein weiteres Teil auf einem angefangenen Stapel oder einem freien Platz? */
+  private fits(L: LiveNode, it: string): boolean {
+    if ((L.store[it] || 0) % stackOf(it)) return true;
+    let used = 0;
+    for (const k in L.store) used += Math.ceil(L.store[k] / stackOf(k));
+    return used < (CONTAINER_SLOTS[L.I.n.building || ''] ?? 24);
+  }
+
+  private storeCap(L: LiveNode, item: string) { return L.I.n.kind === 'tank' ? TANK_VOLUME : containerCap(L.I.n.building || '', item); }
+
+  /** Füllstand von Lager und Speicher 0..1 (alle anderen Gebäude: 0) */
+  private fillOf(L: LiveNode): number {
+    let f = 0;
+    for (const it in L.store) f += L.store[it] / this.storeCap(L, it);
+    return Math.min(1, f);
+  }
+
+  private storeFull(L: LiveNode): boolean {
+    if (this.fillOf(L) > 0.999) return true;
+    return L.I.n.kind !== 'tank' && L.I.ins.some((k) => { const l = this.lanes[k]; return l instanceof Belt && !!l.front && !this.fits(L, l.front); });
   }
 
   // ---------- Anzeige ----------
@@ -646,9 +668,11 @@ export class LiveSim {
       in: list(L.inBuf, (it) => L.inCap[it]), out: list(L.outBuf, (it) => L.outCap[it]), store: [], got: L.got,
     };
     if (L.I.t === T_STORE) {
-      const n = L.I.n;
-      res.store = list(L.store, (it) => (n.kind === 'tank' ? TANK_VOLUME : containerCap(n.building || '', it)));
-      res.fill = Math.min(1, res.store.reduce((s, b) => s + b.amount / b.cap, 0));
+      res.store = list(L.store, (it) => this.storeCap(L, it));
+      res.fill = this.fillOf(L);
+      res.full = this.storeFull(L);
+      const h = this.hist[0], gain = res.fill - h.fill[L.idx];
+      if (!res.full && gain > EPS) res.fullIn = ((1 - res.fill) / gain) * (this.time - h.t) / 3600;
     }
     return res;
   }
@@ -715,6 +739,13 @@ export class LiveSim {
     const c: Record<LiveState, string[]> = { run: [], wait: [], full: [], off: [] };
     for (const L of this.list) if (L.I.t === T_MACHINE || L.I.t === T_GEN || L.I.t === T_EXTRACT) c[L.shown].push(L.I.n.id);
     return c;
+  }
+
+  /** Lagercontainer und Flüssigkeitsspeicher: alle und die vollen */
+  stores(): { all: string[]; full: string[] } {
+    const all: string[] = [], full: string[] = [];
+    for (const L of this.list) if (L.I.t === T_STORE) { all.push(L.I.n.id); if (this.storeFull(L)) full.push(L.I.n.id); }
+    return { all, full };
   }
 }
 

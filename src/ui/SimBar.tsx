@@ -1,9 +1,11 @@
 import { useEffect, useReducer } from 'react';
 import { useUI } from '../state/ui';
 import { liveRun, LIVE_SPEEDS } from '../state/liveRun';
-import { t, liveText } from '../i18n';
+import { t, liveText, fmtDuration } from '../i18n';
 import { fmt, itemName } from '../game/data';
 import type { Buffer, LiveState } from '../game/live';
+import { factoryResult, type SimResult } from '../game/calc';
+import { doc } from '../model/doc';
 import { Icon } from './Icon';
 import { ItemIcon } from './ItemIcon';
 import { canvasRef } from './CanvasPane';
@@ -21,6 +23,12 @@ function useLiveTick() {
   return live;
 }
 
+/** Werte für den Inspektor: im Zeitablauf der gemessene Stand, sonst der Dauerzustand */
+export function useShownResult(factoryId: string): SimResult {
+  const live = useLiveTick();
+  return (live !== 'off' && liveRun.snap) || factoryResult(doc, factoryId);
+}
+
 const clock = (sec: number) => {
   const s = Math.floor(sec), p = (n: number) => String(n).padStart(2, '0');
   return `${Math.floor(s / 3600)}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}`;
@@ -33,7 +41,7 @@ export function SimBar() {
   const sim = liveRun.sim;
   if (live === 'off' || !sim) return null;
   const set = useUI.getState().set;
-  const c = sim.counts();
+  const c = sim.counts(), st = sim.stores();
   const show = (ids: string[]) => { useUI.getState().select(ids); canvasRef.current?.fit(new Set(ids)); };
   const slow = live === 'run' && liveRun.actual > 0 && liveRun.actual < speed * 0.8;
   const states: [LiveState, string][] = [['run', t('simRunning')], ['wait', t('simWaiting')], ['full', t('simFull')], ['off', t('simOff')]];
@@ -52,6 +60,9 @@ export function SimBar() {
         {states.map(([k, label]) => c[k].length > 0 && (
           <button key={k} className={'sim-count ' + k} title={t('selectLine')} onClick={() => show(c[k])}><i /> <b>{c[k].length}</b> {label}</button>
         ))}
+        {st.all.length > 0 && (
+          <button className={'sim-count' + (st.full.length ? ' full' : '')} title={t('simStoresHint')} onClick={() => show(st.full.length ? st.full : st.all)}><i /> <b>{st.full.length}/{st.all.length}</b> {t('simStoresFull')}</button>
+        )}
       </span>
     </div>
   );
@@ -86,6 +97,8 @@ export function LiveNodeInfo({ id }: { id: string }) {
       <Buffers title={t('simInBuf')} list={l.in} />
       <Buffers title={t('simOutBuf')} list={l.out} />
       {l.fill !== undefined && (l.store.length ? <Buffers title={t('simStored')} list={l.store} /> : <div className="muted small">{t('simEmpty')}</div>)}
+      {l.full && <div className="sim-state full"><i /> {t('simStoreFull')}</div>}
+      {l.fullIn !== undefined && <div className="small">{t('simFullIn')}: <b>{fmtDuration(l.fullIn, fmt)}</b></div>}
       {l.got > 0 && <div className="small">{t('simGot')}: <b>{fmt(l.got, 0)}</b></div>}
     </div>
   );

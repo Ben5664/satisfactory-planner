@@ -3,7 +3,7 @@ import { factoryInputs, factoryResult, simOptions, type SimResult } from '../gam
 import { LiveSim } from '../game/live';
 import { useUI } from './ui';
 
-export const LIVE_SPEEDS = [1, 5, 20, 60];
+export const LIVE_SPEEDS = [1, 5, 20, 60, 300];
 /** Rechenzeit je Bild; reicht sie nicht, läuft die Simulation langsamer statt die Oberfläche auszubremsen */
 const FRAME_MS = 12;
 /** So oft (ms) werden Durchsatz, Auslastung und Zustände für die Anzeige neu ausgewertet */

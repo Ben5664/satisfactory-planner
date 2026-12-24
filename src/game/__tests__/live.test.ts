@@ -109,6 +109,45 @@ describe('Zeitablauf: Rückstau wie im Spiel', () => {
     expect((s.lane(e.id) as Belt).full).toBe(true);
   });
 
+  it('Kette aus Lagercontainern: der letzte wird zuerst voll, danach steht der Miner', () => {
+    const m = miner({ building: 'Desc_MinerMk3_C', purity: 'pure', clock: 2.5 });
+    const box = [40, 60, 80].map((x) => node({ kind: 'storage', building: 'Desc_StorageContainerMk1_C', x }));
+    const es = [edge(m, 0, box[0], 0), edge(box[0], 1, box[1], 0), edge(box[1], 1, box[2], 0)];
+    const s = start([m, ...box], es);
+    s.run(180);
+    expect(s.stores().full).toEqual([box[2].id]);
+    expect(s.nodeLive(box[2].id)).toMatchObject({ full: true });
+    expect(s.nodeLive(box[2].id)!.fullIn).toBeUndefined();
+    s.run(400); s.snapshot(); s.run(10); s.snapshot();
+    expect(s.stores().full.sort()).toEqual(box.map((b) => b.id).sort());
+    for (const b of box) expect(s.nodeLive(b.id)!.store[0].amount).toBe(2400);
+    expect(s.nodeLive(m.id)).toMatchObject({ state: 'full', why: ORE });
+  });
+
+  it('Lagercontainer mit langsamem Abnehmer sammelt nur den Überschuss und sagt, wann er voll ist', () => {
+    const m = miner(), box = node({ kind: 'storage', building: 'Desc_StorageContainerMk1_C', x: 40 }), f = smelter({ x: 60 }), z = sink();
+    const s = start([m, box, f, z], [edge(m, 0, box, 0), edge(box, 1, f, 0), edge(f, 1, z, 0)]);
+    s.run(1200);
+    const l = s.nodeLive(box.id)!; // 60/min Erz, die Schmelze braucht 30/min
+    const left = l.store[0].cap - l.store[0].amount;
+    expect(l.full).toBe(false);
+    expect(l.fullIn! * 60).toBeCloseTo(left / 30, -1);
+    s.run(l.fullIn! * 3600 + 120);
+    expect(s.nodeLive(box.id)!.full).toBe(true);
+    s.snapshot();
+    expect(s.nodeLive(f.id)!.state).toBe('run');
+  });
+
+  it('gemischtes Lager ist voll, wenn für das wartende Teil kein Platz mehr frei ist', () => {
+    const a = node({ kind: 'source', item: ORE, rate: 0 }), b = node({ kind: 'source', item: INGOT, rate: 30, y: 20 });
+    const g = node({ kind: 'merger', x: 20 }), box = node({ kind: 'storage', building: 'Desc_StorageContainerMk1_C', x: 40 });
+    const s = start([a, b, g, box], [edge(a, 0, g, 0), edge(b, 0, g, 1), edge(g, 3, box, 0)]);
+    s.run(600);
+    const l = s.nodeLive(box.id)!;
+    expect(l.store.length).toBe(2);
+    expect(l.full).toBe(true);
+  });
+
   it('Rohre laufen voll; die Raffinerie ohne Abnehmer staut bis zur Pumpe', () => {
     const p = node({ kind: 'extractor', building: 'Desc_WaterPump_C', item: W }), j = node({ kind: 'pjunc', x: 40 }), t = node({ kind: 'tank', x: 80 });
     const e1 = edge(p, 0, j, 0, 1), e2 = edge(j, 1, t, 0, 1);
