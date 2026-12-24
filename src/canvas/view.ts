@@ -13,7 +13,7 @@ import { splitPipe, valveLimit, valveOnRoute, VALVE_MAX } from '../game/valve';
 import { useUI, remote, cameras, type Camera, type PlaceSpec } from '../state/ui';
 import { sendEphemeral, peerColor, peerName } from '../sync/session';
 import { SESSION_ID } from '../sync/backend';
-import { t, issueText, liveText } from '../i18n';
+import { t, issueText, liveText, fmtDuration } from '../i18n';
 import { iconImg, onIconLoad } from './iconCache';
 import { recipeDef, isPowerItem } from '../game/power';
 import { hasMode, modeOf, TRAIN_STATION, FREIGHT_PLATFORM, FLUID_PLATFORM, EMPTY_PLATFORM, isTrainPart, isPlatform, dockSnap } from '../game/transport';
@@ -49,6 +49,8 @@ type Drag =
 
 interface Box { x: number; y: number; w: number; h: number }
 interface Hover { node?: string; port?: { node: string; port: number }; edge?: string; handle?: string }
+
+const isStore = (n: NodeEntity) => n.kind === 'storage' || n.kind === 'tank';
 
 /** Zwischenablage für Kopieren/Einfügen (innerhalb dieses Browsers). */
 let clipboard: { nodes: NodeEntity[]; edges: EdgeEntity[] } | null = null;
@@ -1139,6 +1141,7 @@ export class FactoryCanvas {
         if (r?.issues.length && (n.kind === 'machine' || n.kind === 'generator' || n.kind === 'extractor')) col = r.eff < 0.01 ? '#8a3a3a' : '#7d6630';
         const st = live && (n.kind === 'machine' || n.kind === 'generator' || n.kind === 'extractor') ? live.nodes.get(n.id)?.shown : undefined;
         if (st) col = st === 'run' ? '#3d7a4a' : st === 'full' ? '#96691f' : st === 'off' ? '#8a3a3a' : tintOf(n);
+        else if (live && isStore(n) && live.nodeLive(n.id)?.full) col = '#96691f';
         if (sel.has(n.id)) col = SEL_COL;
         if (dim(n)) col = '#2a2d33';
         const s = this.toScreen(b.x, b.y);
@@ -1264,7 +1267,7 @@ export class FactoryCanvas {
     const prod = n.kind === 'machine' || n.kind === 'generator' || n.kind === 'extractor';
     const issues = r?.issues || [];
     const lv = ghostColor ? undefined : this.live?.nodeLive(n.id);
-    const status = lv ? (!prod ? null : lv.state === 'off' ? 'bad' : lv.state === 'full' ? 'warn' : lv.state === 'wait' ? null : 'ok') : n.kind === 'station' ? (issues.length ? 'warn' : null) : !prod ? null : !issues.length ? 'ok' : (r?.eff ?? 0) < 0.01 ? 'bad' : 'warn';
+    const status = lv ? (lv.full ? 'warn' : !prod ? null : lv.state === 'off' ? 'bad' : lv.state === 'full' ? 'warn' : lv.state === 'wait' ? null : 'ok') : n.kind === 'station' ? (issues.length ? 'warn' : null) : !prod ? null : !issues.length ? 'ok' : (r?.eff ?? 0) < 0.01 ? 'bad' : 'warn';
     const rad = Math.min(sw, sh) * (isLogistic(n) ? 0.2 : 0.08);
 
     // Linienfarbe als Rahmen außen
@@ -1285,6 +1288,16 @@ export class FactoryCanvas {
       rr(ctx, s.x, s.y, sw, sh, rad); ctx.fill();
       ctx.restore();
     } else { rr(ctx, s.x, s.y, sw, sh, rad); ctx.fill(); }
+    // Zeitablauf: Lager und Speicher füllen sich sichtbar von unten
+    if (lv?.fill) {
+      ctx.save();
+      rr(ctx, s.x, s.y, sw, sh, rad); ctx.clip();
+      const top = s.y + sh * (1 - lv.fill);
+      ctx.fillStyle = lv.full ? OUT_COL : itemColor(lv.store[0].item);
+      ctx.globalAlpha = aN * 0.45; ctx.fillRect(s.x, top, sw, sh * lv.fill);
+      ctx.globalAlpha = aN; ctx.fillRect(s.x, top, sw, Math.max(1, Math.min(2, sh * 0.03)));
+      ctx.restore();
+    }
     // Rahmen
     ctx.lineWidth = selected ? 2.5 : 1.5;
     ctx.strokeStyle = ghostColor || (selected ? SEL_COL : status === 'bad' ? BAD_COL : status === 'warn' ? (lv ? OUT_COL : WARN_COL) : lv && status === 'ok' ? '#7ad37a' : hovered ? '#9aa4b0' : 'rgba(255,255,255,0.18)');
@@ -1398,11 +1411,13 @@ export class FactoryCanvas {
       ctx.font = `700 ${Math.round(fs * 0.85)}px Barlow, system-ui, sans-serif`;
       ctx.fillStyle = 'rgba(255,255,255,0.55)';
       ctx.fillText(clip(ctx, code, sw - 8), s.x + 5, s.y + 4);
-      if (title) {
+      // Zeitablauf: bei Lagern steht dort der Füllstand, der Name nur bei genug Platz und einzeilig
+      const isFill = lv?.fill !== undefined;
+      if (title && (!isFill || small >= 70)) {
         ctx.font = `600 ${Math.round(fs)}px Barlow, system-ui, sans-serif`;
         ctx.fillStyle = '#eef0f2';
         const ly = (i: number) => s.y + 6 + fs * 0.95 + i * fs * 1.15;
-        const lines = wrap(ctx, title, textW(ly(0), ly(0) + fs * 0.75)).slice(0, Math.max(1, Math.floor((sh - fs * 2.6) / (fs * 1.15))));
+        const lines = wrap(ctx, title, textW(ly(0), ly(0) + fs * 0.75)).slice(0, isFill ? 1 : Math.max(1, Math.floor((sh - fs * 2.6) / (fs * 1.15))));
         lines.forEach((l, i) => ctx.fillText(clip(ctx, l, textW(ly(i), ly(i) + fs * 0.75)), s.x + 5, ly(i)));
       }
       if (r && n.kind === 'station' && sh >= 40) {
@@ -1436,11 +1451,20 @@ export class FactoryCanvas {
       // Zeitablauf: Fortschritt des laufenden Zyklus statt der Auslastung
       ctx.fillRect(s.x + 2, s.y + sh - bhh - 2, (sw - 4) * Math.max(0, Math.min(1, lv && n.kind === 'machine' ? lv.progress : n.kind === 'generator' && r.genMax ? r.gen / r.genMax : r.eff)), bhh);
     }
-    // Zeitablauf: Füllstand von Lager und Speicher
-    if (lv?.fill !== undefined && sw >= 10) {
-      const bhh = Math.max(2, Math.min(5, sh * 0.1));
-      ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(s.x + 2, s.y + sh - bhh - 2, sw - 4, bhh);
-      ctx.fillStyle = lv.fill > 0.999 ? OUT_COL : itemColor(lv.store[0]?.item); ctx.fillRect(s.x + 2, s.y + sh - bhh - 2, (sw - 4) * lv.fill, bhh);
+    // Zeitablauf: Füllstand von Lager und Speicher in Prozent, bei genug Platz auch die Stückzahl
+    if (lv?.fill !== undefined && small >= 16) {
+      const fs = Math.max(8, Math.min(22, small / 3.6)), cy = small >= 30 ? s.y + sh * 0.6 : s.y + sh / 2;
+      const only = lv.store.length === 1 ? lv.store[0] : null;
+      ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+      ctx.fillStyle = lv.full ? '#ffd98a' : '#fff';
+      ctx.font = `700 ${Math.round(fs)}px Barlow, system-ui, sans-serif`;
+      ctx.fillText(lv.full ? t('simStoreFullShort').toUpperCase() : `${Math.floor(lv.fill * 100)} %`, s.x + sw / 2, cy);
+      if (only && small >= 44) {
+        const f2 = `600 ${Math.round(Math.max(9, fs * 0.55))}px Barlow, system-ui, sans-serif`;
+        ctx.fillStyle = '#eef0f2'; ctx.font = f2;
+        ctx.fillText(this.fitText(`${fmt(only.amount, 0)} / ${fmt(only.cap, 0)}`, fmt(only.amount, 0), sw - 8, f2), s.x + sw / 2, cy + fs * 0.9);
+      }
+      ctx.textAlign = 'left';
     }
     if (n.sloops && sw >= 24) { ctx.fillStyle = '#d9a8ff'; ctx.font = `${Math.max(9, Math.min(13, small / 5))}px Barlow, system-ui`; ctx.textBaseline = 'top'; ctx.fillText('◆'.repeat(Math.min(4, n.sloops)), s.x + sw - 6 - Math.min(4, n.sloops) * 9, s.y + 4); }
 
@@ -1568,6 +1592,8 @@ export class FactoryCanvas {
       if (lv) {
         if (n.kind === 'machine' || n.kind === 'extractor' || n.kind === 'generator') lines.push(liveText(lv.state, lv.why));
         for (const b of [...lv.in, ...lv.out, ...lv.store]) lines.push(`${itemName(b.item)}: ${fmt(b.amount, 0)} / ${fmt(b.cap, 0)}`);
+        if (lv.full) lines.push('⚠ ' + t('simStoreFull'));
+        else if (lv.fullIn !== undefined) lines.push(`${t('simFullIn')} ${fmtDuration(lv.fullIn, fmt)}`);
         if (lv.got) lines.push(`${t('simGot')}: ${fmt(lv.got, 0)}`);
       }
       for (const is of r.issues.slice(0, 3)) lines.push('⚠ ' + issueText(is, itemName, fmt));

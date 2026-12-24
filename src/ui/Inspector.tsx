@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Icon } from './Icon';
 import { ItemIcon } from './ItemIcon';
-import { LiveNodeInfo } from './SimBar';
+import { LiveNodeInfo, useShownResult } from './SimBar';
 import { StatusSelect } from './factoryStatus';
 import { doc } from '../model/doc';
 import type { EdgeEntity, FactoryEntity, NodeEntity, SettingsEntity, SplitRule } from '../model/types';
@@ -315,7 +315,7 @@ function TierButtons({ current, fluid, onPick }: { current: number | undefined; 
 }
 
 function EdgeEditor({ e }: { e: EdgeEntity }) {
-  const fr = factoryResult(doc, e.factoryId);
+  const fr = useShownResult(e.factoryId);
   const s = fr.edges.get(e.id);
   const nodes = doc.nodes(e.factoryId);
   const a = nodes.get(e.from), b = nodes.get(e.to);
@@ -411,7 +411,7 @@ function ValveFields({ n, p }: { n: NodeEntity; p: (patch: Partial<NodeEntity>) 
   const [drag, setDrag] = useState<number | null>(null);
   const commit = (v: number) => { setDrag(null); if (v !== lim) p({ limit: v >= VALVE_MAX ? undefined : v }); };
   const flip = flipValve(n, doc.edges(n.factoryId).values(), (id) => doc.nodes(n.factoryId).get(id));
-  const r = factoryResult(doc, n.factoryId).nodes.get(n.id);
+  const r = useShownResult(n.factoryId).nodes.get(n.id);
   const flow = Object.values(r?.out || {}).reduce((s, v) => s + v, 0);
   return (
     <div className="field"><label>{t('valveLimit')}</label>
@@ -435,7 +435,7 @@ function ValveFields({ n, p }: { n: NodeEntity; p: (patch: Partial<NodeEntity>) 
 function NodeEditor({ n }: { n: NodeEntity }) {
   const ro = doc.readOnly;
   const p = (patch: Partial<NodeEntity>) => doc.patch<NodeEntity>(n.id, patch);
-  const fr = factoryResult(doc, n.factoryId);
+  const fr = useShownResult(n.factoryId);
   const r = fr.nodes.get(n.id);
   const set = doc.settings();
   const alts = unlockSet(set);
@@ -446,6 +446,7 @@ function NodeEditor({ n }: { n: NodeEntity }) {
   const nodes = doc.nodes(n.factoryId);
   const title = n.kind === 'source' ? t('source') : n.kind === 'sink' ? t('sink') : n.kind === 'note' ? t('note') : buildingName(b || '') + (n.kind === 'station' && n.label ? ` · ${n.label}` : '');
   const nPorts = ports(n).length;
+  const live = useUI((s) => s.live);
 
   return (
     <div>
@@ -536,7 +537,7 @@ function NodeEditor({ n }: { n: NodeEntity }) {
         </div>
       )}
       {n.kind === 'valve' && <ValveFields key={n.id} n={n} p={p} />}
-      {n.kind === 'storage' && <StorageFillInfo n={n} />}
+      {n.kind === 'storage' && live === 'off' && <StorageFillInfo n={n} />}
       {(n.kind === 'storage' || n.kind === 'tank') && (
         <div className="field"><label>{t('sign')}</label>
           <input disabled={ro} defaultValue={n.label || ''} key={n.id + n.v} placeholder={t('signHint')}
