@@ -16,6 +16,8 @@ import { Recipes } from './ui/Recipes';
 import { WorldPanel } from './ui/WorldPanel';
 import { openWorldUI } from './ui/worldActions';
 import { supabase } from './sync/supabase';
+import { MobileChrome, MobileTop } from './ui/MobileShell';
+import { useMobile, useVisibleHeight } from './ui/useMobile';
 import { LegalView, useLegalPage } from './ui/Legal';
 
 export default function App() {
@@ -27,6 +29,8 @@ export default function App() {
   const trainLink = useUI((s) => s.trainLink);
   const planMode = useUI((s) => s.planMode);
   const legal = useLegalPage();
+  const mobile = useMobile();
+  useVisibleHeight(mobile);
 
   useEffect(() => {
     // Zuletzt geöffnete Welt wieder öffnen
@@ -41,17 +45,18 @@ export default function App() {
   if (!world) return <StartScreen />;
   return (
     <div className="app">
-      <TopBar />
+      {mobile ? <MobileTop /> : <TopBar />}
       <div className="main">
-        {view === 'plan' && <Sidebar />}
+        {view === 'plan' && !mobile && <Sidebar />}
         <div className="center" style={{ display: view === 'plan' && planMode === 'detail' ? 'flex' : 'none' }}><CanvasPane /></div>
         {view === 'plan' && planMode === 'compact' && <div className="center"><CompactView /></div>}
-        {view === 'plan' && <Inspector />}
+        {view === 'plan' && !mobile && <Inspector />}
         {view === 'global' && <GlobalPlan />}
         {view === 'overview' && <div className="page"><Overview /></div>}
         {view === 'recipes' && <div className="page"><Recipes /></div>}
         {view === 'world' && <div className="page"><WorldPanel /></div>}
       </div>
+      {mobile && <MobileChrome />}
       {plannerOpen && <Planner />}
       {hubOpen && <HubDialog />}
       {sftOpen && <SftImportDialog />}

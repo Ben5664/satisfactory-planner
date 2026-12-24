@@ -19,7 +19,8 @@ import { fmt } from '../game/data';
 import { LINE_COLORS } from '../game/layout';
 import { assignLine, createLine, dissolveLine, selectedNodeIds } from './lineActions';
 
-export function Sidebar() {
+/** `part`: nur Fabriken und Linien oder nur die Gebäude (mobile Ansicht); `onPick` meldet das Öffnen einer Fabrik. */
+export function Sidebar({ part, onPick }: { part?: 'lists' | 'build'; onPick?(): void } = {}) {
   useDocRev();
   const ui = useUI();
   const factories = doc.factories();
@@ -42,13 +43,13 @@ export function Sidebar() {
 
   return (
     <aside className="sidebar">
-      <section>
+      {part !== 'build' && <section>
         <header><h3>{t('factories')}</h3>{!ro && <span><button className="icon" title={t('sftImportHint')} onClick={() => ui.set({ sftOpen: true })}><Icon name="import" /></button><button className="icon" title={t('hubButtonHint')} onClick={() => ui.set({ hubOpen: true })}>🏬</button><button className="icon" title={t('newFactory')} onClick={addFactory}>＋</button></span>}</header>
         <ul ref={sort.listRef} className={`list sortable${sort.sortingId ? ' sorting' : ''}`}>
           {factories.map((f, i) => (
             <li key={f.id} className={`${f.id === fid ? 'on' : ''}${f.id === sort.sortingId ? ' dragged' : ''}`} style={sort.style(i)}
               title={!ro && factories.length > 1 && editing !== f.id ? t('sortHint') : undefined}
-              onPointerDown={(e) => sort.start(f.id, e)} onClick={() => ui.setFactory(f.id)}>
+              onPointerDown={(e) => sort.start(f.id, e)} onClick={() => { ui.setFactory(f.id); onPick?.(); }}>
               {editing === f.id ? (
                 <input autoFocus defaultValue={f.name} onClick={(e) => e.stopPropagation()}
                   onBlur={(e) => { setEditing(null); if (e.target.value.trim() && e.target.value !== f.name) doc.patch(f.id, { name: e.target.value.trim() }); }}
@@ -72,9 +73,9 @@ export function Sidebar() {
             </li>
           ))}
         </ul>
-      </section>
+      </section>}
 
-      {fid && (
+      {fid && part !== 'build' && (
         <section>
           <header>
             <h3>{t('lines')}</h3>
@@ -91,7 +92,7 @@ export function Sidebar() {
         </section>
       )}
 
-      {fid && !ro && <Palette />}
+      {fid && !ro && part !== 'lists' && <Palette />}
     </aside>
   );
 }

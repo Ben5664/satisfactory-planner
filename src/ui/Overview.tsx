@@ -105,12 +105,12 @@ export function Overview() {
             {rows.map((r) => (
               <tr key={r.id} onClick={() => go(r.factoryId, r.id)} className={'click' + (r.status === 'built' ? '' : ' notcounted')} title={r.status === 'built' ? undefined : t('notCounted')}>
                 <td><i className="swatch" style={{ background: r.color }} /> {r.name}</td>
-                <td className="muted">{r.factory} <StatusPill s={r.status} small /></td>
-                <td><Chips rates={r.s.outputs} /></td>
-                <td><Chips rates={mergeRates({ ...r.s.inputs }, r.s.raw)} max={3} /></td>
-                <td className="num">{fmt(r.s.power)} MW</td>
-                <td className="num">{Object.values(r.s.machines).reduce((a, b) => a + b, 0)}</td>
-                <td>{r.s.bottleneck ? <span className="pill bad">{t('bottleneck')}</span> : r.s.nodeCount ? <span className="pill good">{t('ok')}</span> : <span className="pill">–</span>}</td>
+                <td className="muted" data-l={t('factory')}>{r.factory} <StatusPill s={r.status} small /></td>
+                <td data-l={t('outputsLabel')}><Chips rates={r.s.outputs} /></td>
+                <td data-l={t('inputsLabel')}><Chips rates={mergeRates({ ...r.s.inputs }, r.s.raw)} max={3} /></td>
+                <td className="num" data-l={t('power')}>{fmt(r.s.power)} MW</td>
+                <td className="num" data-l={t('machines')}>{Object.values(r.s.machines).reduce((a, b) => a + b, 0)}</td>
+                <td data-l={t('status')}>{r.s.bottleneck ? <span className="pill bad">{t('bottleneck')}</span> : r.s.nodeCount ? <span className="pill good">{t('ok')}</span> : <span className="pill">–</span>}</td>
               </tr>
             ))}
             {!rows.length && <tr><td colSpan={7} className="muted">{t('noLines')}</td></tr>}
@@ -126,11 +126,11 @@ export function Overview() {
             {data.facStats.map((f) => (
               <tr key={f.id} className={'click' + (f.status === 'built' ? '' : ' notcounted')} title={f.status === 'built' ? undefined : t('notCounted')} onClick={() => go(f.id, null)}>
                 <td>{f.name} <StatusPill s={f.status} small /></td>
-                <td><Chips rates={f.s.outputs} /></td>
-                <td><Chips rates={mergeRates({ ...f.s.inputs }, f.s.raw)} max={3} /></td>
-                <td className="num">{fmt(f.s.power)} MW</td>
-                <td className="num">{fmt(f.s.gen)} MW</td>
-                <td>{f.s.bottleneck ? <span className="pill bad">{f.s.bottleneck}</span> : <span className="pill good">{t('ok')}</span>}</td>
+                <td data-l={t('outputsLabel')}><Chips rates={f.s.outputs} /></td>
+                <td data-l={t('inputsLabel')}><Chips rates={mergeRates({ ...f.s.inputs }, f.s.raw)} max={3} /></td>
+                <td className="num" data-l={t('powerUse')}>{fmt(f.s.power)} MW</td>
+                <td className="num" data-l={t('powerGen')}>{fmt(f.s.gen)} MW</td>
+                <td data-l={t('status')}>{f.s.bottleneck ? <span className="pill bad">{f.s.bottleneck}</span> : <span className="pill good">{t('ok')}</span>}</td>
               </tr>
             ))}
           </tbody>
@@ -158,10 +158,10 @@ export function Overview() {
               .map((it) => (
                 <tr key={it}>
                   <td><ItemIcon id={it} /> {itemName(it)}</td>
-                  <td className="num">{fmt((w.raw[it] || 0) + (w.inputs[it] || 0))}</td>
-                  <td className="num">{fmt(w.produced[it] || 0)}</td>
-                  <td className="num">{fmt(w.consumed[it] || 0)}</td>
-                  <td className="num">{fmt(w.outputs[it] || 0)}</td>
+                  <td className="num" data-l={`${t('raw')} / ${t('inputsLabel')}`}>{fmt((w.raw[it] || 0) + (w.inputs[it] || 0))}</td>
+                  <td className="num" data-l={t('produced')}>{fmt(w.produced[it] || 0)}</td>
+                  <td className="num" data-l={t('consumed')}>{fmt(w.consumed[it] || 0)}</td>
+                  <td className="num" data-l={t('outputsLabel')}>{fmt(w.outputs[it] || 0)}</td>
                 </tr>
               ))}
           </tbody>

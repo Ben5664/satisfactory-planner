@@ -1,0 +1,167 @@
+/*
+ * Mobile Ansicht. Alles steht in einer Abfrage (gleich MOBILE_QUERY in ui/useMobile.ts), die Oberfläche am PC bleibt unberührt.
+ */
+@media (max-width: 820px), (max-height: 500px) and (pointer: coarse) {
+  html, body { overscroll-behavior: none; }
+  :root { font-size: 15px; -webkit-text-size-adjust: 100%; --nav: 56px; }
+  /* Finger statt Mauszeiger: größere Ziele. Unter 16 px vergrößert iOS die Seite beim Antippen eines Feldes. */
+  button, .button { min-height: 40px; touch-action: manipulation; }
+  button.icon, button.x { min-width: 40px; justify-content: center; }
+  button.link { min-height: 36px; }
+  input, select, textarea { font-size: 16px; min-height: 42px; }
+  input[type=checkbox] { width: 22px; height: 22px; min-height: 0; } input[type=checkbox]::after { width: 11px; height: 6px; }
+  input[type=radio] { min-height: 0; } input[type=range] { min-height: 36px; }
+  .check { min-height: 40px; margin: 2px 0; }
+  .seg button { min-height: 38px; } .seg.small button, .seg.mini button { font-size: 14px; padding: 4px 12px; min-height: 36px; }
+  .small { font-size: 13.5px; }
+
+  /* Gerüst: Kopfzeile, Inhalt, Werkzeuge, Reiter */
+  .app { position: fixed; left: 0; right: 0; top: var(--app-top, 0px); height: var(--app-h, 100dvh); overflow: hidden; background: #0a0b0d; padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+  .main { position: relative; }
+  .m-top { display: flex; align-items: center; flex: none; background: #0a0b0d; border-bottom: 1px solid var(--line); padding-top: env(safe-area-inset-top); border-top: 2px solid var(--accent); }
+  .m-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; height: 50px; padding: 0 6px 0 12px; background: none; border: none; box-shadow: none; text-align: left; }
+  .m-title > span { min-width: 0; line-height: 1.15; }
+  .m-title small, .m-title b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-cond); }
+  .m-title small { font-size: 12.5px; color: var(--muted); font-weight: 500; }
+  .m-title b { font-size: 18px; font-weight: 700; letter-spacing: .02em; }
+  .m-title b .ico-svg { margin-left: 5px; color: var(--accent); }
+  .m-dot { display: inline-block; width: 7px; height: 7px; margin: 0 6px 1px 1px; transform: rotate(45deg); background: var(--muted); }
+  .m-dot.online { background: var(--good); } .m-dot.error { background: var(--bad); }
+  .m-ic { flex: none; width: 44px; height: 44px; padding: 0; display: inline-grid; place-items: center; background: none; border: none; box-shadow: none; color: #c9ccd1; }
+  .m-ic .ico-svg, .m-nav .ico-svg, .m-tools .ico-svg { width: 20px; height: 20px; }
+  /* Nach dem Tippen bleibt :hover hängen */
+  .m-ic:hover:not(:disabled), .m-title:hover:not(:disabled), .m-sel-t:hover:not(:disabled), .m-nav button:hover:not(:disabled), .m-tools button:not(.on):hover:not(:disabled) { background: none; }
+  .m-ic.go { color: var(--good); } .m-ic.stop { color: #ff8f84; }
+
+  .m-dock { position: relative; flex: none; }
+  .m-tools, .m-nav { display: flex; background: #0a0b0d; }
+  .m-tools { background: var(--panel); border-top: 1px solid var(--line2); }
+  .m-tools button, .m-nav button { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: none; border: none; box-shadow: none; border-radius: 0; padding: 4px 2px; font-family: var(--font-cond); font-size: 12.5px; font-weight: 600; letter-spacing: .01em; }
+  .m-tools button { height: 50px; color: #d6d3cc; }
+  .m-tools button.on { color: var(--accent); background: var(--accent-soft); }
+  .m-nav { border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); flex: none; }
+  .m-nav button { height: var(--nav); color: var(--muted); position: relative; }
+  .m-nav button.on { color: var(--accent); }
+  .m-nav button.on::before { content: ''; position: absolute; top: -1px; left: 18%; right: 18%; height: 2px; background: var(--accent); }
+  .m-nav span, .m-tools span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .m-sel { position: absolute; left: 0; right: 0; bottom: 100%; z-index: 6; display: flex; align-items: center; background: rgba(23,26,30,.97); border-top: 2px solid var(--accent); }
+  .m-sel-t { flex: 1; min-width: 0; height: 50px; padding: 0 4px 0 14px; background: none; border: none; box-shadow: none; text-align: left; line-height: 1.2; }
+  .m-sel-t b, .m-sel-t small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .m-sel-t small { color: var(--muted); font-size: 13px; font-weight: 500; } .m-sel-t em { font-style: normal; color: var(--accent); } .m-sel-t em.bad { color: #ff8f84; }
+
+  /* Blätter */
+  .sheet-back { position: absolute; inset: 0; background: rgba(5,6,8,.6); z-index: 29; }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; height: 58%; z-index: 30; display: flex; flex-direction: column; background: var(--panel); border-top: 2px solid var(--accent); box-shadow: 0 -12px 30px rgba(0,0,0,.5); padding-bottom: env(safe-area-inset-bottom); }
+  .sheet.tall { height: auto; max-height: 82%; }
+  .sheet > header { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 4px 0 14px; height: 46px; background: #121417; border-bottom: 1px solid var(--line); }
+  .sheet > header h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sheet .sidebar, .sheet .inspector { width: 100%; border: none; flex: 1 1 auto; min-height: 0; padding: 12px 14px 20px; overscroll-behavior: contain; }
+  .sheet .list li { min-height: 46px; padding: 4px 8px; }
+  .sheet .list li .swatch { width: 22px; height: 22px; margin: 0 4px; }
+  .sheet .swatches { gap: 10px; } .sheet .swatches .swatch { width: 32px; height: 32px; }
+  .sheet .palette button { min-height: 44px; font-size: 15px; gap: 10px; }
+  .sheet .tierpick { font-size: 13px; } .sheet .seg.mini { flex-wrap: wrap; justify-self: start; }
+  .rate { padding: 6px 0; min-height: 36px; } .rate .tl-btn { min-height: 34px; padding: 2px 10px; font-size: 13px; }
+  .issue { white-space: normal; padding: 8px 10px; font-size: 14px; } .fix { font-size: 14px; }
+  .inspector .btnrow button { flex: 1 1 auto; }
+  .m-more { overflow: auto; padding: 12px 14px 18px; }
+  .m-more .check { display: flex; }
+  .m-peers { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+  .m-peer { display: inline-flex; align-items: center; gap: 6px; } .m-peer i { width: 10px; height: 10px; }
+  .m-more-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .m-more-foot button { display: inline-flex; align-items: center; gap: 8px; }
+  .m-help { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 10px; line-height: 1.4; color: #cfd2d6; }
+  .m-help li { display: flex; gap: 12px; align-items: flex-start; } .m-help .ico-svg { width: 18px; height: 18px; color: var(--accent); margin-top: 1px; }
+  .m-first { position: absolute; left: 12px; right: 12px; bottom: calc(var(--nav) + 62px + env(safe-area-inset-bottom)); z-index: 20; background: var(--panel); border: 1px solid var(--line2); border-top: 2px solid var(--accent); padding: 14px 16px 16px; box-shadow: 0 14px 40px rgba(0,0,0,.6); max-width: 460px; margin: 0 auto; }
+  .m-first .primary { width: 100%; margin-top: 14px; }
+  .m-toast { position: absolute; left: 12px; right: 12px; top: calc(60px + env(safe-area-inset-top)); z-index: 45; white-space: normal; background: #2a1715; border-color: rgba(239,91,76,.6); color: #ffc4bc; padding: 10px 14px; text-align: left; font-weight: 500; }
+
+  /* Plan */
+  .canvas-hint { display: none; }
+  .canvas-empty { width: min(300px, 84%); }
+  .touch-bar { bottom: 10px; }
+  .m-dock:has(.m-sel) { --sel: 52px; }
+  .app:has(.m-sel) .canvas-wrap .touch-bar, .app:has(.m-sel) .cview .touch-bar { bottom: 62px; }
+  .sim-bar { top: 0; left: 0; right: 0; transform: none; width: auto; max-width: none; border-width: 0 0 1px; justify-content: flex-start; gap: 6px; padding: 6px 8px; }
+  .sim-bar .danger { display: none; } /* „Beenden“ steht in der Kopfzeile */
+  .sim-count { min-height: 32px; } .sim-time { margin-left: auto; }
+  .level-bar { left: 0; right: 0; top: auto; bottom: 0; border-width: 1px 0 0; overflow-x: auto; background: rgba(14,16,18,.9); }
+  .level-bar button { min-height: 34px; padding: 2px 12px; font-size: 14px; flex: none; }
+  .app:has(.m-sel) .level-bar { bottom: 52px; }
+  .app:has(.level-bar) .canvas-wrap .touch-bar { bottom: 56px; } .app:has(.level-bar):has(.m-sel) .canvas-wrap .touch-bar { bottom: 108px; }
+
+  /* Gesamtplan */
+  .gplan-tools { left: 0; right: 0; top: 0; padding: 8px; gap: 8px; pointer-events: none; }
+  .gplan-tools > * { pointer-events: auto; }
+  .gplan-power { order: 9; flex: 0 1 auto; max-width: 100%; overflow-x: auto; white-space: nowrap; padding: 8px 10px; }
+  .gplan-sel { display: flex; flex-wrap: wrap; gap: 8px; position: fixed; left: 0; right: 0; z-index: 6; padding: 8px 10px; background: rgba(23,26,30,.97); border-top: 2px solid var(--accent); align-items: center;
+    bottom: calc(100dvh - var(--app-top, 0px) - var(--app-h, 100dvh) + var(--nav) + env(safe-area-inset-bottom)); }
+  .gplan-sel:empty { display: none; }
+  .gplan-link { flex-wrap: wrap; background: none; border: none; padding: 0; white-space: normal; }
+  .gplan-status { background: none; border: none; flex: 1; min-width: 150px; }
+
+  /* Menü (lange drücken) */
+  .ctx-back { display: block; position: fixed; inset: 0; z-index: 49; background: rgba(5,6,8,.6); }
+  .ctx-menu { left: 0 !important; right: 0; top: auto !important; bottom: calc(100dvh - var(--app-top, 0px) - var(--app-h, 100dvh)); width: auto; max-height: 80%; overflow: auto; padding: 8px 8px calc(12px + env(safe-area-inset-bottom)); }
+  .ctx-menu > button { min-height: 46px; font-size: 16px; padding: 6px 12px; }
+  .ctx-title { font-size: 13px; }
+
+  /* Auswahllisten stehen im Fluss statt darüber zu schweben, sonst liegen sie außerhalb des Blatts */
+  .picker-list { position: static; max-height: 38vh; min-width: 0; box-shadow: none; overscroll-behavior: contain; }
+  .picker-opt { min-height: 42px; padding: 6px 10px; }
+  .row > .picker.open { flex: 1 0 100%; order: -1; }
+  .row > input { flex: 1 1 0; width: auto; }
+
+  /* Dialoge füllen den Bildschirm */
+  .modal-bg { position: absolute; background: var(--panel); place-items: stretch; z-index: 40; }
+  .modal, .modal.hub-dialog, .modal.sft-dialog { width: 100%; max-width: none; max-height: none; height: 100%; min-height: 0; border-width: 2px 0 0; box-shadow: none; padding-top: env(safe-area-inset-top); }
+  .modal header { padding: 4px 4px 4px 14px; flex: none; } .modal header .x { font-size: 28px; width: 44px; height: 44px; }
+  .hub-body, .sft-body { flex: 1; padding: 12px 14px calc(16px + env(safe-area-inset-bottom)); overscroll-behavior: contain; }
+  .hub-list { max-height: none; } .hub-item { min-height: 44px; flex-wrap: wrap; } .hub-item .grow { white-space: normal; }
+  .row { flex-wrap: wrap; }
+  .modal .btnrow > button { flex: 1; }
+  /* Planer: Eingaben und Ergebnis untereinander, „Berechnen“ und „Bauen“ bleiben unten stehen */
+  .planner-body { display: flex; flex-direction: column; overflow: auto; padding: 0 14px; overscroll-behavior: contain; }
+  .planner-body > * { flex: none; }
+  .planner-body > section { display: contents; }
+  .planner-body > section > * { flex: none; }
+  .planner-btns { order: 9; position: sticky; bottom: 0; z-index: 3; margin: 16px -14px 0; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: #121417; border-top: 1px solid var(--line2); }
+  .result-top { border-top: 1px solid var(--line2); margin: 14px 0 12px; }
+  .idea small { width: auto; }
+  .planner .tbl .num { white-space: normal; }
+
+  /* Seiten */
+  .page { padding: 16px 14px 28px; overscroll-behavior: contain; }
+  .cards { grid-template-columns: 1fr 1fr; } .card { padding: 10px 12px; } .card b { font-size: 24px; }
+  .cols3 { grid-template-columns: 1fr; }
+  .page .ov-head { flex-wrap: wrap; margin: 0 -14px 8px; padding: 8px 14px; } .ov-head h2 { flex: 1 0 100%; } .ov-head input { max-width: none; flex: 1; } .ov-head select { flex: 1; }
+  .recipe-grid { grid-template-columns: 1fr; } .recipe-card { padding: 12px; }
+  .rc-item { white-space: normal; }
+  .chip { white-space: normal; font-size: 13.5px; }
+  /* Breite Tabellen als Karten: jede Zeile ein Block, Spaltenname davor (data-l) */
+  .tbl.big, .tbl.big tbody { display: block; } .tbl.big thead { display: none; }
+  .tbl.big tr { display: block; background: var(--panel); border: 1px solid var(--line); padding: 10px 12px; margin-bottom: 8px; }
+  .tbl.big td { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: none; padding: 4px 0; text-align: right; }
+  .tbl.big td:first-child { justify-content: flex-start; font-weight: 600; font-size: 16px; text-align: left; }
+  .tbl.big td .chips { justify-content: flex-end; }
+  .tbl.big td[data-l]::before { content: attr(data-l); color: var(--muted); font-family: var(--font-cond); font-size: 13px; letter-spacing: .05em; text-transform: uppercase; flex: none; text-align: left; }
+
+  /* Start und Rechtliches */
+  .start { padding: calc(24px + env(safe-area-inset-top)) 16px 24px; }
+  .start-head { flex-wrap: wrap; gap: 12px; } .start h1 { font-size: 28px; } .start-tag { font-size: 15px; margin-bottom: 18px; }
+  .panel form.row input { flex: 1 1 160px; }
+}
+
+/* Handy quer: Reiter links, Blätter rechts neben dem Plan */
+@media (max-height: 500px) and (pointer: coarse) and (orientation: landscape) {
+  .app { display: grid; grid-template-columns: 58px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+  .m-nav { grid-column: 1; grid-row: 1 / 4; flex-direction: column; border-top: none; border-right: 1px solid var(--line); padding-top: env(safe-area-inset-top); }
+  .m-nav button { height: auto; font-size: 10.5px; padding: 4px 0; letter-spacing: 0; } .m-nav button.on::before { top: 15%; bottom: 15%; left: 0; right: auto; width: 2px; height: auto; }
+  .m-top { grid-column: 2; grid-row: 1; } .m-title { height: 40px; } .m-top .m-ic { height: 40px; }
+  .main { grid-column: 2; grid-row: 2; } .m-dock { grid-column: 2; grid-row: 3; }
+  .m-tools button { height: 40px; flex-direction: row; gap: 6px; }
+  .sheet, .sheet.tall { left: auto; top: 0; height: 100%; max-height: none; width: min(380px, 58%); border-top: none; border-left: 2px solid var(--accent); padding-right: env(safe-area-inset-right); }
+  .gplan-sel { left: 58px; bottom: 0; }
+  .m-first { bottom: 12px; max-height: 92%; overflow: auto; }
+}

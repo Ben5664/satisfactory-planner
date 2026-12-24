@@ -8,6 +8,7 @@ import type { EdgeEntity, FactoryEntity, NodeEntity, SettingsEntity, SplitRule }
 import { SETTINGS_ID } from '../model/types';
 import { useUI } from '../state/ui';
 import { useDocRev } from './hooks';
+import { tk } from './useMobile';
 import { t, issueText, fmtDuration } from '../i18n';
 import { storageFill } from '../game/hub';
 import { BUILDINGS, RECIPES, RESOURCES, fmt, itemName, buildingName, shardsFor, recipeName, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER, extractorFor, extractRate, unlockSet, PURITY_KEYS } from '../game/data';
@@ -167,8 +168,8 @@ export function Inspector() {
             {selEdges.length > 0 && <TierButtons onPick={(tier) => canvasRef.current?.setTier(tier)} current={undefined} fluid={false} />}
             <div className="btnrow">
               {selNodes.length > 0 && <button onClick={() => createLineFromSelection(factoryId)}>{t('newLineFromSel')}</button>}
-              {selNodes.length > 0 && <button onClick={() => canvasRef.current?.duplicate()}>{t('duplicate')}</button>}
-              {selNodes.length > 0 && <button title={selNodes.length > 1 ? t('rotateGroupHint') : undefined} onClick={() => canvasRef.current?.rotate()}>{t('rotate')}</button>}
+              {selNodes.length > 0 && <button onClick={() => canvasRef.current?.duplicate()}>{tk('duplicate')}</button>}
+              {selNodes.length > 0 && <button title={selNodes.length > 1 ? t('rotateGroupHint') : undefined} onClick={() => canvasRef.current?.rotate()}>{tk('rotate')}</button>}
               {selNodes.length > 1 && <button title={t('rotateEachHint')} onClick={() => canvasRef.current?.rotate(1, true)}>{t('rotateEach')}</button>}
               <button className="danger" onClick={() => canvasRef.current?.deleteSelection()}>{t('delete')}</button>
             </div>
@@ -582,8 +583,8 @@ function NodeEditor({ n }: { n: NodeEntity }) {
       )}
       {!ro && (
         <div className="btnrow">
-          {n.kind !== 'note' && <button onClick={() => canvasRef.current?.rotate()}>{t('rotate')}</button>}
-          <button onClick={() => canvasRef.current?.duplicate()}>{t('duplicate')}</button>
+          {n.kind !== 'note' && <button onClick={() => canvasRef.current?.rotate()}>{tk('rotate')}</button>}
+          <button onClick={() => canvasRef.current?.duplicate()}>{tk('duplicate')}</button>
           <button className="danger" onClick={() => canvasRef.current?.deleteSelection()}>{t('delete')}</button>
         </div>
       )}
@@ -623,7 +624,7 @@ function NodeEditor({ n }: { n: NodeEntity }) {
   );
 }
 
-function nodeLabel(n: NodeEntity) {
+export function nodeLabel(n: NodeEntity) {
   if (n.kind === 'machine') return n.recipe ? recipeName(n.recipe) : buildingName(n.building || '');
   if (n.kind === 'note') return n.label || t('note');
   if (n.kind === 'source' || n.kind === 'sink') return (n.item ? itemName(n.item) : '?') + ` (${t(n.kind)})`;

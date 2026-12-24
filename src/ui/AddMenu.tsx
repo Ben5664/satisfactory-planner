@@ -5,6 +5,7 @@ import { placeAt } from '../canvas/view';
 import { canvasRef } from './CanvasPane';
 import { doc } from '../model/doc';
 import { useUI } from '../state/ui';
+import { tk } from './useMobile';
 import { t } from '../i18n';
 import { Picker } from './Picker';
 import { itemOptions, recipeOptions } from './options';
@@ -35,13 +36,14 @@ export function AddMenu({ x, y, wx, wy, node, factoryId, onClose }: {
   const buildingOpts = CATALOG.filter((e) => e.u <= tier && (!e.spec.building || buildingAvailable(e.spec.building, tier, alts))).map((e) => ({ value: e.key, label: e.label(), sub: e.icon }));
 
   if (ro) return null;
-  return (
+  return (<>
+    <div className="ctx-back" />
     <div className="ctx-menu" style={style} ref={ref}>
       {node && sel.size > 0 && mode === 'root' && (
         <>
-          <button onClick={act(() => canvasRef.current?.rotate())}>{t('rotate')}</button>
-          <button onClick={act(() => canvasRef.current?.duplicate())}>{t('duplicate')}</button>
-          <button onClick={act(() => canvasRef.current?.copy())}>{t('copy')}</button>
+          <button onClick={act(() => canvasRef.current?.rotate())}>{tk('rotate')}</button>
+          <button onClick={act(() => canvasRef.current?.duplicate())}>{tk('duplicate')}</button>
+          <button onClick={act(() => canvasRef.current?.copy())}>{tk('copy')}</button>
           <button onClick={act(() => createLineFromSelection(factoryId))}>{t('newLineFromSel')}</button>
           <button className="danger" onClick={act(() => canvasRef.current?.deleteSelection())}>{t('delete')} ({sel.size})</button>
           <hr />
@@ -56,7 +58,7 @@ export function AddMenu({ x, y, wx, wy, node, factoryId, onClose }: {
           <button onClick={() => setMode('source')}><Icon name="import" />{t('source')}…</button>
           <button onClick={() => setMode('sink')}><Icon name="export" />{t('sink')}…</button>
           <button onClick={act(() => placeAt(factoryId, { kind: 'note', rot: 0 }, wx, wy))}><Icon name="edit" />{t('note')}</button>
-          <button onClick={act(() => canvasRef.current?.paste({ x: wx, y: wy }))}><Icon name="layers" />{t('paste')}</button>
+          <button onClick={act(() => canvasRef.current?.paste({ x: wx, y: wy }))}><Icon name="layers" />{tk('paste')}</button>
           <hr />
           <button onClick={act(() => useUI.getState().set({ plannerOpen: true, plannerPreset: undefined, plannerAt: { x: wx, y: wy } }))}><Icon name="flow" />{t('planHere')}</button>
         </>
@@ -79,5 +81,5 @@ export function AddMenu({ x, y, wx, wy, node, factoryId, onClose }: {
           onChange={(item) => { placeAt(factoryId, { kind: mode, item, rate: mode === 'source' ? 60 : 0, label: mode === 'source' ? 'input' : 'target', rot: 0 }, wx, wy); onClose(); }} />
       )}
     </div>
-  );
+  </>);
 }

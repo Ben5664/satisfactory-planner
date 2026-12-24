@@ -26,7 +26,7 @@ export function Picker({ value, options, onChange, placeholder, autoFocus, disab
   }, [open]);
   const pick = (v: string) => { onChange(v); setOpen(false); setQ(''); };
   return (
-    <div className="picker" ref={ref}>
+    <div className={'picker' + (open ? ' open' : '')} ref={ref}>
       {open ? (
         <input
           autoFocus
