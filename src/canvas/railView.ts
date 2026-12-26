@@ -444,6 +444,8 @@ export class RailCanvas {
   private train(tr: SimTrain, sel: boolean, view: { x0: number; y0: number; x1: number; y1: number }) {
     const { g } = this, z = this.cam.z, sim = railRun.sim!, head = sim.pose(tr);
     if (head.x < view.x0 - tr.len || head.x > view.x1 + tr.len || head.y < view.y0 - tr.len || head.y > view.y1 + tr.len) return;
+    // Weit weg wären die Wagen nur Striche: ein Punkt in der Farbe der Route
+    if (z * 16 < 4) { g.beginPath(); g.arc(head.x, head.y, (sel ? 7 : 5.5) / z, 0, 7); g.fillStyle = tr.state === 'crash' ? '#ef5b4c' : tr.route.color; g.fill(); g.strokeStyle = sel ? '#fff' : '#0b0d0f'; g.lineWidth = 2 / z; g.stroke(); return; }
     const locos = Math.max(1, tr.route.locos ?? 1), n = Math.round(tr.len / 16), wd = Math.max(TRAIN_W, 7 / z);
     const slots = cargoCars(tr, n - locos);
     for (let k = n - 1; k >= 0; k--) {
