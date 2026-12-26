@@ -52,6 +52,7 @@ python3 scripts/build_data.py data1.0.json item_display_names_de.json src/data/g
 | Ansicht verschieben | Ziehen auf leerer Fläche, Rechte/Mittlere Maustaste, Leertaste + Ziehen |
 | Zoomen | Mausrad |
 | Auswahl | Klick, Shift+Klick, Shift+Ziehen, Strg+A |
+| Mehrere Gebäude bearbeiten | Gleiche Gebäude auswählen und rechts im Inspektor ändern (Rezept, Takt, Splitter-Regeln …). Bei gemischter Auswahl steht dort eine Zeile je Gebäudeart |
 | Verbinden | Punkt rechts am Gebäude auf ein anderes Gebäude ziehen |
 | Ventil einsetzen | Ventil in der Palette wählen und auf ein Rohr klicken, Durchfluss rechts im Inspektor einstellen |
 | Menü | Rechtsklick / Doppelklick auf leere Fläche |

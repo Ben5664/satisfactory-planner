@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Icon } from './Icon';
 import { ItemIcon } from './ItemIcon';
 import { LiveNodeInfo, useShownResult } from './SimBar';
 import { StatusSelect } from './factoryStatus';
 import { doc } from '../model/doc';
-import type { EdgeEntity, FactoryEntity, NodeEntity, SettingsEntity, SplitRule } from '../model/types';
+import type { EdgeEntity, FactoryEntity, NodeEntity, SettingsEntity } from '../model/types';
 import { SETTINGS_ID } from '../model/types';
 import { useUI } from '../state/ui';
 import { useDocRev } from './hooks';
@@ -12,11 +12,14 @@ import { tk } from './useMobile';
 import { t, issueText, fmtDuration } from '../i18n';
 import { storageFill } from '../game/hub';
 import { depotCap, depotSpec } from '../game/depot';
-import { BUILDINGS, RECIPES, RESOURCES, fmt, itemName, buildingName, shardsFor, recipeName, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER, extractorFor, extractRate, unlockSet, PURITY_KEYS } from '../game/data';
+import { BUILDINGS, RECIPES, RESOURCES, fmt, itemName, buildingName, shardsFor, recipeName, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER, extractorFor, extractRate, unlockSet } from '../game/data';
 import { factoryResult, groupStats, worldFlow, type GroupStats, type Rates } from '../game/calc';
 import type { Issue } from '../game/sim';
-import { nodeBuilding, ports, SMART_SPLITTER, splitRule } from '../game/geometry';
+import { nodeBuilding, ports, SMART_SPLITTER } from '../game/geometry';
 import { flipValve, valveLimit, VALVE_MAX } from '../game/valve';
+import { NumberField } from './NumberField';
+import { BulkEdit, groupName, Purity, SplitRules } from './BulkEdit';
+import { common, groupNodes, patchNodes, withExtractor } from '../game/bulk';
 import { Picker } from './Picker';
 import { buildingRecipeOptions, extractorOptions, fuelOptions, itemOptions, resourceOptions } from './options';
 import { canvasRef } from './CanvasPane';
@@ -29,27 +32,7 @@ import { factoryDocks } from '../game/calc';
 import { dockPlatform, dockPosition, stopsAt } from './trainActions';
 import { trainAnchors } from '../game/trainLink';
 
-export function NumberField({ value, onCommit, min, max, step, disabled, suffix }: {
-  value: number; onCommit(v: number): void; min?: number; max?: number; step?: number; disabled?: boolean; suffix?: string;
-}) {
-  const [s, setS] = useState(String(value));
-  useEffect(() => setS(String(+value.toFixed(4))), [value]);
-  const commit = () => {
-    let v = parseFloat(s.replace(',', '.'));
-    if (!isFinite(v)) { setS(String(value)); return; }
-    if (min !== undefined) v = Math.max(min, v);
-    if (max !== undefined) v = Math.min(max, v);
-    if (v !== value) onCommit(v); else setS(String(+value.toFixed(4)));
-  };
-  return (
-    <span className="numfield">
-      <input value={s} disabled={disabled} inputMode="decimal" step={step}
-        onChange={(e) => setS(e.target.value)} onBlur={commit}
-        onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
-      {suffix && <small>{suffix}</small>}
-    </span>
-  );
-}
+export { NumberField };
 
 export function RateList({ rates, empty, title, action }: { rates: Rates; empty?: string; title?: string; action?: (item: string) => React.ReactNode }) {
   const entries = Object.entries(rates).filter(([, v]) => v > 1e-3).sort((a, b) => b[1] - a[1]);
@@ -148,23 +131,27 @@ export function Inspector() {
   if (selNodes.length === 1 && !selEdges.length) return <aside className="inspector"><NodeEditor n={selNodes[0]} /></aside>;
   if (selEdges.length === 1 && !selNodes.length) return <aside className="inspector"><EdgeEditor e={selEdges[0]} /></aside>;
   if (selNodes.length + selEdges.length > 1) {
+    const groups = groupNodes(selNodes);
+    const one = groups.length === 1 ? groups[0] : undefined;
+    const height = common(selNodes, (n) => n.h || 0);
     const ids = new Set(selNodes.map((n) => n.id));
     const s = groupStats(doc, factoryId, (n) => ids.has(n.id));
     const fr = factoryResult(doc, factoryId);
     const issues = [...ids].flatMap((id) => fr.nodes.get(id)?.issues || []);
     return (
       <aside className="inspector">
-        <h3>{selNodes.length} {t('buildings')} · {selEdges.length} {t('belts')}</h3>
+        <h3>{one ? `${selNodes.length}× ${groupName(one)}` : `${selNodes.length} ${t('buildings')}`} · {selEdges.length} {t('belts')}</h3>
+        {one && <BulkEdit groups={groups} />}
         {!doc.readOnly && (
           <div className="field">
             {selNodes.length > 0 && <>
               <label>{t('assignLine')}</label>
-              <LineSelect factoryId={factoryId} value={undefined} ids={selNodes.map((n) => n.id)} onChange={(lineId) => doc.commit(selNodes.map((n) => ({ t: 'put', e: { ...n, lineId } })))} />
+              <LineSelect factoryId={factoryId} value={undefined} ids={selNodes.map((n) => n.id)} onChange={(lineId) => patchNodes(doc, selNodes, { lineId })} />
             </>}
             {selNodes.length > 0 && <>
               <label title={t('heightHint')}>{t('height')}</label>
-              <NumberField value={selNodes.every((n) => (n.h || 0) === (selNodes[0].h || 0)) ? selNodes[0].h || 0 : 0} step={1} suffix="m"
-                onCommit={(h) => doc.commit(selNodes.map((n) => ({ t: 'put', e: { ...n, h: h || undefined } })))} />
+              <NumberField value={height.value} placeholder={height.mixed ? t('mixed') : undefined} step={1} suffix="m"
+                onCommit={(h) => patchNodes(doc, selNodes, { h: h || undefined })} />
             </>}
             {selEdges.length > 0 && <TierButtons onPick={(tier) => canvasRef.current?.setTier(tier)} current={undefined} fluid={false} />}
             <div className="btnrow">
@@ -177,6 +164,7 @@ export function Inspector() {
             </div>
           </div>
         )}
+        {groups.length > 1 && <BulkEdit groups={groups} />}
         {selNodes.length > 0 && <>
           <h4>{t('issues')}</h4>
           <IssueList issues={issues} max={12} />
@@ -380,17 +368,6 @@ function replaceByExtractor(n: NodeEntity) {
   doc.put({ ...n, kind: 'extractor', building: b, purity: def.noPurity ? undefined : 'normal', clock, rate: undefined, label: undefined });
 }
 
-function Purity({ n, p }: { n: NodeEntity; p(patch: Partial<NodeEntity>): void }) {
-  return (
-    <div className="field"><label>{t('purity')}</label>
-      <div className="seg">{PURITY_KEYS.map((k) => (
-        <button key={k} disabled={doc.readOnly} className={(n.purity || 'normal') === k ? 'on' : ''} title={k === 'variable' ? t('variableHint') : undefined} onClick={() => p({ purity: k })}>{t(k)}</button>
-      ))}</div>
-      {n.purity === 'variable' && <div className="muted small">{t('variableHint')}</div>}
-    </div>
-  );
-}
-
 /** Lagercontainer: Zufluss, Fassungsvermögen der Kette und wann sie voll ist */
 function StorageFillInfo({ n }: { n: NodeEntity }) {
   const f = storageFill(doc, n.factoryId, n.id, factoryResult(doc, n.factoryId));
@@ -483,12 +460,12 @@ function NodeEditor({ n }: { n: NodeEntity }) {
       {n.kind === 'extractor' && (
         <>
           <div className="field"><label>{t('building')}</label>
-            <Picker disabled={ro} value={n.building} options={extractorOptions(set.tier ?? MAX_TIER)} onChange={(building) => p({ building, item: BUILDINGS[building].res?.includes(n.item!) ? n.item : BUILDINGS[building].res?.[0] })} />
+            <Picker disabled={ro} value={n.building} options={extractorOptions(set.tier ?? MAX_TIER)} onChange={(building) => p(withExtractor(building)(n))} />
           </div>
           <div className="field"><label>{t('node')}</label>
             <Picker disabled={ro} value={n.item} options={resourceOptions(n.building!)} onChange={(item) => p({ item })} />
           </div>
-          {!bdef?.noPurity && <Purity n={n} p={p} />}
+          {!bdef?.noPurity && <Purity nodes={[n]} />}
           {n.item && (() => {
             // Mögliche Rate wie im Spiel, dazu die tatsächlich abgenommene Menge (weniger bei Rückstau)
             const max = extractRate(n.building!, n.purity, n.clock ?? 1) * Math.max(1, n.count || 1);
@@ -508,7 +485,7 @@ function NodeEditor({ n }: { n: NodeEntity }) {
               <Picker disabled={ro} value={n.item} options={fuelOptions(n.building!)} onChange={(item) => p({ item })} />
             </div>
           )}
-          {!bdef?.fuel?.length && <Purity n={n} p={p} />}
+          {!bdef?.fuel?.length && <Purity nodes={[n]} />}
         </>
       )}
       {(n.kind === 'source' || n.kind === 'sink') && (
@@ -537,26 +514,7 @@ function NodeEditor({ n }: { n: NodeEntity }) {
         </>
       )}
       {n.kind === 'station' && <StationFields n={n} p={p} />}
-      {n.kind === 'splitter' && n.building === SMART_SPLITTER && (
-        <div className="field"><label title={t('smartHint')}>{t('splitRules')}</label>
-          <div className="grid3">
-            {([1, 2, 3] as const).map((port) => (
-              <label key={port} className="small">{t(port === 1 ? 'front' : port === 2 ? 'left' : 'right')}
-                <select disabled={ro} value={splitRule(n, port)} onChange={(e) => {
-                  const rules: SplitRule[] = [1, 2, 3].map((q) => splitRule(n, q));
-                  rules[port - 1] = e.target.value as SplitRule;
-                  p({ rules });
-                }}>
-                  <option value="any">{t('ruleAny')}</option>
-                  <option value="overflow">{t('ruleOverflow')}</option>
-                  <option value="none">{t('ruleNone')}</option>
-                </select>
-              </label>
-            ))}
-          </div>
-          <div className="muted small">{t('smartHint')}</div>
-        </div>
-      )}
+      {n.kind === 'splitter' && n.building === SMART_SPLITTER && <SplitRules nodes={[n]} />}
       {n.kind === 'valve' && <ValveFields key={n.id} n={n} p={p} />}
       {n.kind === 'storage' && live === 'off' && <StorageFillInfo n={n} />}
       {n.kind === 'depot' && <DepotInfo n={n} live={live !== 'off'} />}

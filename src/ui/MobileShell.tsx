@@ -12,6 +12,8 @@ import { canvasRef } from './CanvasPane';
 import { fitCompact } from './CompactView';
 import { Icon, BrandMark } from './Icon';
 import { Inspector, nodeLabel } from './Inspector';
+import { groupName } from './BulkEdit';
+import { groupNodes } from '../game/bulk';
 import { RoutePanel } from './Routes';
 import { RailPanel } from './RailPlan';
 import { Sidebar } from './Sidebar';
@@ -156,7 +158,8 @@ function SelectionBar() {
     title = `${s?.fluid ? t('pipeLabel') : t('beltLabel')} Mk.${s?.tier ?? es[0].tier ?? '?'}`;
     sub = s ? `${fmt(s.flow)} / ${fmt(s.cap)}/min` : '';
   } else {
-    title = `${ns.length} ${t('buildings')}`;
+    const groups = groupNodes(ns);
+    title = groups.length === 1 ? `${ns.length}× ${groupName(groups[0])}` : `${ns.length} ${t('buildings')}`;
     sub = `${es.length} ${t('belts')}`;
   }
   const c = canvasRef.current, ro = doc.readOnly;
