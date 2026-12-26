@@ -596,3 +596,12 @@ body.list-sorting, body.list-sorting * { cursor: grabbing !important; }
 .rl-train.signal { border-left-color: var(--accent); } .rl-train.enter { border-left-color: #7d8794; } .rl-train.crash { border-left-color: var(--bad); } .rl-train.on { background: var(--panel3); }
 .rl-train-h { display: flex; align-items: center; gap: 4px; } .rl-train-h b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .rl-train > small { display: block; }
 .canvas-hint.on-map { background: rgba(14,16,18,.8); color: var(--text); padding: 3px 8px; }
+
+/* Mehrere Gebäude bearbeiten: je Gebäudeart eine aufklappbare Zeile */
+.bulk { display: flex; flex-direction: column; gap: 3px; }
+.bulk-g.on { background: var(--panel2); border-left: 2px solid var(--accent); }
+.bulk-h { display: flex; align-items: center; gap: 4px; }
+.bulk-t { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; text-align: left; font-size: 12.5px; }
+.bulk-t:disabled { opacity: 1; cursor: default; color: var(--muted); }
+.bulk-t b { min-width: 28px; } .bulk-c { color: var(--muted); font-style: normal; }
+.bulk-f { padding: 0 8px 4px; }
