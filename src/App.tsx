@@ -11,6 +11,7 @@ import { SftImportDialog } from './ui/SftImportDialog';
 import { TrainLinkDialog } from './ui/TrainLinkDialog';
 import { Overview } from './ui/Overview';
 import { GlobalPlan } from './ui/GlobalPlan';
+import { RailPlan } from './ui/RailPlan';
 import { CompactView } from './ui/CompactView';
 import { Recipes } from './ui/Recipes';
 import { WorldPanel } from './ui/WorldPanel';
@@ -52,6 +53,7 @@ export default function App() {
         {view === 'plan' && planMode === 'compact' && <div className="center"><CompactView /></div>}
         {view === 'plan' && !mobile && <Inspector />}
         {view === 'global' && <GlobalPlan />}
+        {view === 'rail' && <RailPlan />}
         {view === 'overview' && <div className="page"><Overview /></div>}
         {view === 'recipes' && <div className="page"><Recipes /></div>}
         {view === 'world' && <div className="page"><WorldPanel /></div>}

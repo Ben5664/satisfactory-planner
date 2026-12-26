@@ -101,6 +101,14 @@
   .gplan-link { flex-wrap: wrap; background: none; border: none; padding: 0; white-space: normal; }
   .gplan-status { background: none; border: none; flex: 1; min-width: 150px; }
 
+  /* Streckenplan */
+  .rl-top { left: 0; right: 0; top: 0; gap: 0; align-items: stretch; }
+  .rl-tools { flex-wrap: nowrap; overflow-x: auto; padding: 8px; scrollbar-width: none; } .rl-tools > * { flex: none; }
+  .rl-tools .primary { order: -1; } .rl-lbl, .rl-seg button:not(.on) span { display: none; } .rl-seg button { min-width: 42px; justify-content: center; }
+  .rl-tools .sim-start { order: -1; }
+  .sim-bar.rl-sim .danger { display: inline-flex; }
+  .rl-msg { margin: 0 8px; }
+
   /* Menü (lange drücken) */
   .ctx-back { display: block; position: fixed; inset: 0; z-index: 49; background: rgba(5,6,8,.6); }
   .ctx-menu { left: 0 !important; right: 0; top: auto !important; bottom: calc(100dvh - var(--app-top, 0px) - var(--app-h, 100dvh)); width: auto; max-height: 80%; overflow: auto; padding: 8px 8px calc(12px + env(safe-area-inset-bottom)); }

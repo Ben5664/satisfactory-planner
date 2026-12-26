@@ -41,9 +41,9 @@ export function stopFlows(r: RouteEntity, rf: RouteFlow | undefined) {
 
 const sum = (r: Rates) => Object.values(r).reduce((a, b) => a + b, 0);
 
-export function newRoute(): RouteEntity {
+export function newRoute(kind?: VehicleKind): RouteEntity {
   const tier = doc.settings().tier ?? MAX_TIER;
-  const vehicle = VEHICLE_KINDS.find((v) => vehicleTier(v) <= tier) || 'train';
+  const vehicle = kind ?? (VEHICLE_KINDS.find((v) => vehicleTier(v) <= tier) || 'train');
   const r: RouteEntity = {
     id: uid(), type: 'route', v: 0, name: `${t('newRoute')} ${doc.routes().length + 1}`, vehicle, count: 1,
     cars: vehicle === 'train' ? 2 : undefined, fluidCars: vehicle === 'train' ? 0 : undefined, locos: vehicle === 'train' ? 1 : undefined,
@@ -102,7 +102,7 @@ export function RoutePanel() {
   );
 }
 
-function RouteEditor({ r, rf }: { r: RouteEntity; rf: RouteFlow | undefined }) {
+export function RouteEditor({ r, rf }: { r: RouteEntity; rf: RouteFlow | undefined }) {
   const ro = doc.readOnly;
   const p = (patch: Partial<RouteEntity>) => doc.patch<RouteEntity>(r.id, patch);
   const tier = doc.settings().tier ?? MAX_TIER;
@@ -116,7 +116,7 @@ function RouteEditor({ r, rf }: { r: RouteEntity; rf: RouteFlow | undefined }) {
   const setVehicle = (v: VehicleKind) => {
     const keep = VEHICLES[v].station === station;
     p({
-      vehicle: v, stops: keep ? r.stops : [],
+      vehicle: v, stops: keep ? r.stops : [], goods: v === 'train' ? r.goods : undefined,
       cars: v === 'train' ? r.cars ?? 2 : undefined, fluidCars: v === 'train' ? r.fluidCars ?? 0 : undefined, locos: v === 'train' ? r.locos ?? 1 : undefined, fixedCars: v === 'train' ? r.fixedCars : undefined,
     });
   };
@@ -125,7 +125,13 @@ function RouteEditor({ r, rf }: { r: RouteEntity; rf: RouteFlow | undefined }) {
     const j = i + d;
     if (j < 0 || j >= s.length) return;
     [s[i], s[j]] = [s[j], s[i]];
-    p({ stops: s });
+    // Von Hand eingetragene Güter hängen am Halt, nicht an seiner Nummer
+    const at = (k: number) => (k === i ? j : k === j ? i : k);
+    p({ stops: s, goods: r.goods?.map((g) => ({ ...g, from: at(g.from), to: at(g.to) })) });
+  };
+  const removeStop = (i: number) => {
+    const at = (k: number) => (k > i ? k - 1 : k), goods = r.goods?.filter((g) => g.from !== i && g.to !== i).map((g) => ({ ...g, from: at(g.from), to: at(g.to) }));
+    p({ stops: r.stops.filter((_, k) => k !== i), goods: goods?.length ? goods : undefined });
   };
   const show = (s: RouteStop) => {
     const ui = useUI.getState();
@@ -206,7 +212,7 @@ function RouteEditor({ r, rf }: { r: RouteEntity; rf: RouteFlow | undefined }) {
                   <span className="stop-btns">
                     <button className="icon" title={t('moveUp')} disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
                     <button className="icon" title={t('moveDown')} disabled={i === r.stops.length - 1} onClick={() => move(i, 1)}>↓</button>
-                    <button className="icon" title={t('delete')} onClick={() => p({ stops: r.stops.filter((_, k) => k !== i) })}><Icon name="close" /></button>
+                    <button className="icon" title={t('delete')} onClick={() => removeStop(i)}><Icon name="close" /></button>
                   </span>
                 )}
               </div>

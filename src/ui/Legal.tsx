@@ -58,7 +58,7 @@ function Impressum() {
       <p>
         Rezepte und Gebäudedaten: <a href="https://github.com/greeny/SatisfactoryTools" target="_blank" rel="noreferrer">greeny/SatisfactoryTools</a>.
         Deutsche Bezeichnungen: <a href="https://github.com/PhysoxNB/SatisFacts" target="_blank" rel="noreferrer">PhysoxNB/SatisFacts</a>.
-        Item- und Gebäudesymbole stammen aus dem Spiel (© Coffee Stain Studios AB), bezogen über SatisfactoryTools.
+        Item- und Gebäudesymbole stammen aus dem Spiel (© Coffee Stain Studios AB), bezogen über SatisfactoryTools. Die Weltkarte im Reiter Strecken stammt ebenfalls aus dem Spiel (© Coffee Stain Studios AB), bezogen über das Satisfactory Wiki.
         Alle Angaben ohne Gewähr.
       </p>
       <h2>Haftung für Links</h2>

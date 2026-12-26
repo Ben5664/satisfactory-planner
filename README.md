@@ -61,6 +61,18 @@ python3 scripts/build_data.py data1.0.json item_display_names_de.json src/data/g
 | Ansicht anpassen | F |
 | Fabriken sortieren | Fabrik in der Liste links gedrückt halten und an die gewünschte Stelle ziehen (Esc bricht ab) |
 
+### Strecken: Gleise, Signale und fahrende Züge
+
+Der Reiter **Strecken** zeigt alle Bahnhöfe aus den Fabriken in echten Metern, wahlweise auf dem Raster oder auf der Spielkarte.
+
+- **Strecke planen** verbindet die Bahnhöfe automatisch: als *Ring* durch alle Halte oder *je Route* auf kürzestem Weg. Ohne Zugrouten werden alle Bahnhöfe verbunden.
+- **Signale setzen** plant Block- und Pfadsignale auf der vorhandenen Strecke, auch auf selbst gezeichneten Gleisen. Blocksignale (rund) teilen die Strecke, Pfadsignale (Raute) sichern Weichen und Kreuzungen.
+- **Von Hand**: Werkzeuge für Gleis, Blocksignal, Pfadsignal und Entfernen. Fabriken lassen sich ziehen und mit `R` drehen oder über Koordinaten setzen (Spielkoordinate geteilt durch 100).
+- **Züge und Güter**: Was die Frachtplattformen laden, fährt mit. Weitere Güter trägt man je Route von Hand ein.
+- **Simulieren** lässt die Züge fahren (1× bis 60×), mit Halten, Signalen, Ladung und Warnung bei Zusammenstoß oder gegenseitiger Blockade.
+
+Vereinfacht: Die Strecke ist eben (keine Steigungen, Kreuzungen auf gleicher Höhe), und die Lok fährt immer vorwärts. Der Rechenkern liegt in `src/game/rail/`.
+
 ### Handy und Tablet
 
 Auf schmalen Bildschirmen (und Handys quer) erscheint die mobile Ansicht: Reiter unten, Listen, Palette und Inspektor als Blatt über dem Plan.

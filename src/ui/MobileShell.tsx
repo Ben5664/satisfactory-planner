@@ -13,6 +13,7 @@ import { fitCompact } from './CompactView';
 import { Icon, BrandMark } from './Icon';
 import { Inspector, nodeLabel } from './Inspector';
 import { RoutePanel } from './Routes';
+import { RailPanel } from './RailPlan';
 import { Sidebar } from './Sidebar';
 import { LangSwitch } from './TopBar';
 import { leaveWorld } from './worldActions';
@@ -23,7 +24,7 @@ import { leaveWorld } from './worldActions';
  */
 
 const VIEWS: [View, string, () => string][] = [
-  ['plan', 'flow', () => t('plan')], ['global', 'world', () => t('global')], ['overview', 'chart', () => t('overview')],
+  ['plan', 'flow', () => t('plan')], ['global', 'world', () => t('global')], ['rail', 'track', () => t('rail')], ['overview', 'chart', () => t('overview')],
   ['recipes', 'unlock', () => t('mUnlocks')], ['world', 'users', () => t('mWorld')],
 ];
 
@@ -96,6 +97,7 @@ export function MobileChrome() {
       {sheet === 'build' && <SheetBox title={t('mBuild')} modal><Sidebar part="build" /></SheetBox>}
       {sheet === 'details' && view === 'plan' && <Details />}
       {sheet === 'routes' && view === 'global' && <SheetBox title={t('routes')}><RoutePanel /></SheetBox>}
+      {sheet === 'rail' && view === 'rail' && <SheetBox title={t('rlPlanBtn')}><RailPanel /></SheetBox>}
       {sheet === 'more' && <More />}
       <Toast />
       {view === 'plan' && !sheet && <FirstHelp />}
