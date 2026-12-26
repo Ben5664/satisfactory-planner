@@ -520,6 +520,13 @@ li.stop-route .grow { white-space: normal; }
 .planner .per-machine span { display: inline-flex; align-items: center; gap: 4px; }
 .planner .per-machine b { color: var(--text); font-weight: 600; }
 .planner .rate .range { display: block; }
+.planner .recipe-pick { display: inline-block; width: min(300px, 100%); vertical-align: middle; }
+.planner .recipe-pick .picker-btn { padding: 3px 8px; } .planner .recipe-pick .picker-btn::after { content: '▾'; margin-left: auto; padding-left: 8px; color: var(--muted); }
+.planner .recipe-pick.on .picker-btn { border-color: var(--accent); }
+.planner .recipe-pick .picker-list { min-width: min(440px, 80vw); }
+.planner .recipe-pick .picker-opt small { margin-left: 0; padding-left: 25px; width: 100%; white-space: normal; }
+.chosen-recipes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.chosen-recipes .chip .x { padding: 0 4px; min-height: 0; }
 
 /* Simulation: Start in der Kopfzeile, Steuerung über dem Plan */
 .tools .sim-start { font-family: var(--font-cond); font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--good); border-color: rgba(92,201,123,.45); white-space: nowrap; }

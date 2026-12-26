@@ -3,6 +3,7 @@
 Kollaborativer Fabrikplaner für **Satisfactory 1.x** im Browser.
 
 - **Automatische Planung:** Ziel-Items pro Minute angeben → optimale Produktionskette (lineare Optimierung) mit freigeschalteten Alternativrezepten, wahlweise auf wenig Rohstoffe, Strom oder Gebäude optimiert, Taktrate bis 250 % (Power Shards).
+- **Rezepte selbst wählen:** Im Ergebnis der automatischen Planung lässt sich je Produkt ein anderes freigeschaltetes Rezept wählen (z. B. Standard statt Alternative); der Plan wird sofort neu berechnet.
 - **Beste Fabrik aus Vorkommen:** Rohstoff, Reinheit und Anzahl der Vorkommen angeben → größte mögliche Menge eines Produkts, oder Vorschläge, welche Produkte sich lohnen (nach AWESOME-Punkten). Jedes Vorkommen bekommt genau einen Miner.
 - **Interaktiver Editor:** Maschinen-Gruppen frei verschieben, verbinden, Anzahl/Taktrate/Somersloops/Rezept ändern. Flüsse, Engpässe, Überschüsse, Band-/Rohrstufe und Strom werden live neu berechnet.
 - **Maßstabsgetreu:** 1 m Raster, Fundamentlinien alle 8 m, Gebäude in echter Grundfläche (Werte aus den Spieldaten).

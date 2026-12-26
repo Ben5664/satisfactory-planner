@@ -6,15 +6,15 @@ import { useUI } from '../state/ui';
 import { t } from '../i18n';
 import { isMobile } from './useMobile';
 import { Picker } from './Picker';
-import { itemOptions, nodeOptions, targetOptions } from './options';
+import { itemOptions, nodeOptions, recipeListOptions, targetOptions } from './options';
 import { NumberField } from './Inspector';
 import { perfectRate, ratioSuggestions, bestIn, utilAt } from '../game/ratio';
-import { solvePlan, solveScaled, suggestProducts, type PlanResult, type PlanRequest, type Suggestion } from '../game/solver';
+import { recipeChoices, solvePlan, solveScaled, suggestProducts, type PlanResult, type PlanRequest, type Suggestion } from '../game/solver';
 import { assignNodes, nodeSupply, nodeYield, type NodeOptions, type NodeUse, type ResourceNodes } from '../game/nodes';
 import { factoryResult, factoryIO, worldFlow } from '../game/calc';
 import { uid, type FactoryEntity, type FactoryLinkEntity, type NodeEntity } from '../model/types';
 import { buildFromPlan, LINE_COLORS, newLine } from '../game/layout';
-import { BUILDINGS, BELTS, PIPES, fmt, itemName, buildingName, machinePower, FOUNDATION, MAX_TIER, maxBelt, maxPipe, extractorFor, extractRate, buildingUnlocked, isFluid, unlockSet, PURITY_KEYS, type Purity } from '../game/data';
+import { BUILDINGS, BELTS, PIPES, fmt, itemName, recipeName, buildingName, machinePower, FOUNDATION, MAX_TIER, maxBelt, maxPipe, extractorFor, extractRate, buildingUnlocked, isFluid, unlockSet, PURITY_KEYS, type Purity } from '../game/data';
 import { footprint, PRESSURIZER } from '../game/geometry';
 import { canvasRef } from './CanvasPane';
 import { STATUS_STYLE, statusLabel } from './factoryStatus';
@@ -97,6 +97,8 @@ export function Planner() {
   const [asLine, setAsLine] = useState(true);
   const [lineName, setLineName] = useState('');
   const [res, setRes] = useState<PlanResult | null>(null);
+  /** Von Hand gewählte Rezepte: Hauptprodukt → Rezept */
+  const [chosen, setChosen] = useState<Record<string, string>>({});
   /** Maximieren: die gerechnete Anfrage, die gewählte Menge des ersten Max-Ziels und der Plan dafür */
   const [maxReq, setMaxReq] = useState<PlanRequest | null>(null);
   const [adjRate, setAdjRate] = useState<number | null>(null);
@@ -116,38 +118,61 @@ export function Planner() {
     setNodes(next);
   };
   const resultTop = useRef<HTMLDivElement>(null);
-  const reset = (r: PlanResult | null, req: PlanRequest | null) => {
+  const scrollToResult = () => {
     // Mobile Ansicht: Das Ergebnis steht unter den Eingaben statt daneben
     if (isMobile()) setTimeout(() => resultTop.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  };
+  const reset = (r: PlanResult | null, req: PlanRequest | null) => {
     setRes(r);
     setMaxReq(r?.ok && r.maxT ? req : null);
     setAdjRate(null); setAdj(null);
   };
+  const request = (goal: Row[], picks = chosen): PlanRequest => {
+    const given = nodes.filter((n) => n.item);
+    return { targets: goal, inputs, alts: unlockSet(doc.settings()), objective, tier, chosen: picks, ...(given.length ? { nodes: nodeSupply(given, nodeOpt), mineOthers } : {}) };
+  };
   const calc = (goal = targets) => {
     const given = nodes.filter((n) => n.item);
-    const req: PlanRequest = { targets: goal, inputs, alts: unlockSet(doc.settings()), objective, tier, ...(given.length ? { nodes: nodeSupply(given, nodeOpt), mineOthers } : {}) };
+    const req = request(goal);
+    scrollToResult();
     setMineSet(given.length ? { nodes: given, o: nodeOpt } : null);
     if (given.length && !goal.some((x) => x.item)) { setIdeas(suggestProducts(req)); reset(null, null); return; }
     reset(solvePlan(req), req);
   };
   const suggest = () => {
-    const given = nodes.filter((n) => n.item);
-    setIdeas(suggestProducts({ targets: [], inputs, alts: unlockSet(doc.settings()), objective, tier, nodes: nodeSupply(given, nodeOpt), mineOthers }));
+    setIdeas(suggestProducts(request([])));
+    scrollToResult();
     reset(null, null);
+  };
+  /** Rezepte geändert: sofort neu rechnen; eine angepasste Menge beim Maximieren bleibt erhalten */
+  const changeRecipes = (picks: Record<string, string>) => {
+    setChosen(picks);
+    if (!res) return;
+    const given = nodes.filter((n) => n.item);
+    const req = request(targets, picks);
+    const r = solvePlan(req);
+    setMineSet(given.length ? { nodes: given, o: nodeOpt } : null);
+    reset(r, req);
+    if (adjRate !== null && r.ok && r.maxT) adjust(req, r, adjRate);
   };
   const takeIdea = (item: string) => { const goal: Row[] = [{ item, rate: 1, max: true }]; setTargets(goal); calc(goal); };
   // Erstes Maximierungsziel: daran wird die Menge angepasst (weitere Max-Ziele im Verhältnis)
-  const mainMax = maxReq?.targets.find((x) => x.max && x.item);
-  const mainW = mainMax ? Math.max(0, mainMax.rate || 1) : 1;
+  const mainOf = (req: PlanRequest | null) => {
+    const goal = req?.targets.find((x) => x.max && x.item);
+    return { goal, w: goal ? Math.max(0, goal.rate || 1) : 1 };
+  };
+  const { goal: mainMax, w: mainW } = mainOf(maxReq);
   const maxRate = res?.maxT !== undefined ? res.maxT * mainW : 0;
-  const setAdjust = (v: number | null) => {
-    if (!maxReq || !res || v === null || Math.abs(v - maxRate) < 1e-6) { setAdjRate(null); setAdj(null); return; }
+  const adjust = (req: PlanRequest | null, r: PlanResult | null, v: number | null) => {
+    const w = mainOf(req).w, top = (r?.maxT ?? 0) * w;
+    if (!req || !r || v === null || Math.abs(v - top) < 1e-6) { setAdjRate(null); setAdj(null); return; }
     setAdjRate(v);
     // Bis zum Maximum: den Max-Plan einfach verkleinern (gleiche Rezepte, Verhältnisse bleiben exakt);
     // darüber oder mit weiteren festen Zielen neu rechnen
-    const onlyMax = !maxReq.targets.some((x) => x.item && !x.max);
-    setAdj(onlyMax && v <= maxRate + 1e-9 ? scalePlan(res, v / maxRate) : solveScaled(maxReq, v / mainW));
+    const onlyMax = !req.targets.some((x) => x.item && !x.max);
+    setAdj(onlyMax && v <= top + 1e-9 ? scalePlan(r, v / top) : solveScaled(req, v / w));
   };
+  const setAdjust = (v: number | null) => adjust(maxReq, res, v);
   /** Plan, der angezeigt und gebaut wird: angepasst oder das Ergebnis */
   const plan = adj?.ok ? adj : res;
   const insert = () => {
@@ -299,6 +324,7 @@ export function Planner() {
             {!res && ideas && <Ideas list={ideas} pick={takeIdea} />}
             {res && ideas && <button className="link back" onClick={() => reset(null, null)}>← {t('backToSuggest')}</button>}
             {res && !res.ok && <div className="warn">{res.message}</div>}
+            {(res || ideas) && <ChosenRecipes chosen={chosen} plan={plan} change={changeRecipes} />}
             {res?.ok && res.maxT !== undefined && mainMax && (
               <MaxBox clock={maxClock / 100} res={res} adj={adj} maxRate={maxRate} adjRate={adjRate} item={mainMax.item} avail={[...maxReq!.inputs, ...Object.entries(maxReq!.nodes || {}).map(([item, rate]) => ({ item, rate, node: true }))].filter((x) => x.item && x.rate > 0)} setAdjust={setAdjust} others={maxReq!.targets.filter((x) => x.max && x.item && x !== mainMax).map((x) => ({ item: x.item, w: Math.max(0, x.rate || 1) / mainW }))} />
             )}
@@ -311,15 +337,23 @@ export function Planner() {
                   {gen > 0 && <div><small>{t('balance')}</small><b className={gen >= use ? 'good' : 'bad'}>{gen >= use ? '+' : '−'}{fmt(Math.abs(gen - use))} MW</b></div>}
                 </div>
                 <h4>{t('resultMachines')}</h4>
-                <table className="tbl">
+                {res.recipes.some((r) => !isGenRecipe(r.recipe) && recipeChoices(request(targets), recipeDef(r.recipe)!.out[0][0]).length > 1) && <div className="muted small">{t('recipeChangeHint')}</div>}
+                <table className="tbl plan-recipes">
                   <tbody>
-                    {[...res.recipes].sort((a, b) => +isGenRecipe(b.recipe) - +isGenRecipe(a.recipe) || recipeDef(a.recipe)!.b.localeCompare(recipeDef(b.recipe)!.b)).map((r) => {
+                    {[...res.recipes].sort((a, b) => +isGenRecipe(b.recipe) - +isGenRecipe(a.recipe) || recipeDef(a.recipe)!.b.localeCompare(recipeDef(b.recipe)!.b) || itemName(recipeDef(a.recipe)!.out[0][0]).localeCompare(itemName(recipeDef(b.recipe)!.out[0][0]))).map((r) => {
                       const m = Math.ceil(r.machines / (maxClock / 100) - 1e-6);
                       const def = recipeDef(r.recipe)!;
+                      const main = def.out[0][0];
+                      const choices = isGenRecipe(r.recipe) ? [] : recipeChoices(request(targets), main);
                       return (
                         <tr key={r.recipe}>
                           <td>
-                            <ItemIcon id={isGenRecipe(r.recipe) ? def.b : def.out[0][0]} size={18} />{planRecipeName(r.recipe)}{def.alt && <span className="tag">ALT</span>}{isGenRecipe(r.recipe) && <small className="muted"> · +{fmt(def.out[0][1] * r.machines)} MW</small>}
+                            {choices.length > 1
+                              ? <span className={'recipe-pick' + (chosen[main] ? ' on' : '')} title={t('recipeChange')}>
+                                  <Picker value={r.recipe} options={recipeListOptions(choices)} onChange={(id) => changeRecipes({ ...chosen, [main]: id })} />
+                                </span>
+                              : <><ItemIcon id={isGenRecipe(r.recipe) ? def.b : main} size={18} />{planRecipeName(r.recipe)}</>}
+                            {def.alt && <span className="tag">ALT</span>}{isGenRecipe(r.recipe) && <small className="muted"> · +{fmt(def.out[0][1] * r.machines)} MW</small>}
                             {/* Ausgabe je Maschine (bei der angezeigten Taktrate) und gesamt */}
                             <div className="per-machine">
                               {def.out.filter(([it]) => !isPowerItem(it)).map(([it, a]) => {
@@ -366,6 +400,27 @@ export function Planner() {
           </section>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Von Hand gewählte Rezepte mit Zurücknehmen; bleibt auch sichtbar, wenn der Plan damit nicht aufgeht */
+function ChosenRecipes({ chosen, plan, change }: { chosen: Record<string, string>; plan: PlanResult | null; change(c: Record<string, string>): void }) {
+  const list = Object.entries(chosen);
+  if (!list.length) return null;
+  return (
+    <div className="chosen-recipes">
+      <small className="muted">{t('recipesChanged')}</small>
+      {list.map(([item, id]) => {
+        const idle = !!plan?.ok && !plan.recipes.some((r) => r.recipe === id);
+        return (
+          <span key={item} className={'chip' + (idle ? ' muted' : '')}>
+            <ItemIcon id={item} size={16} />{recipeName(id)}{idle && ` (${t('recipeIdle')})`}
+            <button className="x" title={t('recipeAuto')} aria-label={`${t('recipeAuto')}: ${itemName(item)}`} onClick={() => change(Object.fromEntries(list.filter(([it]) => it !== item)))}>×</button>
+          </span>
+        );
+      })}
+      {list.length > 1 && <button className="link" onClick={() => change({})}>{t('recipesReset')}</button>}
     </div>
   );
 }

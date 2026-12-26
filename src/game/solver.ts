@@ -1,5 +1,5 @@
 import solver from 'javascript-lp-solver';
-import { GAME, ITEMS, RECIPES, RESOURCES, MAM_RECIPE, recipeUnlocked, buildingUnlocked, itemName, fmt, type RecipeDef } from './data';
+import { GAME, ITEMS, RECIPES, PRODUCERS, RESOURCES, MAM_RECIPE, recipeUnlocked, buildingUnlocked, itemName, fmt, type RecipeDef } from './data';
 import { isPowerItem, genRecipe, genRecipeFor, parsePowerItem, targetName, WATER } from './power';
 
 export interface PlanTarget {
@@ -25,6 +25,11 @@ export interface PlanRequest {
   alts: Set<string>;
   /** Ausgeschlossene Rezepte */
   blocked?: Set<string>;
+  /**
+   * Von Hand gewähltes Rezept je Hauptprodukt: andere Rezepte mit diesem Hauptprodukt entfallen (Nebenprodukte bleiben).
+   * Der übrige Plan behält möglichst seine Rezepte.
+   */
+  chosen?: Record<string, string>;
   /** Optimierungsziel */
   objective: 'resources' | 'power' | 'buildings';
   /** Rohstoffe, die nicht abgebaut werden dürfen (nur über inputs) */
@@ -79,13 +84,44 @@ function fixedTargets(req: PlanRequest, T = 0): Record<string, number> {
   return m;
 }
 
+/** Darf der Planer dieses Rezept nutzen (freigeschaltet, nicht ausgeschlossen)? Ohne Rücksicht auf chosen. */
+function recipeAllowed(req: PlanRequest, id: string): boolean {
+  const r = RECIPES[id];
+  if (!r || (r.alt && !MAM_RECIPE[id] && !req.alts.has(id))) return false;
+  if (req.blocked?.has(id)) return false;
+  if (req.tier !== undefined && !recipeUnlocked(id, req.tier, req.alts)) return false;
+  // Angegebene Vorkommen sind die Grenze: nicht über den Konverter aus beliebig viel anderem Rohstoff umgehen
+  return !(req.nodes && req.mineOthers && req.nodes[r.out[0][0]]);
+}
+
+/** Rezepte, zwischen denen man im Plan für ein Produkt wählen kann: Standardrezepte zuerst */
+export function recipeChoices(req: PlanRequest, item: string): string[] {
+  // Rohstoffe werden abgebaut; der Konverter springt nur ein, wo das nicht reicht
+  if (RESOURCES.includes(item)) return [];
+  return (PRODUCERS[item] || []).filter((id) => RECIPES[id].out[0][0] === item && recipeAllowed(req, id))
+    .sort((a, b) => +RECIPES[a].alt - +RECIPES[b].alt);
+}
+
+/** Anfrage für einen Rechenschritt. keep: für diese Hauptprodukte nur die genannten Rezepte */
+interface Step extends PlanRequest { keep?: Record<string, Set<string>> }
+
+/** Gewählte Rezepte, die es in dieser Welt (noch) gibt */
+const validPicks = (req: PlanRequest) => Object.entries(req.chosen || {}).filter(([item, id]) => RECIPES[id]?.out[0][0] === item && recipeAllowed(req, id));
+
+/** Rezepte eines Plans je Hauptprodukt */
+function recipesOf(plan: PlanResult): Record<string, Set<string>> {
+  const keep: Record<string, Set<string>> = {};
+  for (const { recipe } of plan.recipes) if (RECIPES[recipe]) (keep[RECIPES[recipe].out[0][0]] ||= new Set()).add(recipe);
+  return keep;
+}
+
 interface Model {
   variables: Record<string, Record<string, number>>;
   constraints: Record<string, { min?: number; max?: number }>;
   items: Set<string>;
 }
 
-function buildModel(req: PlanRequest, targetMap: Record<string, number>): Model | PlanResult {
+function buildModel(req: Step, targetMap: Record<string, number>): Model | PlanResult {
   const variables: Record<string, Record<string, number>> = {};
   const constraints: Record<string, { min?: number; max?: number }> = {};
   const items = new Set<string>([...Object.keys(targetMap), ...req.targets.filter((t) => t.item).map((t) => t.item)]);
@@ -102,12 +138,10 @@ function buildModel(req: PlanRequest, targetMap: Record<string, number>): Model 
     variables['r_' + id] = v;
   };
   for (const [id, r] of Object.entries(RECIPES)) {
-    if (r.alt && !MAM_RECIPE[id] && !req.alts.has(id)) continue;
-    if (req.blocked?.has(id)) continue;
-    if (req.tier !== undefined && !recipeUnlocked(id, req.tier, req.alts)) continue;
+    if (!recipeAllowed(req, id)) continue;
+    const pick = req.chosen?.[r.out[0][0]];
+    if (pick ? pick !== id : req.keep?.[r.out[0][0]]?.has(id) === false) continue;
     if (r.out.some(([it]) => noOwn.has(it))) continue;
-    // Angegebene Vorkommen sind die Grenze: nicht über den Konverter aus beliebig viel anderem Rohstoff umgehen
-    if (req.nodes && req.mineOthers && req.nodes[r.out[0][0]]) continue;
     addRecipe(id, r);
   }
   // Strom als Ziel: der gewählte Generator mit seinem Brennstoff (und Wasser) als Rezept
@@ -149,10 +183,12 @@ function buildModel(req: PlanRequest, targetMap: Record<string, number>): Model 
   return { variables, constraints, items };
 }
 
+const CHOSEN_FAILS = 'Mit den geänderten Rezepten nicht herstellbar. Nimm eine der Änderungen zurück oder wähle ein anderes Rezept.';
+
 /** Vorkommen angegeben, aber es fehlen Rohstoffe oder Menge: sagen, welche */
-function missingNodes(req: PlanRequest): string | undefined {
+function missingNodes(req: Step): string | undefined {
   if (!req.nodes) return undefined;
-  const all = solvePlan({ ...req, nodes: undefined, targets: req.targets.map((t) => (t.max ? { item: t.item, rate: Math.max(0, t.rate || 1) } : t)), scarce: true });
+  const all = solveStep({ ...req, keep: undefined, nodes: undefined, targets: req.targets.map((t) => (t.max ? { item: t.item, rate: Math.max(0, t.rate || 1) } : t)), scarce: true });
   if (!all.ok) return undefined;
   const none = Object.keys(all.mined).filter((it) => it !== WATER && !req.nodes![it] && !req.mineOthers);
   const goal = req.targets.filter((t) => t.item).map((t) => targetName(t.item)).join(', ');
@@ -163,9 +199,11 @@ function missingNodes(req: PlanRequest): string | undefined {
 }
 
 /** Häufigster Grund für „nicht lösbar“: für ein Ziel ist gar kein Rezept freigeschaltet */
-function infeasible(req: PlanRequest, variables: Model['variables'], targetMap: Record<string, number>): PlanResult {
+function infeasible(req: Step, variables: Model['variables'], targetMap: Record<string, number>): PlanResult {
   const raw = missingNodes(req);
   if (raw) return fail(raw);
+  // Ohne die gewählten Rezepte ging es (siehe solvePlan)
+  if (Object.keys(req.chosen || {}).length) return fail(CHOSEN_FAILS);
   const missing = [...new Set([...Object.keys(targetMap), ...req.targets.filter((t) => t.max).map((t) => t.item)])].map((it) => (isPowerItem(it) ? parsePowerItem(it).fuel : it))
     .filter((it) => it && !RESOURCES.includes(it) && !req.inputs.some((x) => x.item === it && x.rate > 0) && !Object.keys(variables).some((k) => k.startsWith('r_') && (variables[k]['i_' + it] || 0) > 0));
   const hint = missing.length ? ` Kein freigeschaltetes Rezept für: ${missing.map(itemName).join(', ')} (evtl. Alternativrezept nötig).` : '';
@@ -191,7 +229,7 @@ export interface Suggestion { item: string; rate: number; /** AWESOME-Punkte pro
  * Item die größtmögliche Menge und sortiert nach AWESOME-Punkten pro Minute – dem Wert im Spiel.
  */
 export function suggestProducts(req: PlanRequest): Suggestion[] {
-  const base: PlanRequest = { ...req, scarce: true, targets: [] };
+  const base: PlanRequest = { ...req, chosen: Object.fromEntries(validPicks(req)), scarce: true, targets: [] };
   const m = buildModel(base, {});
   if ('ok' in m) return [];
   // Nur Rezepte, deren Zutaten sich aus dem Vorhandenen überhaupt herstellen lassen
@@ -221,10 +259,28 @@ export function suggestProducts(req: PlanRequest): Suggestion[] {
 }
 
 /**
- * Plant eine Fabrik. Ziele mit max: zuerst die größtmögliche Menge bestimmen (begrenzt durch die
- * Inputs), dann für genau diese Menge den sparsamsten Plan rechnen.
+ * Plant eine Fabrik. Von Hand gewählte Rezepte werden nacheinander in den besten Plan eingesetzt: Alles andere
+ * behält seine Rezepte, sonst würde der Planer das gewählte Rezept oft über andere Vorprodukte umgehen.
+ * Geht das nicht auf, darf er den Rest frei wählen.
  */
 export function solvePlan(req: PlanRequest): PlanResult {
+  let plan = solveStep({ ...req, chosen: undefined });
+  const chosen: Record<string, string> = {};
+  for (const [item, id] of validPicks(req)) {
+    if (!plan.ok) break;
+    chosen[item] = id;
+    const step: Step = { ...req, chosen: { ...chosen } };
+    const same = solveStep({ ...step, keep: recipesOf(plan) });
+    plan = same.ok ? same : solveStep(step);
+  }
+  return plan;
+}
+
+/**
+ * Ein Rechenschritt. Ziele mit max: zuerst die größtmögliche Menge bestimmen (begrenzt durch die
+ * Inputs), dann für genau diese Menge den sparsamsten Plan rechnen.
+ */
+function solveStep(req: Step): PlanResult {
   if (!req.targets.some((t) => t.max && t.item)) return solveFixed(req, fixedTargets(req));
   const scarce = { ...req, scarce: true };
   const base = fixedTargets(req);
@@ -234,7 +290,7 @@ export function solvePlan(req: PlanRequest): PlanResult {
   if (!sol.feasible) return infeasible(req, m.variables, base);
   const t = sol.T;
   if (!sol.bounded) return fail('Nichts begrenzt die Menge: Trage ein Vorkommen oder einen festen Input ein, der nicht selbst hergestellt werden darf.');
-  if (t < 1e-6) return { ...infeasible(req, m.variables, base), message: missingNodes(req) ?? 'Mit diesen Inputs lässt sich nichts davon herstellen. Prüfe, ob alle nötigen Vorprodukte als Input oder per Abbau verfügbar sind.' };
+  if (t < 1e-6) return { ...infeasible(req, m.variables, base), message: missingNodes(req) ?? (Object.keys(req.chosen || {}).length ? CHOSEN_FAILS : 'Mit diesen Inputs lässt sich nichts davon herstellen. Prüfe, ob alle nötigen Vorprodukte als Input oder per Abbau verfügbar sind.') };
   // Stufe 2: für (knapp unter) dem Maximum den sparsamsten Plan
   const res = solveFixed(scarce, fixedTargets(req, t * (1 - 1e-7)));
   if (!res.ok) return res;
@@ -254,10 +310,17 @@ export function solveScaled(req: PlanRequest, T: number): PlanResult {
     targets: req.targets.map((x) => (x.max ? { item: x.item, rate: Math.max(0, x.rate || 1) * T } : x)),
     inputs: req.inputs.map((i) => ({ ...i, own: ownOf(req, i) })),
   };
-  return solveFixed(fixed, fixedTargets(fixed));
+  const step: Step = { ...fixed, chosen: Object.fromEntries(validPicks(req)) };
+  if (Object.keys(step.chosen!).length) {
+    // Gleiche Rezepte wie im Plan mit den gewählten Rezepten
+    const plan = solvePlan(req);
+    const same = plan.ok ? solveFixed({ ...step, keep: recipesOf(plan) }, fixedTargets(fixed)) : plan;
+    if (same.ok) return same;
+  }
+  return solveFixed(step, fixedTargets(fixed));
 }
 
-function solveFixed(req: PlanRequest, targetMap: Record<string, number>): PlanResult {
+function solveFixed(req: Step, targetMap: Record<string, number>): PlanResult {
   if (!Object.keys(targetMap).length) return fail('Kein Ziel angegeben');
   const m = buildModel(req, targetMap);
   if ('ok' in m) return m;
