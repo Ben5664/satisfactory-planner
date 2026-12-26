@@ -24,7 +24,7 @@ SIZE = {
     "Desc_GeneratorCoal_C": (10, 26), "Desc_GeneratorFuel_C": (20, 20), "Desc_GeneratorNuclear_C": (36, 43),
     "Desc_GeneratorBiomass_Automated_C": (8, 8), "Desc_GeneratorGeoThermal_C": (20, 19),
     "Desc_ResourceSink_C": (16, 14), "Desc_StorageContainerMk1_C": (5, 10), "Desc_StorageContainerMk2_C": (5, 10),
-    "Desc_IndustrialTank_C": (14, 14), "Desc_PipeStorageTank_C": (6, 6),
+    "Desc_CentralStorage_C": (5, 10), "Desc_IndustrialTank_C": (14, 14), "Desc_PipeStorageTank_C": (6, 6),
     "Desc_ConveyorAttachmentSplitter_C": (2, 2), "Desc_ConveyorAttachmentMerger_C": (2, 2), "Desc_PipelineJunction_Cross_C": (4, 4), "Desc_Valve_C": (2, 2),
     # Transport: Bahnhof und Plattformen 34 m quer zum Gleis, 16 m entlang des Gleises (Gleis läuft in x-Richtung)
     "Desc_TrainStation_C": (34, 16), "Desc_TrainDockingStation_C": (34, 16), "Desc_TrainDockingStationLiquid_C": (34, 16),
@@ -41,6 +41,7 @@ PORTS = {
     "Desc_GeneratorCoal_C": (1, 1, 0, 0), "Desc_GeneratorFuel_C": (0, 1, 0, 0), "Desc_GeneratorNuclear_C": (1, 1, 1, 0),
     "Desc_GeneratorBiomass_Automated_C": (1, 0, 0, 0), "Desc_GeneratorGeoThermal_C": (0, 0, 0, 0),
     "Desc_ResourceSink_C": (1, 0, 0, 0), "Desc_StorageContainerMk1_C": (1, 0, 1, 0), "Desc_StorageContainerMk2_C": (2, 0, 2, 0),
+    "Desc_CentralStorage_C": (1, 0, 0, 0),
     "Desc_PipeStorageTank_C": (0, 1, 0, 1), "Desc_IndustrialTank_C": (0, 1, 0, 1),
     "Desc_ConveyorAttachmentSplitter_C": (1, 0, 3, 0), "Desc_ConveyorAttachmentMerger_C": (3, 0, 1, 0), "Desc_PipelineJunction_Cross_C": (0, 1, 0, 3), "Desc_Valve_C": (0, 1, 0, 1),
     # Transport (Anschlüsse liegen wie im Spiel, siehe geometry.ts stationPorts)
@@ -106,7 +107,7 @@ for cls in list(used) + ["Desc_MinerMk1_C", "Desc_MinerMk2_C", "Desc_MinerMk3_C"
                          "Desc_FrackingSmasher_C", "Desc_GeneratorCoal_C", "Desc_GeneratorFuel_C", "Desc_GeneratorNuclear_C",
                          "Desc_GeneratorBiomass_Automated_C", "Desc_GeneratorGeoThermal_C", "Desc_ResourceSink_C",
                          "Desc_FrackingExtractor_C", "Desc_ConveyorAttachmentSplitter_C", "Desc_ConveyorAttachmentMerger_C",
-                         "Desc_PipelineJunction_Cross_C", "Desc_StorageContainerMk1_C", "Desc_StorageContainerMk2_C", "Desc_PipeStorageTank_C", "Desc_Valve_C"] + TRANSPORT:
+                         "Desc_PipelineJunction_Cross_C", "Desc_StorageContainerMk1_C", "Desc_StorageContainerMk2_C", "Desc_PipeStorageTank_C", "Desc_Valve_C", "Desc_CentralStorage_C"] + TRANSPORT:
     b = d["buildings"][cls]
     w, l = SIZE.get(cls, (8, 8))
     kind = "machine"
@@ -115,7 +116,7 @@ for cls in list(used) + ["Desc_MinerMk1_C", "Desc_MinerMk2_C", "Desc_MinerMk3_C"
     elif cls == "Desc_FrackingSmasher_C":
         kind = "pressurizer"
     elif cls in ("Desc_ConveyorAttachmentSplitter_C", "Desc_ConveyorAttachmentMerger_C", "Desc_PipelineJunction_Cross_C",
-                 "Desc_StorageContainerMk1_C", "Desc_StorageContainerMk2_C", "Desc_PipeStorageTank_C", "Desc_Valve_C"):
+                 "Desc_StorageContainerMk1_C", "Desc_StorageContainerMk2_C", "Desc_PipeStorageTank_C", "Desc_Valve_C", "Desc_CentralStorage_C"):
         kind = "logistic"
     elif cls in d["generators"] or cls == "Desc_GeneratorGeoThermal_C":
         kind = "generator"
@@ -164,8 +165,12 @@ buildings["Desc_SmelterMk1_C"]["de"] = "Schmelzofen"
 buildings["Desc_GeneratorNuclear_C"]["waste"] = {"Desc_NuclearFuelRod_C": ["Desc_NuclearWaste_C", 50], "Desc_PlutoniumFuelRod_C": ["Desc_PlutoniumWaste_C", 10]}
 
 buildings["Desc_GeneratorGeoThermal_C"]["u"] = 1  # M.A.M. (Caterium) – freigeschaltet über Freischaltungen → M.A.M.-Forschung
+# Ausbaustufen des Dimensionalen Depots: Hochladen je Minute und Stapel je Item (ohne Forschung 15/min und 1 Stapel)
+DEPOT = {**{"Research_Alien_CentralUploadBoost_0%d_C" % (i + 1): {"rate": v} for i, v in enumerate((30, 60, 120, 240))},
+         **{"Research_Alien_CentralStackExpansion_0%d_C" % (i + 1): {"stacks": v} for i, v in enumerate((2, 3, 4, 5))}}
+
 def build_mam(d, recipes, buildings):
-    """M.A.M.-Forschungen, die Rezepte (in Maschinen) oder Gebäude des Planers freischalten."""
+    """M.A.M.-Forschungen, die Rezepte (in Maschinen) oder Gebäude des Planers freischalten oder das Dimensionale Depot ausbauen."""
     # Rezepte, die auch ein Meilenstein freischaltet: Stufe merken (dann reicht Forschung ODER Stufe)
     other = {}
     for sch in d["schematics"].values():
@@ -191,13 +196,17 @@ def build_mam(d, recipes, buildings):
                 bs += [p["item"] for p in rr["products"] if p["item"] in buildings]
             elif rc in recipes:
                 rs.append(rc)
-        if not rs and not bs:
+        depot = DEPOT.get(sch["className"])
+        if not rs and not bs and not depot:
             continue
         m = re.match(r"Research_([A-Za-z]+?)(?:_|$)", sch["className"])
         tree = m.group(1) if m else "Other"
         if tree in ("ACarapace", "AOrgans", "AO"): tree = "Organisms"
-        out.append({"id": sch["className"], "tree": tree, "n": sch["name"], "r": rs, "b": bs, **({"mt": mt} if mt else {})})
-    return out
+        out.append({"id": sch["className"], "tree": tree, "n": sch["name"], "r": rs, "b": bs, **({"mt": mt} if mt else {}),
+                    **({"de": de_name(sch["className"], sch["name"]), "depot": depot} if depot else {})})
+    # Ausbaustufen in Spielreihenfolge hinter die übrigen Forschungen
+    ups = list(DEPOT)
+    return sorted(out, key=lambda m: ups.index(m["id"]) + 1 if m["id"] in DEPOT else 0)
 
 mam = build_mam(d, recipes, buildings)
 

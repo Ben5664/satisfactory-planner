@@ -11,6 +11,7 @@ import { useDocRev } from './hooks';
 import { tk } from './useMobile';
 import { t, issueText, fmtDuration } from '../i18n';
 import { storageFill } from '../game/hub';
+import { depotCap, depotSpec } from '../game/depot';
 import { BUILDINGS, RECIPES, RESOURCES, fmt, itemName, buildingName, shardsFor, recipeName, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER, extractorFor, extractRate, unlockSet, PURITY_KEYS } from '../game/data';
 import { factoryResult, groupStats, worldFlow, type GroupStats, type Rates } from '../game/calc';
 import type { Issue } from '../game/sim';
@@ -404,6 +405,24 @@ function StorageFillInfo({ n }: { n: NodeEntity }) {
   );
 }
 
+/** Hochlader: Tempo und Platz nach M.A.M.-Forschung, je Item die Zeit, bis das Depot voll ist */
+function DepotInfo({ n, live }: { n: NodeEntity; live: boolean }) {
+  const spec = depotSpec(doc.settings().research);
+  const r = factoryResult(doc, n.factoryId).nodes.get(n.id);
+  return (
+    <div className="field"><label>{t('depot')}</label>
+      <div className="small">
+        <div>{t('depotRate')}: <b>{fmt(spec.rate)}{t('perMin')}</b></div>
+        <div>{t('depotStacks')}: <b>{spec.stacks}</b></div>
+        {!live && Object.entries(r?.in || {}).filter(([, v]) => v > 1e-6).map(([it, v]) => (
+          <div key={it}><ItemIcon id={it} /> {itemName(it)}: {fmt(depotCap(spec, it), 0)} · {t('fillFull')} <b>{fmtDuration(depotCap(spec, it) / v / 60, fmt)}</b></div>
+        ))}
+      </div>
+      <div className="muted small">{t('depotHint')}</div>
+    </div>
+  );
+}
+
 /** Ventil: Durchfluss begrenzen (wie der Regler im Spiel) und Fließrichtung umdrehen */
 function ValveFields({ n, p }: { n: NodeEntity; p: (patch: Partial<NodeEntity>) => void }) {
   const ro = doc.readOnly;
@@ -538,6 +557,7 @@ function NodeEditor({ n }: { n: NodeEntity }) {
       )}
       {n.kind === 'valve' && <ValveFields key={n.id} n={n} p={p} />}
       {n.kind === 'storage' && live === 'off' && <StorageFillInfo n={n} />}
+      {n.kind === 'depot' && <DepotInfo n={n} live={live !== 'off'} />}
       {(n.kind === 'storage' || n.kind === 'tank') && (
         <div className="field"><label>{t('sign')}</label>
           <input disabled={ro} defaultValue={n.label || ''} key={n.id + n.v} placeholder={t('signHint')}

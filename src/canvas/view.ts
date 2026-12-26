@@ -25,7 +25,7 @@ const BUILDING_TINT: Record<string, string> = {
 };
 const KIND_TINT: Record<string, string> = {
   extractor: '#3e3b34', pressurizer: '#3e3b34', generator: '#2e3f39', splitter: '#3a3f48', merger: '#3a3f48', pjunc: '#2c343c', psplit: '#2c343c', pmerge: '#2c343c', valve: '#2c343c',
-  storage: '#353d46', tank: '#34404c', awesome: '#3d364b', source: '#2e3d48', sink: '#3c3240', machine: '#343a45', station: '#303942',
+  storage: '#353d46', tank: '#34404c', awesome: '#3d364b', depot: '#48304f', source: '#2e3d48', sink: '#3c3240', machine: '#343a45', station: '#303942',
 };
 const IN_COL = '#5fb0ff', OUT_COL = '#f5a028', SEL_COL = '#ffb46b', BAD_COL = '#ff6b6b', WARN_COL = '#f2c14e';
 const ZERO2: [number, number] = [0, 0];
@@ -50,7 +50,7 @@ type Drag =
 interface Box { x: number; y: number; w: number; h: number }
 interface Hover { node?: string; port?: { node: string; port: number }; edge?: string; handle?: string }
 
-const isStore = (n: NodeEntity) => n.kind === 'storage' || n.kind === 'tank';
+const isStore = (n: NodeEntity) => n.kind === 'storage' || n.kind === 'tank' || n.kind === 'depot';
 
 /** Zwischenablage für Kopieren/Einfügen (innerhalb dieses Browsers). */
 let clipboard: { nodes: NodeEntity[]; edges: EdgeEntity[] } | null = null;
@@ -1326,7 +1326,7 @@ export class FactoryCanvas {
       }
     }
     // Vorderseite (Ausgang) als Pfeil
-    if (small >= 16 && !isLogistic(n)) {
+    if (small >= 16 && !isLogistic(n) && n.kind !== 'depot') {
       const [dx, dy] = frontDir(n);
       const cx = s.x + sw / 2 + dx * (sw / 2 - Math.min(6, sw * 0.12)), cy = s.y + sh / 2 + dy * (sh / 2 - Math.min(6, sh * 0.12));
       const a = Math.min(5, small * 0.12);
@@ -1388,7 +1388,7 @@ export class FactoryCanvas {
       ctx.stroke();
     }
     // Spiel-Symbol des Produkts: groß rechts neben dem Text, bei kleinem Zoom mittig als einziges Merkmal
-    const img = !isLogistic(n) && small >= 12 ? iconImg(this.iconOf(n)) : undefined;
+    const img = !isLogistic(n) && small >= 12 && lv?.fill === undefined ? iconImg(this.iconOf(n)) : undefined;
     // Textbreite je Zeile: schmaler nur dort, wo die Zeile neben dem Symbol liegt
     let icoTop = Infinity, icoBot = -Infinity, icoW = 0;
     const textW = (y0: number, y1: number) => (y1 > icoTop && y0 < icoBot ? sw - 10 - icoW : sw - 10);
@@ -1419,6 +1419,12 @@ export class FactoryCanvas {
         const ly = (i: number) => s.y + 6 + fs * 0.95 + i * fs * 1.15;
         const lines = wrap(ctx, title, textW(ly(0), ly(0) + fs * 0.75)).slice(0, isFill ? 1 : Math.max(1, Math.floor((sh - fs * 2.6) / (fs * 1.15))));
         lines.forEach((l, i) => ctx.fillText(clip(ctx, l, textW(ly(i), ly(i) + fs * 0.75)), s.x + 5, ly(i)));
+      }
+      if (r && n.kind === 'depot' && !isFill && sh >= 40) {
+        // Hochlader: was gerade hochgeladen wird
+        ctx.font = `${Math.round(fs * 0.8)}px Barlow, system-ui, sans-serif`;
+        ctx.fillStyle = '#b8c4d0';
+        ctx.fillText(clip(ctx, `⬆ ${fmt(Object.values(r.in).reduce((a, b) => a + b, 0))}/min`, textW(s.y + sh - fs * 0.8 - 8, s.y + sh - 8)), s.x + 5, s.y + sh - fs * 0.8 - 8);
       }
       if (r && n.kind === 'station' && sh >= 40) {
         // Station: Modus und was umgeschlagen wird
@@ -1746,6 +1752,7 @@ export class FactoryCanvas {
     if ((n.kind === 'station' || n.kind === 'storage' || n.kind === 'tank') && n.label) return n.label;
     if (n.kind === 'machine') return n.recipe ? itemName(RECIPES[n.recipe].out[0][0]) : t('chooseRecipe');
     if (n.kind === 'extractor') return n.item ? itemName(n.item) : '';
+    if (n.kind === 'depot') return t('depot');
     if (n.kind === 'generator') return n.item ? itemName(n.item) : buildingName(n.building || '');
     return buildingName(nodeBuilding(n) || '');
   }
@@ -1795,7 +1802,7 @@ const SHORT: Record<string, string> = {
   Desc_OilRefinery_C: 'RAF', Desc_Packager_C: 'UMF', Desc_Blender_C: 'MIX', Desc_HadronCollider_C: 'TB', Desc_Converter_C: 'KNV', Desc_QuantumEncoder_C: 'QK',
   Desc_MinerMk1_C: 'MINER 1', Desc_MinerMk2_C: 'MINER 2', Desc_MinerMk3_C: 'MINER 3', Desc_OilPump_C: 'ÖL', Desc_WaterPump_C: 'WASSEREXTR.', Desc_FrackingSmasher_C: 'KOMPR.',
   Desc_FrackingExtractor_C: 'QUELLE', Desc_GeneratorCoal_C: 'KOHLEGEN.', Desc_GeneratorFuel_C: 'TREIBST.-GEN.', Desc_GeneratorNuclear_C: 'AKW', Desc_GeneratorBiomass_Automated_C: 'BIOMASSE',
-  Desc_GeneratorGeoThermal_C: 'GEO', Desc_ResourceSink_C: 'SINK', Desc_StorageContainerMk1_C: 'LAGER', Desc_StorageContainerMk2_C: 'IND. LAGER', Desc_PipeStorageTank_C: 'TANK',
+  Desc_GeneratorGeoThermal_C: 'GEO', Desc_ResourceSink_C: 'SINK', Desc_CentralStorage_C: 'HOCHLADER', Desc_StorageContainerMk1_C: 'LAGER', Desc_StorageContainerMk2_C: 'IND. LAGER', Desc_PipeStorageTank_C: 'TANK',
   Desc_TrainStation_C: 'BAHNHOF', Desc_TrainDockingStation_C: 'FRACHTPLATTFORM', Desc_TrainDockingStationLiquid_C: 'FLÜSSIG-PLATTFORM', Desc_TrainPlatformEmpty_C: 'LEERE PLATTFORM',
   Desc_DroneStation_C: 'DROHNE', Desc_TruckStation_C: 'LKW-STATION', Desc_FluidTruckStation_C: 'TANKLASTER',
 };
@@ -1803,7 +1810,7 @@ const SHORT_EN: Record<string, string> = {
   Desc_SmelterMk1_C: 'SME', Desc_FoundryMk1_C: 'FDY', Desc_ConstructorMk1_C: 'CON', Desc_AssemblerMk1_C: 'ASM', Desc_ManufacturerMk1_C: 'MFG',
   Desc_OilRefinery_C: 'REF', Desc_Packager_C: 'PKG', Desc_Blender_C: 'BLD', Desc_HadronCollider_C: 'PA', Desc_Converter_C: 'CNV', Desc_QuantumEncoder_C: 'QE',
   Desc_OilPump_C: 'OIL', Desc_WaterPump_C: 'WATER EXT.', Desc_FrackingSmasher_C: 'PRESS.', Desc_FrackingExtractor_C: 'WELL', Desc_GeneratorCoal_C: 'COAL GEN',
-  Desc_GeneratorFuel_C: 'FUEL GEN', Desc_GeneratorNuclear_C: 'NUC', Desc_StorageContainerMk1_C: 'STORAGE', Desc_StorageContainerMk2_C: 'IND. STORAGE',
+  Desc_GeneratorFuel_C: 'FUEL GEN', Desc_GeneratorNuclear_C: 'NUC', Desc_StorageContainerMk1_C: 'STORAGE', Desc_CentralStorage_C: 'UPLOADER', Desc_StorageContainerMk2_C: 'IND. STORAGE',
   Desc_TrainStation_C: 'STATION', Desc_TrainDockingStation_C: 'FREIGHT PLATFORM', Desc_TrainDockingStationLiquid_C: 'FLUID PLATFORM', Desc_TrainPlatformEmpty_C: 'EMPTY PLATFORM',
   Desc_DroneStation_C: 'DRONE PORT', Desc_TruckStation_C: 'TRUCK STATION', Desc_FluidTruckStation_C: 'FLUID TRUCK',
 };

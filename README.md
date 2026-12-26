@@ -7,6 +7,7 @@ Kollaborativer Fabrikplaner für **Satisfactory 1.x** im Browser.
 - **Interaktiver Editor:** Maschinen-Gruppen frei verschieben, verbinden, Anzahl/Taktrate/Somersloops/Rezept ändern. Flüsse, Engpässe, Überschüsse, Band-/Rohrstufe und Strom werden live neu berechnet.
 - **Maßstabsgetreu:** 1 m Raster, Fundamentlinien alle 8 m, Gebäude in echter Grundfläche (Werte aus den Spieldaten).
 - **Simulieren:** Ablauf ab leerer Fabrik abspielen (Pause, Neustart, 1× bis 60×). Teile wandern einzeln über die Bänder, Rohre und Maschinenpuffer füllen sich, und was nicht abgenommen wird, staut sich bis zum Miner zurück.
+- **Dimensionales Depot:** Hochlader mit Tempo und Platz nach M.A.M.-Forschung (15–240/min, 1–5 Stapel je Item); beim Simulieren läuft das Depot voll und staut.
 - **Produktionslinien:** Maschinen als Linie markieren; die Übersicht zeigt alle Linien aller Fabriken mit Ein-/Ausgängen, Strom, Gebäuden und Status.
 - **Live-Zusammenarbeit:** Änderungen, Mauszeiger und Verschieben sind sofort bei allen sichtbar. Rollen Besitzer / Bearbeiter / Betrachter, Einladung per Code.
 - **Performance:** eigener Canvas-Renderer mit Sichtbereich-Culling und Detailstufen; getestet mit ~3.600 Gruppen / 134.000 Maschinen in einer Fabrik (< 10 ms pro Frame).

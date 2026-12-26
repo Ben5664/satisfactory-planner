@@ -1,6 +1,7 @@
 import { simulate, type SimResult, type Rates, type SimOptions, type Issue, type StationParam } from './sim';
 import { nodeBuilding, isVirtual } from './geometry';
 import type { FactoryEntity, NodeEntity, RouteEntity, RouteStop } from '../model/types';
+import { depotSpec } from './depot';
 import { TRAIN_STATION, DRONE_PORT, VEHICLES, isPlatform, modeOf, CAR_SLOTS, CAR_FLUID, tripCapacity, isLiquid, stackOf, computeDocks, type TrainDock, type TrainHalt } from './transport';
 import type { Doc } from '../model/doc';
 
@@ -8,7 +9,7 @@ export type { Rates, SimResult };
 
 export function simOptions(d: Doc): SimOptions {
   const s = d.settings();
-  return { blockOut: s.blockOut !== false, extIn: !!s.extIn };
+  return { blockOut: s.blockOut !== false, extIn: !!s.extIn, depot: depotSpec(s.research) };
 }
 
 interface DocCache {
@@ -656,7 +657,7 @@ export function groupStats(d: Doc, factoryId: string, filter: (n: NodeEntity) =>
     switch (n.kind) {
       case 'source': for (const it in r.out) add(n.label === 'raw' ? s.raw : s.inputs, it, r.out[it]); break;
       case 'extractor': for (const it in r.out) { add(s.raw, it, r.out[it]); add(s.produced, it, r.out[it]); } break;
-      case 'sink': case 'awesome': for (const it in r.in) add(s.outputs, it, r.in[it]); break;
+      case 'sink': case 'awesome': case 'depot': for (const it in r.in) add(s.outputs, it, r.in[it]); break;
       // Station: Entladenes kommt von außen, Geladenes geht nach außen
       case 'station': for (const it in r.out) add(s.inputs, it, r.out[it]); for (const it in r.in) add(s.outputs, it, r.in[it]); break;
       case 'storage': case 'tank': {

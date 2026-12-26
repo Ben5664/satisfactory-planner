@@ -5,6 +5,7 @@ import { SETTINGS_ID } from '../model/types';
 import { useDocRev } from './hooks';
 import { t } from '../i18n';
 import { RECIPES, BUILDINGS, MAM, MAM_BUILDING, MAM_RECIPE, buildingName, recipeName, itemName, fmt, MAX_TIER, maxBelt, maxPipe, getLang, unlockSet, type ResearchDef } from '../game/data';
+import { DEPOT } from '../game/geometry';
 
 // Alternativrezepte von Festplatten; die aus dem M.A.M. (z. B. Verdichtete Kohle) stehen bei der M.A.M.-Forschung
 const ALT_IDS = Object.keys(RECIPES).filter((id) => RECIPES[id].alt && !MAM_RECIPE[id]);
@@ -15,7 +16,7 @@ const TREES: { id: string; de: string; en: string }[] = [
   { id: 'Mycelia', de: 'Myzel', en: 'Mycelia' }, { id: 'PowerSlugs', de: 'Power-Slugs', en: 'Power slugs' },
 ];
 /** Was eine Forschung im Planer freischaltet, mit deutschen Namen (Gebäude, sonst Produkt des Rezepts) */
-const unlockNames = (m: ResearchDef) => [...m.b.map(buildingName), ...m.r.map((r) => RECIPES[r].alt ? recipeName(r) : itemName(RECIPES[r].out[0][0]))]
+const unlockNames = (m: ResearchDef) => m.depot ? [getLang() === 'de' && m.de ? m.de : m.n] : [...m.b.map(buildingName), ...m.r.map((r) => RECIPES[r].alt ? recipeName(r) : itemName(RECIPES[r].out[0][0]))]
   .filter((x, i, a) => a.indexOf(x) === i);
 
 export function Recipes() {
@@ -85,7 +86,7 @@ export function Recipes() {
                     <label key={m.id} className={'recipe-card' + (on ? ' on' : '')}>
                       <input type="checkbox" disabled={ro} checked={on} onChange={(e) => setResearch([m], e.target.checked)} />
                       <div>
-                        <b><ItemIcon id={m.b[0] || (m.r[0] ? RECIPES[m.r[0]].out[0][0] : undefined)} size={22} />{unlockNames(m).join(', ')}</b> <small className="muted">{m.n}</small>
+                        <b><ItemIcon id={m.depot ? DEPOT : m.b[0] || (m.r[0] ? RECIPES[m.r[0]].out[0][0] : undefined)} size={22} />{unlockNames(m).join(', ')}</b> <small className="muted">{m.n}</small>
                         {mt !== undefined && <div className="small muted">{t('orFromTier').replace('{t}', String(mt))}</div>}
                       </div>
                     </label>

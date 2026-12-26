@@ -30,6 +30,8 @@ export type NodeKind =
   | 'machine' | 'extractor' | 'generator' | 'pressurizer'
   | 'splitter' | 'merger' | 'pjunc' | 'psplit' | 'pmerge' | 'valve' | 'storage' | 'tank' | 'awesome'
   | 'source' | 'sink' | 'note'
+  /** Hochlader für das Dimensionale Depot */
+  | 'depot'
   /** Bahnhof, Fracht-/Flüssigkeitsplattform, leere Plattform, Drohnenlandeplatz, Lkw-/Tanklaster-Station */
   | 'station';
 

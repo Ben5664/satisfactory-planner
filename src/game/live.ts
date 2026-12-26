@@ -2,8 +2,9 @@ import { ITEMS, RECIPES } from './data';
 import { containerCap, CONTAINER_SLOTS } from './hub';
 import { isJunction, polyLength, portPos, route, splitRule } from './geometry';
 import { stackOf } from './transport';
+import { DEPOT_BASE, depotCap, type DepotSpec } from './depot';
 import {
-  buildNetwork, T_AWESOME, T_EXTRACT, T_GEN, T_MACHINE, T_MERGE, T_SINK, T_SOURCE, T_SPLIT, T_STATION, T_STORE,
+  buildNetwork, T_AWESOME, T_DEPOT, T_EXTRACT, T_GEN, T_MACHINE, T_MERGE, T_SINK, T_SOURCE, T_SPLIT, T_STATION, T_STORE,
   type EdgeSim, type Info, type Issue, type Network, type NodeSim, type Rates, type SimResult, type StationParam,
 } from './sim';
 import type { EdgeEntity, NodeEntity } from '../model/types';
@@ -174,8 +175,10 @@ interface LiveNode {
   prog: number;
   /** Reihum-Zähler für Ein- und Ausgänge */
   rrIn: number; rrOut: number;
-  /** Lager und Speicher */
+  /** Lager und Speicher; Hochlader: der eine Stapel, der aufs Hochladen wartet */
   store: Rates;
+  /** Hochlader: zuletzt angenommenes Item */
+  last?: string;
   /** Guthaben für mengenbegrenzte Abnahme bzw. Ausgabe */
   credit: number;
   /** Ausgabe gemischter Waren: Anteil, der je Item noch aussteht */
@@ -187,7 +190,7 @@ interface LiveNode {
   shown: LiveState;
   /** Item, auf das zuletzt gewartet wurde bzw. das sich zuletzt staute */
   lack?: string; jam?: string;
-  /** Seit Start angekommen (Ausgang, Schredder, Station) */
+  /** Seit Start angekommen (Ausgang, Schredder, Station, Dimensionales Depot) */
   got: number;
   /** Splitter/Fusionator: Teile, die je Eingang im Gebäude liegen (ahead = Zeit, die sie im Schritt schon warten) */
   hold: { item: string; ahead: number }[][];
@@ -200,7 +203,7 @@ interface LiveNode {
   cargo: number[]; fuel: number[];
 }
 
-export interface LiveOptions { blockOut: boolean; extIn: boolean; stations?: Map<string, StationParam> }
+export interface LiveOptions { blockOut: boolean; extIn: boolean; stations?: Map<string, StationParam>; depot?: DepotSpec }
 
 /** Zustand eines Gebäudes für die Anzeige */
 export interface NodeLive {
@@ -208,7 +211,7 @@ export interface NodeLive {
   /** Fortschritt des laufenden Zyklus 0..1 */
   progress: number;
   in: Buffer[]; out: Buffer[]; store: Buffer[];
-  /** Füllstand von Lager und Speicher 0..1 */
+  /** Füllstand von Lager und Speicher 0..1; Hochlader: Füllstand des Depots für sein Item */
   fill?: number;
   /** Lager und Speicher: nimmt nichts mehr an (auch: gemischtes Lager ohne freien Platz für das wartende Teil) */
   full?: boolean;
@@ -245,11 +248,14 @@ export class LiveSim {
   private seen: { busy: number; tWait: number; tFull: number }[] = [];
   private blockOut: boolean;
   private extIn: boolean;
+  private depotSpec: DepotSpec;
+  /** Inhalt des Dimensionalen Depots, gemeinsam für alle Hochlader der Fabrik */
+  readonly depot: Rates = {};
 
   /** prev: vorheriger Stand derselben Fabrik; Teile und Puffer bleiben nach einer Änderung am Plan erhalten. */
   constructor(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, EdgeEntity>, opt: LiveOptions, prev?: LiveSim) {
-    const net = (this.net = buildNetwork(nodeMap, edgeMap, opt.stations));
-    this.blockOut = opt.blockOut; this.extIn = opt.extIn;
+    const net = (this.net = buildNetwork(nodeMap, edgeMap, opt.stations, opt.depot));
+    this.blockOut = opt.blockOut; this.extIn = opt.extIn; this.depotSpec = opt.depot ?? DEPOT_BASE;
     const { infos, E, from, to, cap, fluidA } = net;
     E.forEach((e, k) => {
       const a = infos[from[k]].n, b = infos[to[k]].n;
@@ -322,6 +328,7 @@ export class LiveSim {
   /** Teile, Füllstände und Puffer aus dem vorherigen Stand übernehmen, soweit sie noch passen. */
   private adopt(prev: LiveSim) {
     this.time = prev.time;
+    for (const it in prev.depot) this.depot[it] = Math.min(prev.depot[it], depotCap(this.depotSpec, it));
     for (const [id, k] of this.index) {
       const j = prev.index.get(id);
       if (j === undefined) continue;
@@ -338,7 +345,8 @@ export class LiveSim {
       for (const it in L.inBuf) L.inBuf[it] = Math.min(o.inBuf[it] || 0, L.inCap[it]);
       for (const it in L.outBuf) L.outBuf[it] = Math.min(o.outBuf[it] || 0, L.outCap[it]);
       if (o.prog >= 0 && L.cycle > 0 && o.cycle > 0 && o.I.n.recipe === L.I.n.recipe && o.I.n.item === L.I.n.item) L.prog = Math.min(L.cycle, (o.prog / o.cycle) * L.cycle);
-      if (L.I.t === T_STORE && o.I.n.building === L.I.n.building) L.store = { ...o.store };
+      if (L.I.t === T_DEPOT) L.last = o.last;
+      if ((L.I.t === T_STORE || L.I.t === T_DEPOT) && o.I.n.building === L.I.n.building) L.store = { ...o.store };
       if (L.I.t === T_SPLIT || L.I.t === T_MERGE) L.I.ins.forEach((k, i) => {
         const j = o.I.ins.findIndex((q) => prev.net.E[q].id === this.net.E[k].id);
         if (j >= 0) L.hold[i] = o.hold[j].map((x) => ({ ...x }));
@@ -411,6 +419,7 @@ export class LiveSim {
           if (b instanceof Belt) while (b.front && ITEMS[b.front]?.sink > 0) { this.popFrom(k); L.got++; }
         }
         break;
+      case T_DEPOT: this.stepDepot(L, dt); break;
       case T_STORE: this.stepStore(L, dt); break;
       case T_SPLIT: case T_MERGE:
         if (I.junc || I.limit !== undefined) this.stepJunction(L, dt); else this.stepRouter(L, dt);
@@ -627,6 +636,22 @@ export class LiveSim {
     }
   }
 
+  /** Hochlader: ein Stapel Puffer, daraus Stück für Stück ins Depot, bis dort der Platz für das Item voll ist. */
+  private stepDepot(L: LiveNode, dt: number) {
+    const fits = (it: string) => { const cur = Object.keys(L.store)[0]; return !cur || (cur === it && L.store[it] < stackOf(it)); };
+    for (let k = this.nextIn(L, L.I.ins, fits); k >= 0; k = this.nextIn(L, L.I.ins, fits)) { const it = this.popFrom(k); L.store[it] = (L.store[it] || 0) + 1; L.last = it; }
+    const it = Object.keys(L.store)[0];
+    L.credit = Math.min(2, L.credit + (L.I.rate * dt) / 60);
+    if (!it) { L.credit = Math.min(1, L.credit); L.state = 'wait'; L.tWait += dt; return; }
+    const cap = depotCap(this.depotSpec, it);
+    while (L.credit >= 1 - EPS && L.store[it] > 0 && (this.depot[it] || 0) < cap) {
+      this.depot[it] = (this.depot[it] || 0) + 1;
+      L.store[it]--; L.credit--; L.got++;
+    }
+    if (!(L.store[it] > 0)) delete L.store[it];
+    if (this.depot[it] >= cap) { L.state = 'full'; L.jam = it; L.tFull += dt; } else { L.state = 'run'; L.busy += dt; }
+  }
+
   /** Lagercontainer: Platz für ein weiteres Teil auf einem angefangenen Stapel oder einem freien Platz? */
   private fits(L: LiveNode, it: string): boolean {
     if ((L.store[it] || 0) % stackOf(it)) return true;
@@ -637,8 +662,9 @@ export class LiveSim {
 
   private storeCap(L: LiveNode, item: string) { return L.I.n.kind === 'tank' ? TANK_VOLUME : containerCap(L.I.n.building || '', item); }
 
-  /** Füllstand von Lager und Speicher 0..1 (alle anderen Gebäude: 0) */
+  /** Füllstand von Lager, Speicher und Depot 0..1 (alle anderen Gebäude: 0) */
   private fillOf(L: LiveNode): number {
+    if (L.I.t === T_DEPOT) return L.last ? Math.min(1, (this.depot[L.last] || 0) / depotCap(this.depotSpec, L.last)) : 0;
     let f = 0;
     for (const it in L.store) f += L.store[it] / this.storeCap(L, it);
     return Math.min(1, f);
@@ -646,6 +672,7 @@ export class LiveSim {
 
   private storeFull(L: LiveNode): boolean {
     if (this.fillOf(L) > 0.999) return true;
+    if (L.I.t === T_DEPOT) return false;
     return L.I.n.kind !== 'tank' && L.I.ins.some((k) => { const l = this.lanes[k]; return l instanceof Belt && !!l.front && !this.fits(L, l.front); });
   }
 
@@ -667,8 +694,11 @@ export class LiveSim {
       state: L.shown, why: L.shown === 'wait' ? L.lack : L.shown === 'full' ? L.jam : undefined, progress: L.cycle > 0 && L.prog >= 0 ? L.prog / L.cycle : 0,
       in: list(L.inBuf, (it) => L.inCap[it]), out: list(L.outBuf, (it) => L.outCap[it]), store: [], got: L.got,
     };
-    if (L.I.t === T_STORE) {
-      res.store = list(L.store, (it) => this.storeCap(L, it));
+    if (L.I.t === T_STORE || L.I.t === T_DEPOT) {
+      if (L.I.t === T_DEPOT) {
+        res.in = list(L.store, stackOf);
+        res.store = L.last ? [{ item: L.last, amount: this.depot[L.last] || 0, cap: depotCap(this.depotSpec, L.last) }] : [];
+      } else res.store = list(L.store, (it) => this.storeCap(L, it));
       res.fill = this.fillOf(L);
       res.full = this.storeFull(L);
       const h = this.hist[0], gain = res.fill - h.fill[L.idx];
@@ -741,10 +771,10 @@ export class LiveSim {
     return c;
   }
 
-  /** Lagercontainer und Flüssigkeitsspeicher: alle und die vollen */
+  /** Lagercontainer, Flüssigkeitsspeicher und Depot-Hochlader: alle und die vollen */
   stores(): { all: string[]; full: string[] } {
     const all: string[] = [], full: string[] = [];
-    for (const L of this.list) if (L.I.t === T_STORE) { all.push(L.I.n.id); if (this.storeFull(L)) full.push(L.I.n.id); }
+    for (const L of this.list) if (L.I.t === T_STORE || L.I.t === T_DEPOT) { all.push(L.I.n.id); if (this.storeFull(L)) full.push(L.I.n.id); }
     return { all, full };
   }
 }

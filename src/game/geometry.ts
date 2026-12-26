@@ -11,11 +11,12 @@ export const VALVE = 'Desc_Valve_C';
 export const STORAGE = 'Desc_StorageContainerMk1_C';
 export const TANK = 'Desc_PipeStorageTank_C';
 export const AWESOME = 'Desc_ResourceSink_C';
+export const DEPOT = 'Desc_CentralStorage_C';
 export const PRESSURIZER = 'Desc_FrackingSmasher_C';
 
 export const KIND_BUILDING: Partial<Record<NodeKind, string>> = {
   splitter: SPLITTER, merger: MERGER, pjunc: JUNCTION, psplit: JUNCTION, pmerge: JUNCTION, valve: VALVE,
-  storage: STORAGE, tank: TANK, awesome: AWESOME, pressurizer: PRESSURIZER,
+  storage: STORAGE, tank: TANK, awesome: AWESOME, pressurizer: PRESSURIZER, depot: DEPOT,
 };
 
 export const IO_SIZE: [number, number] = [4, 4];

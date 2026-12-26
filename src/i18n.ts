@@ -31,6 +31,7 @@ const de = {
   pull: 'Nur abgeben, was Fabriken abholen', pullHint: 'Nimmt nur so viel auf, wie die im Gesamtplan verbundenen Fabriken bekommen. Der Rest staut oder geht über einen Überlauf (Intelligenter Splitter) weiter, z. B. in den AWESOME-Schredder.',
   valveLimit: 'Durchfluss höchstens', valveOpen: 'Ganz öffnen', valveShut: 'Schließen', valveClosed: 'zu', valveFlip: 'Richtung umdrehen', valveFlipHint: 'Tauscht Eingang und Ausgang des Ventils', actualNow: 'Fließt gerade',
   valveFlipNo: 'Geht nur, wenn an beiden Seiten eine Pipeline-Kreuzung hängt', valveHint: 'Lässt Flüssigkeit nur in Pfeilrichtung durch und höchstens die eingestellte Menge. Klicke mit dem Ventil auf ein vorhandenes Rohr, um es dort einzusetzen.',
+  cDepot: 'Dimensionales Depot', depot: 'Dimensionales Depot', depotRate: 'Lädt hoch, höchstens', depotStacks: 'Stapel je Item', depotHint: 'Tempo und Platz richten sich nach den Forschungen unter Freischaltungen → M.A.M.-Forschung. Ist das Depot für ein Item voll, staut das Band. Davor hilft ein Intelligenter Splitter mit Überlauf. Gerechnet wird, als wäre noch Platz; bei „Simulieren“ läuft das Depot voll.', simWaitsParts: 'Wartet auf Teile',
   splitRules: 'Regeln je Ausgang', smartHint: 'Beliebig = verteilt gleichmäßig · Überlauf = bekommt nur, was die anderen Ausgänge nicht abnehmen · Nichts = gesperrt', ruleAny: 'Beliebig', ruleOverflow: 'Überlauf', ruleNone: 'Nichts',
   take: 'Nimmt alles, was geliefert wird', takeHint: 'Bedarf = was die im Gesamtplan verbundenen Fabriken liefern (z. B. Zentrallager). Ohne Verbindung kommt nichts an.',
   mamResearch: 'M.A.M.-Forschung', mamHint: 'Forschungen aus dem M.A.M. hängen nicht an einem Meilenstein. Hake an, was du ingame erforscht hast – erst dann stehen Rezepte und Gebäude daraus in der Rezeptauswahl und Palette und werden automatisch eingeplant.', needResearch: 'noch nicht erforscht (Freischaltungen → M.A.M.-Forschung)', noneShort: 'Keine', orFromTier: 'oder ab Stufe {t} über den Meilenstein',
@@ -173,6 +174,7 @@ const en: Dict = {
   pull: 'Only hand out what factories pick up', pullHint: 'Only takes as much as the factories linked in the global plan receive. The rest backs up or continues via an overflow (smart splitter), e.g. into the AWESOME Sink.',
   valveLimit: 'Maximum flow', valveOpen: 'Open fully', valveShut: 'Close', valveClosed: 'closed', valveFlip: 'Reverse direction', valveFlipHint: 'Swaps the valve\'s input and output', actualNow: 'Flowing now',
   valveFlipNo: 'Only works when both sides connect to a pipeline junction', valveHint: 'Lets fluid through only in the direction of the arrow, up to the set amount. Click an existing pipe with the valve to insert it there.',
+  cDepot: 'Dimensional Depot', depot: 'Dimensional Depot', depotRate: 'Uploads at most', depotStacks: 'Stacks per item', depotHint: 'Speed and space follow the research ticked under Unlocks → M.A.M. research. Once the depot is full for an item, the belt backs up. A smart splitter with overflow in front of it helps. The plan assumes there is still space; “Simulate” fills the depot up.', simWaitsParts: 'Waiting for parts',
   splitRules: 'Rules per output', smartHint: 'Any = splits evenly · Overflow = only gets what the other outputs refuse · None = blocked', ruleAny: 'Any', ruleOverflow: 'Overflow', ruleNone: 'None',
   take: 'Takes everything delivered', takeHint: 'Demand = what the factories linked in the global plan deliver (e.g. central storage). Without a link nothing arrives.',
   mamResearch: 'M.A.M. research', mamHint: 'M.A.M. research is not tied to a milestone. Tick what you have researched in-game – only then they appear in the palette and are planned automatically.', needResearch: 'not researched yet (Unlocks → M.A.M. research)', noneShort: 'None', orFromTier: 'or from tier {t} via the milestone',
@@ -320,7 +322,7 @@ export function issueText(is: { kind: string; item?: string; a?: number; b?: num
 
 /** Zustand eines Gebäudes in der laufenden Simulation als Text */
 export function liveText(state: 'run' | 'wait' | 'full' | 'off', item?: string): string {
-  if (state === 'wait') return t('simWaitsFor').replace('{item}', item ? itemName(item) : '?');
+  if (state === 'wait') return item ? t('simWaitsFor').replace('{item}', itemName(item)) : t('simWaitsParts');
   if (state === 'full') return t('simBlockedBy').replace('{item}', item ? itemName(item) : '?');
   return state === 'run' ? t('simWorks') : t('simOff');
 }

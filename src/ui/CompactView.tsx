@@ -31,6 +31,7 @@ const KIND_COL: Record<CGroup['kind'], { head: string; body: string; text: strin
   sink: { head: '#4caf6a', body: '#1d261f', text: '#0e1a11' },
   byproduct: { head: '#a0703c', body: '#27211b', text: '#1b1206' },
   awesome: { head: '#4caf6a', body: '#1d261f', text: '#0e1a11' },
+  depot: { head: '#b06cc4', body: '#251f29', text: '#190d1d' },
   other: { head: '#7d8590', body: '#202429', text: '#14171b' },
 };
 
@@ -47,6 +48,7 @@ function title(g: CGroup): string {
     case 'generator': return buildingName(g.building || '') + (g.item ? ` (${itemName(g.item)})` : '');
     case 'source': case 'sink': case 'byproduct': return g.item ? itemName(g.item) : '—';
     case 'awesome': return t('cAwesome');
+    case 'depot': return t('cDepot');
     case 'station': { const n = doc.get<NodeEntity>(g.nodes[0]); return n ? stationName(n) : t('cStation'); }
     default: return buildingName(g.building || '') || '—';
   }
@@ -74,6 +76,7 @@ function subtitle(g: CGroup): { left: string; right: string; bIcon?: string } {
     case 'source': return { left: t('cSource'), right: `${fmt(out)} /min` };
     case 'sink': return { left: t('cSink'), right: `${fmt(inn)} /min` };
     case 'byproduct': return { left: t('cByproduct'), right: `${fmt(inn)} /min` };
+    case 'depot': return { ...many, right: `${fmt(inn)} /min` };
     case 'awesome': return { left: '', right: `${fmt(inn)} /min` };
     case 'station': return { left: `${fmt(inn)} → ${fmt(out)} /min`, right: '' };
     default: return { left: `${fmt(g.count)}×`, right: '' };
