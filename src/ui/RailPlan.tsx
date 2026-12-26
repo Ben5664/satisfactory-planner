@@ -66,10 +66,10 @@ export function RailPlan() {
         {!w.halts.size && (
           <div className="canvas-empty rl-empty">
             <p>{t('rlEmpty')}</p>
-            {!ro && <button className="primary" onClick={() => { const c = railRef.current!.center(); addStation(c.x, c.y); }}>＋ {t('rlAddStation')}</button>}
+            {!ro && <button className="primary" onClick={() => { const c = railRef.current!.center(); addStation(c.x, c.y); railRef.current!.near(c.x, c.y); }}>＋ {t('rlAddStation')}</button>}
           </div>
         )}
-        {!mobile && <div className="canvas-hint">{t(hint)}</div>}
+        {!mobile && <div className={'canvas-hint' + (bg === 'map' ? ' on-map' : '')}>{t(hint)}</div>}
       </div>
       {!mobile && <RailPanel />}
     </div>
@@ -129,7 +129,7 @@ export function RailPanel() {
       {!ro && live === 'off' && (
         <section>
           <h3>{t('rlAuto')}</h3>
-          <p className="muted small">{t(trains ? 'rlAutoRoutes' : 'rlAutoAll').replace('{n}', String(w.halts.size))}</p>
+          <p className="muted small">{t(trains ? 'rlAutoRoutes' : w.halts.size < 2 ? 'rlAutoFew' : 'rlAutoAll').replace('{n}', String(w.halts.size))}</p>
           <div className="field"><label>{t('rlMode')}</label>
             <div className="seg">{(['ring', 'direct'] as const).map((m) => <button key={m} className={opt.mode === m ? 'on' : ''} onClick={() => setOpt({ mode: m })}>{t(m === 'ring' ? 'rlRing' : 'rlDirect')}</button>)}</div>
             <div className="muted small">{t(opt.mode === 'ring' ? 'rlRingHint' : 'rlDirectHint')}</div>
@@ -148,7 +148,7 @@ export function RailPanel() {
           <label className="check"><input type="checkbox" checked={opt.signals} onChange={(e) => setOpt({ signals: e.target.checked })} /> {t('rlWithSignals')}</label>
           {!!built.length && <label className="check"><input type="checkbox" checked={opt.keep} onChange={(e) => setOpt({ keep: e.target.checked, ...(e.target.checked ? { mode: 'direct' as const } : {}) })} /> {t('rlKeep')}</label>}
           <div className="btnrow">
-            <button className="primary" disabled={w.halts.size < 2} onClick={() => { if (confirmReplace()) { planTrack(); railRef.current?.fit(); } }}>{t('rlPlanTrack')}</button>
+            <button className="primary" disabled={w.halts.size < 2} onClick={() => { if (confirmReplace()) { planTrack(); if (useUI.getState().sheet === 'rail') useUI.getState().set({ sheet: null }); railRef.current?.fit(); } }}>{t('rlPlanTrack')}</button>
             <button disabled={!built.length} title={t('rlPlanSignalsHint')} onClick={planSignals}><Icon name="sigPath" /> {t('rlPlanSignals')}</button>
           </div>
         </section>
@@ -165,7 +165,7 @@ export function RailPanel() {
           : <div className="muted small">✓ {t(trains ? 'rlAllGood' : 'rlGoodNoRoutes')}</div>)}
         {!ro && (
           <div className="btnrow">
-            <button onClick={() => { const c = railRef.current!.center(); addStation(c.x, c.y); }} title={t('rlAddStationHint')}>＋ {t('rlAddStation')}</button>
+            <button onClick={() => { const c = railRef.current!.center(); addStation(c.x, c.y); railRef.current!.near(c.x, c.y); }} title={t('rlAddStationHint')}>＋ {t('rlAddStation')}</button>
             {!!sig.length && <button onClick={clearSignals}>{t('rlClearSignals')}</button>}
             {!!built.length && <button className="danger" onClick={() => { if (window.confirm(t('rlClearConfirm'))) clearTrack(); }}>{t('rlClear')}</button>}
           </div>

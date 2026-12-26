@@ -48,7 +48,7 @@ class RailRun {
   sim: RailSim | null = null;
   private rev = -1;
   private last = 0;
-  start() { this.sim = null; this.last = 0; this.build(); useRail.getState().set({ live: 'run', tool: 'select' }); }
+  start() { this.sim = null; this.last = 0; this.build(); useRail.getState().set({ live: 'run', tool: 'select', msg: null }); }
   stop() { this.sim = null; useRail.getState().set({ live: 'off' }); }
   private build() {
     const w = railWorld(doc);

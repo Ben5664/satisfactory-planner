@@ -33,7 +33,6 @@ type Drag =
 let savedCam: { x: number; y: number; z: number } | null = null;
 let mapImg: HTMLImageElement | null = null;
 /** Bild der Spielkarte ist nicht vorhanden oder ließ sich nicht laden */
-export let mapMissing = false;
 
 export class RailCanvas {
   /** Weltpunkt oben links und Pixel je Meter */
@@ -116,6 +115,8 @@ export class RailCanvas {
     this.invalidate();
   }
   focus(x: number, y: number, r = 120) { this.show({ x0: x - r, y0: y - r, x1: x + r, y1: y + r }, 20); }
+  /** Heranzoomen, wenn ein Bahnhof an dieser Stelle sonst nur ein Punkt wäre */
+  near(x: number, y: number) { if (this.cam.z < 0.5) this.focus(x, y, 400); }
   center() { return { x: this.cam.x + this.w / 2 / this.cam.z, y: this.cam.y + this.h / 2 / this.cam.z }; }
 
   /* ───────────── Eingabe ───────────── */
@@ -326,7 +327,7 @@ export class RailCanvas {
   private background(bg: 'grid' | 'map') {
     const { g, cam, w, h } = this, z = cam.z;
     if (bg === 'map') {
-      if (!mapImg) { mapImg = new Image(); mapImg.onload = () => this.invalidate(); mapImg.onerror = () => { mapMissing = true; useRail.getState().set({ bg: 'grid' }); }; mapImg.src = `${import.meta.env.BASE_URL}map.webp`; }
+      if (!mapImg) { mapImg = new Image(); mapImg.onload = () => this.invalidate(); mapImg.onerror = () => { mapImg = null; useRail.getState().set({ bg: 'grid', msg: { text: t('rlMapMissing'), bad: true } }); }; mapImg.src = `${import.meta.env.BASE_URL}map.webp`; }
       if (mapImg.complete && mapImg.naturalWidth) {
         g.imageSmoothingQuality = 'high';
         g.drawImage(mapImg, (MAP.x0 - cam.x) * z, (MAP.y0 - cam.y) * z, (MAP.x1 - MAP.x0) * z, (MAP.y1 - MAP.y0) * z);
@@ -488,11 +489,12 @@ export class RailCanvas {
 
   private labels(W: RailWorld) {
     const { cam } = this, z = cam.z, mv = this.drag?.k === 'factory' ? this.drag : null, sel = useRail.getState().sel, sim = railRun.sim;
+    if (z > 0.8) for (const h of W.halts.values()) { const s = h.parts.find((q) => q.node === h.node)!.box; // Links vom Gleis: rechts stehen die Signale
+      const a = h.inP.a, o = 21 / z; this.tag((s.x0 + s.x1) / 2 + Math.sin(a) * o, (s.y0 + s.y1) / 2 - Math.cos(a) * o, h.node.label || t('rlStation'), '#6b7580'); }
     for (const p of W.placed.values()) {
       const d = mv?.id === p.f.id ? mv : { dx: 0, dy: 0 }, x = (p.box.x0 + p.box.x1) / 2 + d.dx, y = p.box.y0 + d.dy - 18 / z;
       this.tag(x, y, p.f.name, sel?.id === p.f.id ? '#f5a028' : '#4a525b', mv?.id === p.f.id ? `X ${Math.round(p.x + d.dx)} · Y ${Math.round(p.y + d.dy)}` : undefined);
     }
-    if (z > 0.8) for (const h of W.halts.values()) { const s = h.parts.find((q) => q.node === h.node)!.box; this.tag((s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2, h.node.label || t('rlStation'), '#6b7580'); }
     if (sim && sel?.k === 'train') { const tr = sim.trains.find((q) => q.id === sel.id); if (tr && tr.state !== 'enter') { const p = sim.pose(tr); this.tag(p.x, p.y - 22 / z, `${tr.route.name} ${tr.no}`, tr.route.color, `${Math.round(tr.v * 3.6)} km/h`); } }
   }
 }

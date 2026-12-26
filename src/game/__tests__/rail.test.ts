@@ -5,7 +5,7 @@ import { biarc, arcsAt, arcsLen, chop, dubins, norm, toPoint, MIN_RADIUS } from 
 import { RailDraft, RailNet, obstacles, placeFactories, runRoutes, worldHalts } from '../rail/net';
 import { autoTrack, type TrackOptions } from '../rail/plan';
 import { autoSignals, checkRails } from '../rail/signals';
-import { RailSim, estimateTrip } from '../rail/sim';
+import { RailSim, estimateTrip, trainNeed } from '../rail/sim';
 import { EMPTY_PLATFORM, FREIGHT_PLATFORM, TRAIN_STATION } from '../transport';
 
 globalThis.requestAnimationFrame ??= ((f: () => void) => { f(); return 0; }) as never;
@@ -154,4 +154,20 @@ describe('Strecke und Signale automatisch', () => {
     }
     expect(bad).toEqual([]);
   }, 60000);
+});
+
+describe('Güter von Hand', () => {
+  it('kommen in der eingetragenen Menge an, und zu viele verlangen mehr Züge', () => {
+    const d = new Doc(); station(d, 'A', 0, 0); station(d, 'B', 900, 300, 2);
+    const good = (rate: number) => [{ item: 'Desc_IronIngot_C', rate, from: 0, to: 1 }];
+    d.put(route('R', ['A', 'B'], 1, { goods: good(120) }));
+    const b = build(d), trip = estimateTrip(b.net, b.runs[0])!, s = simulate(b, 60);
+    const got = s.delivered.get('R')!.Desc_IronIngot_C;
+    expect(got / 60).toBeGreaterThan(105);
+    expect(got / 60).toBeLessThan(121);
+    expect(trainNeed(d.routes()[0], b.runs[0], trip).trains).toBe(1);
+    const many = trainNeed({ ...d.routes()[0], goods: good(20000) }, b.runs[0], trip);
+    expect(many.util).toBeGreaterThan(1);
+    expect(many.trains).toBeGreaterThan(1);
+  });
 });
