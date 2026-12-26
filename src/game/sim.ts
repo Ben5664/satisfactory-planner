@@ -1,6 +1,7 @@
 import { BUILDINGS, ITEMS, PURITY, RECIPES, BELTS, PIPES, machinePower, shardsFor } from './data';
 import { nodeBuilding, ports, portItem, isJunction, splitRule, SMART_SPLITTER, type PortDef } from './geometry';
 import { valveLimit } from './valve';
+import { DEPOT_BASE, type DepotSpec } from './depot';
 import type { EdgeEntity, NodeEntity } from '../model/types';
 
 /**
@@ -60,7 +61,7 @@ export interface SimResult {
  * accept = wie viel die Ladung-Eingänge insgesamt aufnehmen (fehlt = alles).
  */
 export interface StationParam { mix?: Rates; rate?: number; accept?: number }
-export interface SimOptions { blockOut: boolean; extIn: boolean; maxIt?: number; stations?: Map<string, StationParam> }
+export interface SimOptions { blockOut: boolean; extIn: boolean; maxIt?: number; stations?: Map<string, StationParam>; /** Ausbau des Dimensionalen Depots (fehlt = ohne Forschung) */ depot?: DepotSpec }
 
 const INF = Number.POSITIVE_INFINITY;
 const EPS = 1e-9;
@@ -78,7 +79,7 @@ export function fairShare(total: number, others: number[]): number {
   return rem / k;
 }
 
-export const T_MACHINE = 1, T_EXTRACT = 2, T_GEN = 3, T_SOURCE = 4, T_SPLIT = 5, T_MERGE = 6, T_STORE = 7, T_SINK = 8, T_AWESOME = 9, T_STATION = 10, T_NONE = 0;
+export const T_MACHINE = 1, T_EXTRACT = 2, T_GEN = 3, T_SOURCE = 4, T_SPLIT = 5, T_MERGE = 6, T_STORE = 7, T_SINK = 8, T_AWESOME = 9, T_STATION = 10, T_DEPOT = 11, T_NONE = 0;
 
 export interface Info {
   n: NodeEntity;
@@ -90,7 +91,7 @@ export interface Info {
   need: Rates; // pro Minute bei 100 %
   needKeys: string[];
   prod: { item: string; rate: number; port: number; mix: Rates }[];
-  rate: number; // Quelle / Senke / Extraktor
+  rate: number; // Quelle / Senke / Extraktor / Depot-Hochlader
   item?: string;
   genMax: number;
   powerMax: number;
@@ -118,7 +119,7 @@ export interface Network {
   revSet: Set<string>;
 }
 
-export function buildNetwork(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, EdgeEntity>, stations?: Map<string, StationParam>): Network {
+export function buildNetwork(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, EdgeEntity>, stations?: Map<string, StationParam>, depot: DepotSpec = DEPOT_BASE): Network {
   const infos: Info[] = [];
   const index = new Map<string, number>();
   for (const n of nodeMap.values()) {
@@ -126,6 +127,7 @@ export function buildNetwork(nodeMap: Map<string, NodeEntity>, edgeMap: Map<stri
     index.set(n.id, infos.length);
     const I = makeInfo(n);
     if (I.t === T_STATION || I.t === T_SINK) I.st = stations?.get(n.id);
+    if (I.t === T_DEPOT) I.rate = depot.rate * Math.max(1, n.count || 1);
     infos.push(I);
   }
 
@@ -167,7 +169,7 @@ export function buildNetwork(nodeMap: Map<string, NodeEntity>, edgeMap: Map<stri
 }
 
 export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, EdgeEntity>, opt: SimOptions): SimResult {
-  const { infos, E, from, to, fpA, tpA, cap, fluidA, tierA, edgeIssues, revSet } = buildNetwork(nodeMap, edgeMap, opt.stations);
+  const { infos, E, from, to, fpA, tpA, cap, fluidA, tierA, edgeIssues, revSet } = buildNetwork(nodeMap, edgeMap, opt.stations, opt.depot);
   const M = E.length;
   const offer = new Float64Array(M);
   const acc = new Float64Array(M);
@@ -464,6 +466,9 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
         }
         break;
       }
+      case T_DEPOT:
+        for (const k of I.ins) setAcc(k, fairShare(I.rate, I.ins.filter((x) => x !== k).map(supply)));
+        break;
       case T_STATION: {
         // Beladen: nimmt auf, was die Route mitnehmen kann (fair auf die Eingänge verteilt); Treibstoff immer
         const A = I.st?.accept;
@@ -866,6 +871,7 @@ function makeInfo(n: NodeEntity): Info {
     case 'sink': I.t = T_SINK; I.rate = n.rate || 0; break;
     case 'station': I.t = T_STATION; I.powerMax = BUILDINGS[n.building || '']?.p || 0; break;
     case 'awesome': I.t = T_AWESOME; I.powerMax = BUILDINGS['Desc_ResourceSink_C']?.p || 30; break;
+    case 'depot': I.t = T_DEPOT; break;
     case 'splitter': I.t = T_SPLIT; I.smart = n.building === SMART_SPLITTER; break;
     case 'psplit': case 'pjunc': I.t = T_SPLIT; I.junc = true; break;
     case 'merger': I.t = T_MERGE; break;

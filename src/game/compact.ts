@@ -12,7 +12,7 @@ import { isPowerItem } from './power';
  * bis zur nächsten echten Maschine verfolgt und je Item summiert.
  */
 
-export type GroupKind = 'machine' | 'extractor' | 'generator' | 'source' | 'sink' | 'byproduct' | 'awesome' | 'station' | 'other';
+export type GroupKind = 'machine' | 'extractor' | 'generator' | 'source' | 'sink' | 'byproduct' | 'awesome' | 'depot' | 'station' | 'other';
 
 export interface CGroup {
   key: string;
@@ -56,6 +56,7 @@ export function groupKey(n: NodeEntity): { key: string; kind: GroupKind } {
     case 'source': return { key: `s:${n.item || ''}`, kind: 'source' };
     case 'sink': return n.label === 'surplus' ? { key: `b:${n.item || ''}`, kind: 'byproduct' } : { key: `k:${n.item || ''}`, kind: 'sink' };
     case 'awesome': return { key: 'awesome', kind: 'awesome' };
+    case 'depot': return { key: 'depot', kind: 'depot' };
     case 'station': return { key: `st:${n.id}`, kind: 'station' };
     default: return { key: `o:${n.id}`, kind: 'other' };
   }
@@ -186,7 +187,7 @@ function layout(groups: CGroup[], links: CLink[]): { w: number; h: number } {
   }
   // Ausgänge ganz nach rechts, Quellen direkt vor ihren ersten Abnehmer
   const maxC = Math.max(0, ...col.values());
-  for (const g of groups) if ((g.kind === 'sink' || g.kind === 'byproduct' || g.kind === 'awesome') && !(succ.get(g.key) || []).length) col.set(g.key, maxC);
+  for (const g of groups) if ((g.kind === 'sink' || g.kind === 'byproduct' || g.kind === 'awesome' || g.kind === 'depot') && !(succ.get(g.key) || []).length) col.set(g.key, maxC);
   for (const g of groups) {
     if ((pred.get(g.key) || []).length) continue;
     const ss = (succ.get(g.key) || []).map((s) => col.get(s)!);
@@ -321,4 +322,4 @@ function layout(groups: CGroup[], links: CLink[]): { w: number; h: number } {
   return { w: colX(maxC) + BOX_W, h: H };
 }
 
-const rank = (g: CGroup) => ({ source: 0, extractor: 1, station: 2, other: 3, generator: 4, machine: 5, awesome: 6, byproduct: 7, sink: 8 } as Record<GroupKind, number>)[g.kind];
+const rank = (g: CGroup) => ({ source: 0, extractor: 1, station: 2, other: 3, generator: 4, machine: 5, awesome: 6, depot: 7, byproduct: 8, sink: 9 } as Record<GroupKind, number>)[g.kind];

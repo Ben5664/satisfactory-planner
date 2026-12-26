@@ -32,7 +32,11 @@ interface GameData {
  * M.A.M.-Forschung, die Rezepte oder Gebäude des Planers freischaltet. tree: Forschungsbaum (Caterium, Quartz …),
  * r: Rezepte, b: Gebäude, mt: Rezepte, die zusätzlich ein Meilenstein ab dieser Stufe freischaltet.
  */
-export interface ResearchDef { id: string; tree: string; n: string; r: string[]; b: string[]; mt?: Record<string, number> }
+export interface ResearchDef {
+  id: string; tree: string; n: string; r: string[]; b: string[]; mt?: Record<string, number>;
+  /** Ausbau des Dimensionalen Depots (schaltet nichts frei): Hochladen je Minute bzw. Stapel je Item, mit deutschem Namen */
+  depot?: { rate?: number; stacks?: number }; de?: string;
+}
 
 export const GAME = raw as unknown as GameData;
 export const ITEMS = GAME.items;
