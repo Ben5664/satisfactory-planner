@@ -22,7 +22,7 @@ export function LangSwitch() {
 
 export function TopBar() {
   const ui = useUI();
-  const tabs: View[] = ['plan', 'global', 'overview', 'recipes', 'world'];
+  const tabs: View[] = ['plan', 'global', 'rail', 'overview', 'recipes', 'world'];
   const statusTxt = ui.status === 'online' ? t('online') : ui.status === 'connecting' ? t('connecting') : ui.status === 'error' ? t('error') : t('offline');
   return (
     <header className="topbar">

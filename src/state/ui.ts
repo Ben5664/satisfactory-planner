@@ -5,10 +5,10 @@ import type { NodeKind } from '../model/types';
 /** Gebäude, das gerade platziert wird (wie die Baupistole im Spiel). */
 export interface PlaceSpec { kind: NodeKind; building?: string; recipe?: string; item?: string; rate?: number; label?: string; rot: number; mode?: 'load' | 'unload' }
 
-export type View = 'plan' | 'global' | 'overview' | 'recipes' | 'world';
+export type View = 'plan' | 'global' | 'rail' | 'overview' | 'recipes' | 'world';
 
 /** Blatt, das in der mobilen Ansicht über dem Plan liegt */
-export type Sheet = 'lists' | 'build' | 'details' | 'more' | 'routes';
+export type Sheet = 'lists' | 'build' | 'details' | 'more' | 'routes' | 'rail';
 
 export interface Camera { x: number; y: number; z: number }
 

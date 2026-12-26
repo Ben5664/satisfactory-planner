@@ -18,6 +18,10 @@ export interface FactoryEntity extends Base {
   /** Position des Kastens im Gesamtplan (Pixel bei Zoom 1) */
   gx?: number;
   gy?: number;
+  /** Lage im Streckenplan: Weltposition des Fabrik-Nullpunkts in Metern (x nach Osten, y nach Süden wie im Spiel) und Drehung in 90°-Schritten */
+  mx?: number;
+  my?: number;
+  mr?: number;
 }
 
 /**
@@ -147,7 +151,27 @@ export interface RouteEntity extends Base {
   stops: RouteStop[];
   color: string;
   notes?: string;
+  /** Zug: im Streckenplan von Hand eingetragene Güter (zusätzlich zu dem, was die Plattformen der Fabriken liefern) */
+  goods?: RouteGood[];
 }
+
+/** Gut einer Zugroute: wird an Halt `from` geladen und an Halt `to` entladen (Index in RouteEntity.stops) */
+export interface RouteGood { item: string; rate: number; from: number; to: number }
+
+/**
+ * Gleisstoß im Streckenplan mit Richtung `a` (Bogenmaß). Gleise hängen vorne (Seite +1, in Richtung a) oder hinten
+ * (Seite -1) daran; mehrere auf derselben Seite sind eine Weiche. `cut`: nur für ein Signal eingefügt.
+ */
+export interface RailJointEntity extends Base { type: 'rjoint'; x: number; y: number; a: number; cut?: boolean }
+
+/**
+ * Gleis zwischen zwei Enden. Ein Ende ist ein Gleisstoß (seine ID) oder ein Bahnhofsende (`s:<Bahnhof>:i` Einfahrt,
+ * `s:<Bahnhof>:o` Ausfahrt). sa/sb = Seite des Stoßes, an der das Gleis hängt. Der Verlauf ergibt sich aus den Enden.
+ */
+export interface RailEntity extends Base { type: 'rail'; a: string; b: string; sa: 1 | -1; sb: 1 | -1 }
+
+/** Signal an einem Gleisstoß; gilt für Züge, die in Richtung `dir` (1 = Richtung des Stoßes) darüberfahren */
+export interface RailSignalEntity extends Base { type: 'rsignal'; at: string; dir: 1 | -1; kind: 'block' | 'path' }
 
 export interface SettingsEntity extends Base {
   type: 'settings';
@@ -164,7 +188,8 @@ export interface SettingsEntity extends Base {
   worldName?: string;
 }
 
-export type Entity = FactoryEntity | NodeEntity | EdgeEntity | LineEntity | SettingsEntity | FactoryLinkEntity | RouteEntity;
+export type Entity = FactoryEntity | NodeEntity | EdgeEntity | LineEntity | SettingsEntity | FactoryLinkEntity | RouteEntity
+  | RailJointEntity | RailEntity | RailSignalEntity;
 export type EntityType = Entity['type'];
 
 export type Op = { t: 'put'; e: Entity } | { t: 'del'; id: string; v: number };
