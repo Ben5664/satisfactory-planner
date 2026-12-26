@@ -1,4 +1,4 @@
-import { CRAFTABLE_ITEMS, ITEMS, RECIPES, BUILDINGS, itemName, recipeName, buildingName, itemColor, EXTRACTORS, getLang, recipeUnlocked, buildingUnlocked, RESOURCES } from '../game/data';
+import { CRAFTABLE_ITEMS, ITEMS, RECIPES, BUILDINGS, itemName, recipeName, buildingName, itemColor, EXTRACTORS, getLang, recipeUnlocked, buildingUnlocked, RESOURCES, type RecipeDef } from '../game/data';
 import type { Option } from './Picker';
 import { powerTargets, POWER_COLOR, WATER } from '../game/power';
 import { t } from '../i18n';
@@ -37,14 +37,19 @@ export function recipeOptions(alts: Set<string>, tier = 9, current?: string): Op
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
+const recipeOption = (id: string, r: RecipeDef): Option => ({
+  value: id, label: recipeName(id), color: itemColor(r.out[0][0]), icon: r.out[0][0],
+  sub: (r.alt ? 'Alt · ' : '') + r.in.map(([it, a]) => `${+(a * 60 / r.t).toFixed(2)} ${itemName(it)}`).join(' + ') + ' → ' + r.out.map(([it, a]) => `${+(a * 60 / r.t).toFixed(2)} ${itemName(it)}`).join(' + '),
+});
+
+/** Auswahl aus bestimmten Rezepten in der übergebenen Reihenfolge */
+export const recipeListOptions = (ids: string[]): Option[] => ids.map((id) => recipeOption(id, RECIPES[id]));
+
 /** Rezepte, die ein bestimmtes Gebäude verarbeiten kann – wie die Rezeptauswahl im Spiel. */
 export function buildingRecipeOptions(building: string, alts: Set<string>, tier: number, current?: string): Option[] {
   return Object.entries(RECIPES)
     .filter(([id, r]) => (!building || r.b === building) && (recipeUnlocked(id, tier, alts) || id === current))
-    .map(([id, r]) => ({
-      value: id, label: recipeName(id), color: itemColor(r.out[0][0]), icon: r.out[0][0],
-      sub: (r.alt ? 'Alt · ' : '') + r.in.map(([it, a]) => `${+(a * 60 / r.t).toFixed(2)} ${itemName(it)}`).join(' + ') + ' → ' + r.out.map(([it, a]) => `${+(a * 60 / r.t).toFixed(2)} ${itemName(it)}`).join(' + '),
-    }))
+    .map(([id, r]) => recipeOption(id, r))
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
