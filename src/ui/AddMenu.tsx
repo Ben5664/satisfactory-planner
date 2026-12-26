@@ -42,6 +42,7 @@ export function AddMenu({ x, y, wx, wy, node, factoryId, onClose }: {
       {node && sel.size > 0 && mode === 'root' && (
         <>
           <button onClick={act(() => canvasRef.current?.rotate())}>{tk('rotate')}</button>
+          <button title={t('straightenHint')} onClick={act(() => canvasRef.current?.straighten())}>{tk('straighten')}</button>
           <button onClick={act(() => canvasRef.current?.duplicate())}>{tk('duplicate')}</button>
           <button onClick={act(() => canvasRef.current?.copy())}>{tk('copy')}</button>
           <button onClick={act(() => createLineFromSelection(factoryId))}>{t('newLineFromSel')}</button>

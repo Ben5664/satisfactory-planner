@@ -172,6 +172,7 @@ export function Inspector() {
               {selNodes.length > 0 && <button onClick={() => canvasRef.current?.duplicate()}>{tk('duplicate')}</button>}
               {selNodes.length > 0 && <button title={selNodes.length > 1 ? t('rotateGroupHint') : undefined} onClick={() => canvasRef.current?.rotate()}>{tk('rotate')}</button>}
               {selNodes.length > 1 && <button title={t('rotateEachHint')} onClick={() => canvasRef.current?.rotate(1, true)}>{t('rotateEach')}</button>}
+              <button title={t('straightenHint')} onClick={() => canvasRef.current?.straighten()}>{tk('straighten')}</button>
               <button className="danger" onClick={() => canvasRef.current?.deleteSelection()}>{t('delete')}</button>
             </div>
           </div>
@@ -339,6 +340,7 @@ function EdgeEditor({ e }: { e: EdgeEntity }) {
       {s?.bad && <div className="warn">{issueText({ kind: 'wrongItem', item: s.bad }, itemName, fmt)}</div>}
       {!doc.readOnly && (
         <div className="btnrow">
+          <button title={t('straightenHint')} onClick={() => canvasRef.current?.straighten()}>{tk('straighten')}</button>
           {!!e.mid && <button onClick={() => doc.patch<EdgeEntity>(e.id, { mid: 0 })}>↺ Route</button>}
           <button className="danger" onClick={() => { doc.del([e.id]); useUI.getState().select([]); }}>{t('delete')}</button>
         </div>
@@ -605,6 +607,7 @@ function NodeEditor({ n }: { n: NodeEntity }) {
       {!ro && (
         <div className="btnrow">
           {n.kind !== 'note' && <button onClick={() => canvasRef.current?.rotate()}>{tk('rotate')}</button>}
+          {n.kind !== 'note' && <button title={t('straightenHint')} onClick={() => canvasRef.current?.straighten()}>{tk('straighten')}</button>}
           <button onClick={() => canvasRef.current?.duplicate()}>{tk('duplicate')}</button>
           <button className="danger" onClick={() => canvasRef.current?.deleteSelection()}>{t('delete')}</button>
         </div>

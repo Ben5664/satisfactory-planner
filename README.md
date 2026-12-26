@@ -56,6 +56,7 @@ python3 scripts/build_data.py data1.0.json item_display_names_de.json src/data/g
 | Ventil einsetzen | Ventil in der Palette wählen und auf ein Rohr klicken, Durchfluss rechts im Inspektor einstellen |
 | Menü | Rechtsklick / Doppelklick auf leere Fläche |
 | Duplizieren / Drehen / Löschen | Strg+D / R / Entf |
+| Gerade Bänder | Gebäude rasten beim Setzen und Verschieben gegenüber passenden Anschlüssen ein (grüne Linie). Vorhandene Knicke: auswählen und G |
 | Rückgängig / Wiederholen | Strg+Z / Strg+Y |
 | Ansicht anpassen | F |
 | Fabriken sortieren | Fabrik in der Liste links gedrückt halten und an die gewünschte Stelle ziehen (Esc bricht ab) |
