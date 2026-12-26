@@ -16,6 +16,7 @@ import { SESSION_ID } from '../sync/backend';
 import { t, issueText, liveText, fmtDuration } from '../i18n';
 import { iconImg, onIconLoad } from './iconCache';
 import { recipeDef, isPowerItem } from '../game/power';
+import { alignMove, straighten, ALIGN_REACH, SMALL_KINK, type AlignPair } from '../game/align';
 import { hasMode, modeOf, TRAIN_STATION, FREIGHT_PLATFORM, FLUID_PLATFORM, EMPTY_PLATFORM, isTrainPart, isPlatform, dockSnap } from '../game/transport';
 
 const BUILDING_TINT: Record<string, string> = {
@@ -40,9 +41,12 @@ type NodeRec = { n: NodeEntity; b: Box };
 type EdgeRec = { e: EdgeEntity; c: RouteEntry };
 const cellKey = (cx: number, cy: number) => (cx + 32768) * 65536 + (cy + 32768);
 
+/** Einrast-Linie zwischen zwei Anschlüssen */
+type Guides = AlignPair[];
+
 type Drag =
   | { k: 'pan'; sx: number; sy: number; cx: number; cy: number; click: boolean; ctx: boolean; node: string | null }
-  | { k: 'move'; wx: number; wy: number; ids: string[]; dx: number; dy: number; moved: boolean }
+  | { k: 'move'; wx: number; wy: number; ids: string[]; dx: number; dy: number; moved: boolean; guides?: Guides }
   | { k: 'box'; wx: number; wy: number; ex: number; ey: number; add: boolean }
   | { k: 'connect'; node: string; port: number; ex: number; ey: number; target: { node: string; port: number } | null }
   | { k: 'mid'; edge: string; axis: 'x' | 'y'; start: number; base: number; val: number };
@@ -422,13 +426,13 @@ export class FactoryCanvas {
   private snapStep() { return useUI.getState().snap8 ? FOUNDATION / 2 : 1; }
 
   /** Beim Verschieben: Zughalt-Teile rasten an nicht mitbewegten Bahnhöfen/Plattformen ein. */
-  private dockMove(d: { ids: string[]; dx: number; dy: number }) {
+  private dockMove(d: { ids: string[]; dx: number; dy: number }): boolean {
     const nodes = doc.nodes(this.factoryId!);
     const moving = new Set(d.ids);
     const parts = d.ids.map((id) => nodes.get(id)).filter((n): n is NodeEntity => !!n && isTrainPart(n));
-    if (!parts.length || parts.length > 40) return;
+    if (!parts.length || parts.length > 40) return false;
     const others = [...nodes.values()].filter((n) => !moving.has(n.id) && isTrainPart(n));
-    if (!others.length) return;
+    if (!others.length) return false;
     let best: { dx: number; dy: number; dist: number } | null = null;
     for (const p of parts) {
       const q = { ...p, x: p.x + d.dx, y: p.y + d.dy };
@@ -438,10 +442,74 @@ export class FactoryCanvas {
       if (!best || dist < best.dist) best = { dx: r.x - q.x, dy: r.y - q.y, dist };
     }
     if (best) { d.dx += best.dx; d.dy += best.dy; }
+    return !!best;
   }
 
+  /** Verschieben: Bänder zu stehenden Gebäuden und freie Anschlüsse gegenüber, an denen eingerastet werden kann. */
+  private movePairs(ids: string[], dx: number, dy: number): AlignPair[] {
+    const nodes = doc.nodes(this.factoryId!), moving = new Set(ids), out: AlignPair[] = [];
+    if (ids.length > 2000) return out;
+    const { byNode } = this.spatial();
+    for (const id of ids) for (const { e } of byNode.get(id) || []) {
+      const mine = moving.has(e.from), a = nodes.get(e.from), b = nodes.get(e.to);
+      if (!a || !b || mine === moving.has(e.to)) continue;
+      const [fp, tp] = this.edgePorts(e);
+      const from = { node: e.from, port: fp }, to = { node: e.to, port: tp };
+      const pa = portPos(a, fp), pb = portPos(b, tp);
+      out.push(mine ? { a: pa, b: pb, from, to, linked: true } : { a: pb, b: pa, from: to, to: from, linked: true });
+    }
+    if (ids.length <= 20) for (const id of ids) { const n = nodes.get(id); if (n) this.freePairs(n, dx, dy, moving, out); }
+    return out;
+  }
+
+  /** Freie, passende Anschlüsse in der Nähe von n (verschoben um dx/dy), die einem seiner freien Anschlüsse gegenüberliegen. */
+  private freePairs(n: NodeEntity, dx: number, dy: number, skip: Set<string>, out: AlignPair[]) {
+    const ps = ports(n);
+    const mine = ps.map((_, i) => i).filter((i) => n.id === '__ghost' || !this.portUsed(n.id, i, ps[i].out));
+    if (!mine.length) return;
+    const [w, h] = footprint(n), { nCells } = this.spatial(), nodes = doc.nodes(this.factoryId!);
+    const x0 = n.x + dx - ALIGN_REACH, y0 = n.y + dy - ALIGN_REACH, x1 = n.x + dx + w + ALIGN_REACH, y1 = n.y + dy + h + ALIGN_REACH;
+    const seen = new Set<string>();
+    for (let cx = Math.floor(x0 / CELL); cx <= Math.floor(x1 / CELL); cx++) for (let cy = Math.floor(y0 / CELL); cy <= Math.floor(y1 / CELL); cy++) {
+      for (const r of nCells.get(cellKey(cx, cy)) || []) {
+        const o = nodes.get(r.n.id);
+        if (!o || seen.has(o.id) || skip.has(o.id) || !this.onLevel(o) || Math.abs((o.h || 0) - (n.h || 0)) > 0.01) continue;
+        seen.add(o.id);
+        const [ow, oh] = footprint(o);
+        if (o.x > x1 || o.y > y1 || o.x + ow < x0 || o.y + oh < y0) continue;
+        const po = ports(o);
+        for (let j = 0; j < po.length; j++) {
+          const b = portPos(o, j);
+          for (const i of mine) {
+            const a = portPos(n, i);
+            if (a.dx !== -b.dx || a.dy !== -b.dy || !connectDir(ps[i], po[j]) || this.portUsed(o.id, j, po[j].out)) continue;
+            out.push({ a, b, linked: false, from: { node: n.id, port: i }, to: { node: o.id, port: j } });
+          }
+        }
+      }
+    }
+  }
+
+  /** Hilfslinien dort, wo das Gebäude gerade gegenüber einem Anschluss eingerastet ist. */
+  private drawGuides(guides: Guides, at: (id: string) => NodeEntity | undefined) {
+    const ctx = this.ctx;
+    ctx.strokeStyle = '#7ad37a'; ctx.fillStyle = '#7ad37a'; ctx.lineWidth = 1.5;
+    for (const g of guides) {
+      const a = at(g.from.node), b = at(g.to.node);
+      if (!a || !b) continue;
+      const pa = portPos(a, g.from.port), pb = portPos(b, g.to.port);
+      const p = this.toScreen(pa.x, pa.y), q = this.toScreen(pb.x, pb.y);
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
+      ctx.setLineDash([]);
+      for (const c of [p, q]) { ctx.beginPath(); ctx.arc(c.x, c.y, 3.5, 0, Math.PI * 2); ctx.fill(); }
+    }
+  }
+
+  private ghostGuides: Guides = [];
   /** Gebäude, wie es an der Mausposition platziert würde. */
   ghost(spec: PlaceSpec, wx: number, wy: number): NodeEntity {
+    this.ghostGuides = [];
     const n: NodeEntity = {
       id: '__ghost', type: 'node', factoryId: this.factoryId || '', v: 0, kind: spec.kind, building: spec.building, recipe: spec.recipe,
       item: spec.item, rate: spec.rate, label: spec.label, clock: 1, sloops: 0, x: 0, y: 0, rot: spec.rot, purity: spec.kind === 'extractor' ? 'normal' : undefined,
@@ -461,6 +529,16 @@ export class FactoryCanvas {
     // Ventil sitzt wie im Spiel direkt auf dem Rohr, gedreht in Fließrichtung
     const pipe = n.kind === 'valve' ? this.hitPipe(wx, wy) : null;
     if (pipe) { n.x = pipe.x; n.y = pipe.y; n.rot = pipe.rot; }
+    else if (!isTrainPart(n) && this.factoryId && !doc.readOnly) {
+      // Gegenüber einem freien Anschluss so einrasten, dass das Band gerade wird
+      n.h = useUI.getState().level || undefined;
+      const free: AlignPair[] = [];
+      this.freePairs(n, 0, 0, new Set(), free);
+      const r = alignMove(free, wx - w / 2 - n.x, wy - h / 2 - n.y, step);
+      this.ghostGuides = r.guides;
+      if (r.guides.some((g) => g.a.dx)) n.y += r.dy;
+      if (r.guides.some((g) => g.a.dy)) n.x += r.dx;
+    }
     return n;
   }
 
@@ -551,16 +629,20 @@ export class FactoryCanvas {
   /** Laufendes Ziehen auf die neue Stelle nachführen (Maus und Finger). */
   private dragTo(d: Drag, sx: number, sy: number, w: { x: number; y: number }) {
     if (!this.factoryId) return;
-    const ui = useUI.getState();
     if (d.k === 'pan') {
       this.cam.x = d.cx - (sx - d.sx) / this.cam.z;
       this.cam.y = d.cy - (sy - d.sy) / this.cam.z;
       if (Math.abs(sx - d.sx) + Math.abs(sy - d.sy) > 4) { d.click = false; d.ctx = false; }
       this.invalidate();
     } else if (d.k === 'move') {
-      const step = ui.snap8 ? FOUNDATION / 2 : 1;
+      const step = this.snapStep();
       d.dx = snap(w.x - d.wx, step); d.dy = snap(w.y - d.wy, step);
-      this.dockMove(d);
+      d.guides = undefined;
+      if (!this.dockMove(d)) {
+        const rx = w.x - d.wx, ry = w.y - d.wy;
+        const r = alignMove(this.movePairs(d.ids, rx, ry), rx, ry, step);
+        d.dx = r.dx; d.dy = r.dy; d.guides = r.guides;
+      }
       if (!d.moved && Math.hypot(w.x - d.wx, w.y - d.wy) * this.cam.z > 3) d.moved = true;
       if (d.moved) sendEphemeral({ t: 'drag', sid: SESSION_ID, factoryId: this.factoryId, ids: d.ids, dx: d.dx, dy: d.dy });
       this.invalidate();
@@ -851,6 +933,7 @@ export class FactoryCanvas {
     if (e.key === 'Delete' || e.key === 'Backspace') { this.deleteSelection(); return; }
     if (k === 'f' && !mod) { this.fit(ui.selection.size ? ui.selection : undefined); return; }
     if (k === 'r' && !mod) { if (ui.place) ui.set({ place: { ...ui.place, rot: (ui.place.rot + (e.shiftKey ? 3 : 1)) % 4 } }); else this.rotate(e.shiftKey ? 3 : 1); return; }
+    if (k === 'g' && !mod) { this.straighten(); return; }
     if (e.key === 'Escape') { if (ui.place) ui.set({ place: null }); else ui.select([]); return; }
     if (/^[1-6]$/.test(e.key) && !mod) { this.setTier(Number(e.key)); return; }
   };
@@ -907,9 +990,29 @@ export class FactoryCanvas {
       const cx = n.x + w / 2, cy = n.y + h / 2;
       const m: NodeEntity = { ...n, rot: (rotOf(n) + steps) % 4 };
       const [w2, h2] = footprint(m);
-      m.x = Math.round(cx - w2 / 2); m.y = Math.round(cy - h2 / 2);
+      // Gleiche Grundfläche: Platz behalten, auch wenn das Gebäude für ein gerades Band neben dem Raster steht
+      if (w !== w2) { m.x = Math.round(cx - w2 / 2); m.y = Math.round(cy - h2 / 2); }
       return { t: 'put' as const, e: m };
     }));
+  }
+
+  /**
+   * Bänder der Auswahl gerade ziehen. Sind nur Bänder gewählt, wird jeder Versatz begradigt, bei Gebäuden und ganzen
+   * Bereichen nur kleine Knicke bis 1 m, damit absichtlich verlegte Bänder bleiben.
+   */
+  straighten() {
+    if (doc.readOnly || !this.factoryId) return;
+    const ui = useUI.getState(), sel = ui.selection, nodes = doc.nodes(this.factoryId);
+    if (!sel.size) return;
+    const onlyBelts = ![...sel].some((id) => nodes.has(id));
+    const edges = [...doc.edges(this.factoryId).values()].map((e) => { const [fp, tp] = this.edgePorts(e); return e.fp === fp && e.tp === tp ? e : { ...e, fp, tp }; });
+    const r = straighten(nodes, edges, (e) => sel.has(e.id) || sel.has(e.from) || sel.has(e.to), onlyBelts ? Infinity : SMALL_KINK);
+    if (r.nodes.length) doc.commit(r.nodes.map((e) => ({ t: 'put' as const, e })));
+    // Erfolg sieht man im Plan; melden nur, was nicht ging
+    if (r.done && !r.blocked) { if (ui.statusMsg && ui.status !== 'error') ui.setStatus(ui.status); return; }
+    const msg = r.blocked ? t('straightBlocked').replace('{n}', String(r.blocked)) : t(onlyBelts ? 'straightCorner' : 'straightNone');
+    ui.setStatus(ui.status, msg);
+    setTimeout(() => { const u = useUI.getState(); if (u.statusMsg === msg) u.setStatus(u.status); }, 4500);
   }
 
   private selectionPack(): { nodes: NodeEntity[]; edges: EdgeEntity[] } | null {
@@ -1209,6 +1312,7 @@ export class FactoryCanvas {
         this.tag(q.x + 12, q.y + 14, `${fluid ? t('pipeLabel') : t('beltLabel')} Mk.${tier} · ${fmt((fluid ? PIPES : BELTS)[tier - 1])}/min`);
       }
     }
+    if (d?.k === 'move' && d.moved && d.guides?.length) this.drawGuides(d.guides, (id) => { const n = doc.nodes(this.factoryId!).get(id); return n && this.shifted(n); });
     if (ui.place && this.mouse.inside && !doc.readOnly) {
       const g = this.ghost(ui.place, this.mouse.x, this.mouse.y);
       const [gw, gh] = footprint(g);
@@ -1217,6 +1321,7 @@ export class FactoryCanvas {
       ctx.globalAlpha = 0.6;
       this.drawNode(g, sim, false, false, false, undefined, overlap ? BAD_COL : '#7ad37a');
       ctx.globalAlpha = 1;
+      this.drawGuides(this.ghostGuides, (id) => { if (id === g.id) return g; const n = doc.nodes(this.factoryId!).get(id); return n && this.shifted(n); });
       const q = this.toScreen(g.x + gw, g.y);
       this.tag(q.x + 8, q.y + 8, `${placeName(ui.place)} · ${gw}×${gh} m`);
     }

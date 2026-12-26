@@ -179,10 +179,24 @@ export interface Route { pts: number[]; axis: 'x' | 'y' | null; hx: number; hy: 
 const STUB = 1;
 
 /**
+ * Stehen sich zwei Anschlüsse gegenüber? axis: Richtung des Bands, gap: Abstand entlang des Bands,
+ * off: Versatz von b quer dazu (0 = das Band verläuft gerade).
+ */
+export function facing(a: PortPos, b: PortPos): { axis: 'x' | 'y'; gap: number; off: number } | null {
+  if (a.dx !== -b.dx || a.dy !== -b.dy) return null;
+  const gap = (b.x - a.x) * a.dx + (b.y - a.y) * a.dy;
+  if (gap < 0) return null;
+  return a.dx ? { axis: 'x', gap, off: b.y - a.y } : { axis: 'y', gap, off: b.x - a.x };
+}
+
+/**
  * Rechtwinklige Bandführung von Anschluss a zu Anschluss b.
  * mid verschiebt den mittleren Abschnitt (Griff zum Ziehen).
  */
 export function route(a: PortPos, b: PortPos, mid = 0): Route {
+  // Genau gegenüber: eine gerade Linie, da gibt es nichts zu verschieben
+  const f = facing(a, b);
+  if (f && f.gap > 0.01 && Math.abs(f.off) < 1e-6) return { pts: [a.x, a.y, b.x, b.y], axis: null, hx: (a.x + b.x) / 2, hy: (a.y + b.y) / 2 };
   const p1x = a.x + a.dx * STUB, p1y = a.y + a.dy * STUB;
   const q1x = b.x + b.dx * STUB, q1y = b.y + b.dy * STUB;
   const pts = [a.x, a.y, p1x, p1y];

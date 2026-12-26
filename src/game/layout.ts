@@ -1,6 +1,7 @@
 import { BUILDINGS, ITEMS, BELTS, PIPES, MAX_TIER, extractorFor, extractRate, type Purity } from './data';
 import { assignNodes, type NodeUse, type ResourceNodes } from './nodes';
 import { ports, footprint, IO_SIZE, PRESSURIZER } from './geometry';
+import { straighten } from './align';
 import type { PlanResult } from './solver';
 import type { EdgeEntity, LineEntity, NodeEntity, NodeKind } from '../model/types';
 import { uid } from '../model/types';
@@ -464,7 +465,7 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
         if (m === 1) { row.ins[j] = { node: ms[0], port: it.port }; return; }
         const lx = g.x + laneOff(g.inItems, j);
         const sp: NodeEntity[] = [];
-        for (let k = 0; k < m - 1; k++) sp.push(mk(it.fluid ? 'pjunc' : 'splitter', { x: lx, y: Math.round(portY(ms[k], it.port) - halfOf(it.fluid)), rot: 1 }));
+        for (let k = 0; k < m - 1; k++) sp.push(mk(it.fluid ? 'pjunc' : 'splitter', { x: lx, y: portY(ms[k], it.port) - halfOf(it.fluid), rot: 1 }));
         for (let k = 0; k < m - 1; k++) {
           link({ node: sp[k], port: 2 }, { node: ms[k], port: it.port }, per, it.fluid);
           const next: End = k < m - 2 ? { node: sp[k + 1], port: 0 } : { node: ms[m - 1], port: it.port };
@@ -481,7 +482,7 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
         const lx = mx + g.l + 2 + laneOff(g.outItems, j);
         const mg: NodeEntity[] = [];
         const mp = (p: number) => mergePort(p, it.fluid);
-        for (let k = 1; k < m; k++) mg.push(mk(it.fluid ? 'pjunc' : 'merger', { x: lx, y: Math.round(portY(ms[k], it.port) - halfOf(it.fluid)), rot: 1 }));
+        for (let k = 1; k < m; k++) mg.push(mk(it.fluid ? 'pjunc' : 'merger', { x: lx, y: portY(ms[k], it.port) - halfOf(it.fluid), rot: 1 }));
         link({ node: ms[0], port: it.port }, { node: mg[0], port: mp(0) }, per, it.fluid);
         for (let k = 1; k < m; k++) {
           link({ node: ms[k], port: it.port }, { node: mg[k - 1], port: mp(2) }, per, it.fluid);
@@ -626,7 +627,10 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
     return n.y + (p ? p.t * fy : fy / 2);
   }
 
-  return { nodes, edges };
+  // Reste unter einem Meter (z. B. zwischen Sammelband und Reihe) gerade ziehen
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const fixed = new Map(straighten(byId, edges, () => true).nodes.map((n) => [n.id, n]));
+  return { nodes: nodes.map((n) => fixed.get(n.id) ?? n), edges };
 }
 
 export function newLine(factoryId: string, name: string, color: string): LineEntity {
