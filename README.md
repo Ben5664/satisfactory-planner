@@ -10,6 +10,7 @@ Kollaborativer Fabrikplaner für **Satisfactory 1.x** im Browser.
 - **Simulieren:** Ablauf ab leerer Fabrik abspielen (Pause, Neustart, 1× bis 60×). Teile wandern einzeln über die Bänder, Rohre und Maschinenpuffer füllen sich, und was nicht abgenommen wird, staut sich bis zum Miner zurück.
 - **Dimensionales Depot:** Hochlader mit Tempo und Platz nach M.A.M.-Forschung (15–240/min, 1–5 Stapel je Item); beim Simulieren läuft das Depot voll und staut.
 - **Produktionslinien:** Maschinen als Linie markieren; die Übersicht zeigt alle Linien aller Fabriken mit Ein-/Ausgängen, Strom, Gebäuden und Status.
+- **Übersicht:** Startseite mit je einer Kachel für Strom, Probleme, Fabriken, Linien, Items und Gebäude. Ein Klick öffnet den Bereich mit Suche und Filter, Einzelheiten klappen je Zeile auf.
 - **Live-Zusammenarbeit:** Änderungen, Mauszeiger und Verschieben sind sofort bei allen sichtbar. Rollen Besitzer / Bearbeiter / Betrachter, Einladung per Code.
 - **Performance:** eigener Canvas-Renderer mit Sichtbereich-Culling und Detailstufen; getestet mit ~3.600 Gruppen / 134.000 Maschinen in einer Fabrik (< 10 ms pro Frame).
 - Deutsch und Englisch.

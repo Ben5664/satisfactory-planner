@@ -1,4 +1,5 @@
 import { useUI, type WorldInfo } from '../state/ui';
+import { resetOverview } from '../state/overview';
 import { openWorld, closeWorld, getMe } from '../sync/session';
 import { doc } from '../model/doc';
 import { uid, type Entity, type FactoryEntity } from '../model/types';
@@ -20,6 +21,7 @@ export async function openWorldUI(w: WorldInfo, userId?: string) {
 
 export function leaveWorld() {
   closeWorld();
+  resetOverview();
   localStorage.removeItem('sp.last');
   useUI.getState().set({ world: null, factoryId: null, selection: new Set(), peers: [] });
 }
