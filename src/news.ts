@@ -26,6 +26,14 @@ const n = (at: string, by: string, ai: string | null, de: NewsText, en: NewsText
 
 export const NEWS: NewsDay[] = [
   { date: '2027-01-01', items: [
+    n('23:06', 'Ben', OPUS_5_6, ['Platzsparend planen', 'Die automatische Planung baut auf Wunsch kompakt: Du gibst Breite, Länge und die Zahl der Etagen vor.'],
+      ['Compact planning', 'Auto planning can now build compactly if you like: you set the width, length and number of floors.']),
+    n('23:06', 'Ben', OPUS_5_6, ['Mehr Splitter und Fusionatoren', 'Neu sind Prioritätsfusion und Programmierbarer Splitter. Intelligente Splitter sortieren jetzt auch nach Item.'],
+      ['More splitters and mergers', 'New: the Priority Merger and the Programmable Splitter. Smart Splitters can now sort by item, too.']),
+    n('23:06', 'Ben', OPUS_5_6, ['Strom der Züge', 'Die Strombilanz zählt jetzt auch die Lokomotiven deiner Zugrouten, mit ihrem Höchstverbrauch.'],
+      ['Train power', 'The power balance now includes the locomotives of your train routes at their maximum draw.']),
+    n('23:06', 'Ben', OPUS_5_6, ['Zurück, Neuladen und Rückgängig', 'Nach dem Neuladen bist du wieder am selben Ort, und „Zurück“ bleibt im Planer. Eingaben der automatischen Planung bleiben erhalten, und eine gelöschte Fabrik kommt mit einem Schritt zurück.'],
+      ['Back, reload and undo', 'Reloading brings you back to the same place, and “Back” stays in the planner. Auto planning keeps your inputs, and a deleted factory returns in one step.']),
     n('22:25', 'Ben', OPUS_5_6, ['M.A.M.-Forschung zum Aufklappen', 'Die Forschung ist jetzt wie die Meilensteine aufgebaut: nach Kategorie aufklappbar, und jede Zeile zeigt, was sie freischaltet.'],
       ['Collapsible M.A.M. research', 'Research now looks like the milestones: it folds by category, and each row shows what it unlocks.']),
     n('22:14', 'Ben', OPUS_5_6, ['Sortieren in der Übersicht', 'Im Dropdown bei Fabriken und Linien steht jetzt „Nach Name“ statt „Dein Name“.'],

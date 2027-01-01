@@ -8,9 +8,11 @@ import { getLang } from '../game/data';
 import { clearLocalLog, listLocalWorlds, saveLocalWorlds } from '../sync/local';
 import { clearOutbox } from '../sync/outbox';
 import { deleteBackupsOf, startBackups, stopBackups } from '../sync/backup';
-import { deleteRemoteWorld, remoteFactoryCount } from '../sync/supabase';
+import { deleteRemoteWorld, remoteFactoryCount, supabase } from '../sync/supabase';
+import { forgetPlace, pausePlaces, restorePlace } from '../state/navigation';
 
 export async function openWorldUI(w: WorldInfo, userId?: string) {
+  pausePlaces();
   useUI.getState().set({ world: w, view: 'plan', focusLine: null });
   localStorage.setItem('sp.last', JSON.stringify({ ...w, userId }));
   if (!(await openWorld(w.kind, w.id, { userId, name: getMe().name, readOnly: w.role === 'viewer' }))) return;
@@ -20,9 +22,17 @@ export async function openWorldUI(w: WorldInfo, userId?: string) {
     doc.put(f);
     useUI.getState().setFactory(f.id);
   }
+  restorePlace(w.id);
+}
+
+/** Schon einmal geöffnete Welt wieder öffnen (Neuladen, Vorwärts im Browser) */
+export function reopenWorld(w: WorldInfo) {
+  if (w.kind === 'local') openWorldUI(w);
+  else supabase?.auth.getSession().then(({ data }) => { if (data.session) openWorldUI(w, data.session.user.id); });
 }
 
 export function leaveWorld() {
+  pausePlaces();
   stopBackups();
   closeWorld();
   resetOverview();
@@ -61,6 +71,7 @@ export async function deleteWorldUI(w: WorldInfo & { created?: string }): Promis
     throw new Error(t('deleteWorldDenied'));
   }
   clearOutbox(w.id);
+  forgetPlace(w.id);
   await deleteBackupsOf(w).catch(() => {});
   try { if (JSON.parse(localStorage.getItem('sp.last') || 'null')?.id === w.id) localStorage.removeItem('sp.last'); } catch { /* egal */ }
   return true;

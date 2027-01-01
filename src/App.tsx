@@ -15,8 +15,8 @@ import { RailPlan } from './ui/RailPlan';
 import { CompactView } from './ui/CompactView';
 import { Recipes } from './ui/Recipes';
 import { WorldPanel } from './ui/WorldPanel';
-import { openWorldUI } from './ui/worldActions';
-import { supabase } from './sync/supabase';
+import { leaveWorld, reopenWorld } from './ui/worldActions';
+import { startNavigation } from './state/navigation';
 import { MobileChrome, MobileTop } from './ui/MobileShell';
 import { useMobile, useVisibleHeight } from './ui/useMobile';
 import { PasswordDialog } from './ui/PasswordDialog';
@@ -38,10 +38,8 @@ export default function App() {
   useEffect(() => {
     // Zuletzt geöffnete Welt wieder öffnen
     const raw = localStorage.getItem('sp.last');
-    if (!raw) return;
-    const last = JSON.parse(raw);
-    if (last.kind === 'local') openWorldUI(last);
-    else if (supabase) supabase.auth.getSession().then(({ data }) => { if (data.session) openWorldUI(last, data.session.user.id); });
+    if (raw) reopenWorld(JSON.parse(raw));
+    return startNavigation({ open: reopenWorld, leave: leaveWorld });
   }, []);
 
   if (legal) return <LegalView page={legal} />;

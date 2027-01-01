@@ -4,6 +4,7 @@ import { ItemIcon } from './ItemIcon';
 import { STATUSES, StatusPill, statusLabel } from './factoryStatus';
 import { doc } from '../model/doc';
 import { OV_TABS, useOverview, type FactorySort, type ItemFilter, type LineSort, type OvTab } from '../state/overview';
+import { useUI } from '../state/ui';
 import { useDocRev } from './hooks';
 import { issueText, t, type TKey } from '../i18n';
 import { mergeRates, type GroupStats, type Rates } from '../game/calc';
@@ -97,6 +98,7 @@ function Home({ w }: { w: WorldOverview }) {
         <Tile title={t('power')} value={`${bal > 0 ? '+' : ''}${mw(bal)}`} tone={bal < 0 ? 'bad' : 'good'} sub={`${t('powerUse')} ${mw(w.power)} · ${t('powerGen')} ${mw(w.gen)}`} onOpen={() => goTab('factories', null, { facSort: 'power' })}>
           {w.factories.filter((r) => r.counts && r.s.power + r.s.gen > 0).sort((a, b) => b.s.power + b.s.gen - a.s.power - a.s.gen).slice(0, TOP)
             .map((r) => <TileRow key={r.f.id} icon={<StatusMark f={r.f} />} name={r.f.name} value={mw(r.s.gen - r.s.power)} onClick={() => goTab('factories', r.f.id)} />)}
+          {w.trains > 0 && <TileRow icon={<ItemIcon id="Desc_Locomotive_C" />} name={t('trainsMax')} value={mw(-w.trains)} onClick={() => useUI.getState().setView('global')} />}
         </Tile>
         <Tile title={t('issues')} value={w.issues} tone={w.issues ? 'bad' : 'good'} sub={w.issues ? t('ovInFactories').replace('{n}', String(bad.length)) : t('noIssues')} onOpen={() => goTab('issues')}>
           {bad.slice(0, TOP).map((r) => <TileRow key={r.f.id} icon={<StatusMark f={r.f} />} name={r.f.name} value={r.issues.length} onClick={() => goTab('issues', null, { groups: { ['i' + r.f.id]: true } })} />)}

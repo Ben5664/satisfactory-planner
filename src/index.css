@@ -721,3 +721,14 @@ body.list-sorting, body.list-sorting * { cursor: grabbing !important; }
 .td-list .hit { animation: td-hit 2.4s ease-out; } @keyframes td-hit { 0%, 50% { background: var(--accent-soft); } }
 .ov-count.todo { background: var(--accent-soft); color: var(--accent); } .ov-tile.wide { grid-column: 1 / -1; }
 .td-ov { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin-bottom: 8px; } .td-ov button { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 7px 12px; background: var(--panel); border: 1px solid var(--line); box-shadow: none; text-align: left; white-space: normal; font-weight: 500; letter-spacing: 0; } .td-ov span { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; } .td-ov .ico-svg { flex: none; color: var(--muted); }
+.planner-head { display: flex; align-items: center; gap: 12px; }
+.router { display: flex; flex-direction: column; gap: 6px; }
+.router-row { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; align-items: start; }
+.router-row > span { color: var(--muted); font-size: 12px; line-height: 30px; }
+.router-row > div:not(.seg) { display: flex; flex-direction: column; gap: 4px; }
+.router-chips { display: flex; flex-wrap: wrap; gap: 4px; } .router-chips .chip .x { padding: 0 4px; min-height: 0; }
+.router .picker-opt small { margin-left: 0; width: 100%; padding-left: 0; white-space: normal; }
+.pack-box { border-left: 2px solid var(--line2); padding-left: 10px; margin: 2px 0 8px; }
+.pack-res { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; margin: 10px 0; padding: 8px 10px; border: 1px solid var(--line); border-left: 3px solid var(--good); border-radius: var(--r); background: var(--panel2); font-size: 13px; }
+.pack-res.bad { border-left-color: var(--bad); }
+.pack-res > span { color: var(--text); flex: 1 1 200px; } .pack-res .btnrow { width: 100%; flex-wrap: wrap; }

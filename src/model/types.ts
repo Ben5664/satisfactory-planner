@@ -25,10 +25,11 @@ export interface FactoryEntity extends Base {
 }
 
 /**
- * Regel eines Ausgangs am Intelligenten Splitter (wie im Spiel): any = Beliebig (verteilt wie ein normaler
- * Splitter), overflow = Überlauf (bekommt nur, was die anderen Ausgänge nicht abnehmen), none = Nichts.
+ * Regel eines Ausgangs am Intelligenten und Programmierbaren Splitter (wie im Spiel): any = Beliebig (verteilt wie ein
+ * normaler Splitter), overflow = Überlauf (bekommt nur, was die anderen Ausgänge nicht abnehmen), none = Nichts,
+ * rest = Beliebig nicht definiert (Items ohne eigene Regel), sonst die Kennung eines Items: nur dieses.
  */
-export type SplitRule = 'any' | 'overflow' | 'none';
+export type SplitRule = 'any' | 'overflow' | 'none' | 'rest' | (string & {});
 
 export type NodeKind =
   | 'machine' | 'extractor' | 'generator' | 'pressurizer'
@@ -76,7 +77,9 @@ export interface NodeEntity extends Base {
   /** Frachtplattform: gehört zu diesem Bahnhof (Knoten-ID in derselben Fabrik) */
   station?: string;
   /** Intelligenter Splitter: Regel je Ausgang [vorne, links, rechts]; fehlt = Beliebig */
-  rules?: SplitRule[];
+  rules?: (SplitRule | SplitRule[])[];
+  /** Prioritätsfusion: Priorität je Eingang [hinten, links, rechts], 1 = niedrig, 2 = mittel, 3 = hoch (fehlt = niedrig) */
+  prios?: number[];
   /** Ventil: höchster Durchfluss in m³/min (0 = zu … 600 = ganz offen); fehlt = ganz offen */
   limit?: number;
   /**

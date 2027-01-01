@@ -5,43 +5,20 @@ import { Picker } from './Picker';
 import { ItemIcon } from './ItemIcon';
 import { buildingRecipeOptions, extractorOptions, fuelOptions, itemOptions, resourceOptions } from './options';
 import { doc } from '../model/doc';
-import type { NodeEntity, SplitRule } from '../model/types';
+import type { NodeEntity } from '../model/types';
 import { useUI } from '../state/ui';
 import { t } from '../i18n';
 import { BUILDINGS, PURITY_KEYS, buildingName, itemName, recipeName, shardsFor, unlockSet } from '../game/data';
 import { worldMilestones } from '../game/progress';
-import { common, extractorKey, patchNodes, tally, withExtractor, withRule, type NodeGroup, type NodePatch } from '../game/bulk';
-import { splitRule } from '../game/geometry';
+import { common, extractorKey, groupKey, patchNodes, tally, withExtractor, type NodeGroup, type NodePatch } from '../game/bulk';
+import { hasRules, PRIO_MERGER } from '../game/geometry';
+import { MergePrios, RouterKind, SplitRules } from './RouterFields';
 import { modeOf } from '../game/transport';
 import { valveLimit, VALVE_MAX } from '../game/valve';
 
 /** Name der Gruppe, z. B. „Gießerei“ */
 export const groupName = (g: NodeGroup) =>
   g.kind === 'source' || g.kind === 'sink' || g.kind === 'note' ? t(g.kind) : buildingName(g.building || '') || g.kind;
-
-/** Regeln je Ausgang am Intelligenten Splitter, für einen oder mehrere zugleich */
-export function SplitRules({ nodes }: { nodes: NodeEntity[] }) {
-  return (
-    <div className="field"><label title={t('smartHint')}>{t('splitRules')}</label>
-      <div className="grid3">
-        {([1, 2, 3] as const).map((port) => {
-          const c = common(nodes, (n) => splitRule(n, port));
-          return (
-            <label key={port} className="small">{t(port === 1 ? 'front' : port === 2 ? 'left' : 'right')}
-              <select disabled={doc.readOnly} value={c.value ?? ''} onChange={(e) => patchNodes(doc, nodes, withRule(port, e.target.value as SplitRule))}>
-                {c.mixed && <option value="" disabled>{t('mixed')}</option>}
-                <option value="any">{t('ruleAny')}</option>
-                <option value="overflow">{t('ruleOverflow')}</option>
-                <option value="none">{t('ruleNone')}</option>
-              </select>
-            </label>
-          );
-        })}
-      </div>
-      <div className="muted small">{t('smartHint')}</div>
-    </div>
-  );
-}
 
 /** Reinheit des Vorkommens, für eines oder mehrere zugleich */
 export function Purity({ nodes }: { nodes: NodeEntity[] }) {
@@ -112,7 +89,9 @@ function GroupFields({ g, onKey }: { g: NodeGroup; onKey(key: string): void }) {
         </div>
         {g.kind === 'sink' ? <BulkCheck nodes={ns} k="pull" label={t('pull')} hint={t('pullHint')} /> : <BulkCheck nodes={ns} k="take" label={t('take')} hint={t('takeHint')} />}
       </>}
-      {g.kind === 'splitter' && <SplitRules nodes={ns} />}
+      {(g.kind === 'splitter' || g.kind === 'merger') && <RouterKind nodes={ns} onChange={(to) => onKey(groupKey(g.kind, to))} />}
+      {hasRules(g.building) && <SplitRules nodes={ns} />}
+      {g.building === PRIO_MERGER && <MergePrios nodes={ns} />}
       {g.kind === 'station' && (
         <div className="field"><label>{t('stationMode')}{mode.mixed && ` · ${t('mixed')}`}</label>
           <div className="seg">{(['load', 'unload'] as const).map((m) => (

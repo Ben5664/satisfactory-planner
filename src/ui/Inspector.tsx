@@ -16,10 +16,11 @@ import { BUILDINGS, RECIPES, RESOURCES, fmt, itemName, buildingName, shardsFor, 
 import { worldMilestones } from '../game/progress';
 import { factoryResult, groupStats, worldFlow, type GroupStats, type Rates } from '../game/calc';
 import type { Issue } from '../game/sim';
-import { nodeBuilding, ports, SMART_SPLITTER } from '../game/geometry';
+import { hasRules, nodeBuilding, ports, PRIO_MERGER } from '../game/geometry';
 import { flipValve, valveLimit, VALVE_MAX } from '../game/valve';
 import { NumberField } from './NumberField';
-import { BulkEdit, groupName, Purity, SplitRules } from './BulkEdit';
+import { BulkEdit, groupName, Purity } from './BulkEdit';
+import { MergePrios, RouterKind, SplitRules } from './RouterFields';
 import { common, groupNodes, patchNodes, withExtractor } from '../game/bulk';
 import { Picker } from './Picker';
 import { buildingRecipeOptions, extractorOptions, fuelOptions, itemOptions, resourceOptions } from './options';
@@ -537,7 +538,9 @@ function NodeEditor({ n }: { n: NodeEntity }) {
         </>
       )}
       {n.kind === 'station' && <StationFields n={n} p={p} />}
-      {n.kind === 'splitter' && n.building === SMART_SPLITTER && <SplitRules nodes={[n]} />}
+      {(n.kind === 'splitter' || n.kind === 'merger') && <RouterKind nodes={[n]} />}
+      {hasRules(n.building) && <SplitRules nodes={[n]} />}
+      {n.building === PRIO_MERGER && <MergePrios nodes={[n]} />}
       {n.kind === 'valve' && <ValveFields key={n.id} n={n} p={p} />}
       {n.kind === 'storage' && live === 'off' && <StorageFillInfo n={n} />}
       {n.kind === 'depot' && <DepotInfo n={n} live={live !== 'off'} />}

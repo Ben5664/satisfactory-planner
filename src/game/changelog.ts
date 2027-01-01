@@ -59,7 +59,7 @@ const SKIP = new Set(['id', 'kind:node', 'type', 'v', 'by', 'factoryId', 'order'
 /** Felder, bei denen die Werte nichts sagen oder zu lang wären */
 const PLAIN: Record<string, string> = {
   x: 'pos', y: 'pos', a: 'pos', rot: 'rot', mx: 'map', my: 'map', mr: 'map', mid: 'route', from: 'route', to: 'route', fp: 'route', tp: 'route',
-  notes: 'notes', color: 'color', rules: 'rules', stops: 'stops', goods: 'goods', have: 'have', nodes: 'content', edges: 'content', sa: 'route', sb: 'route', b: 'route', at: 'pos', dir: 'pos',
+  notes: 'notes', color: 'color', rules: 'rules', prios: 'prios', stops: 'stops', goods: 'goods', have: 'have', nodes: 'content', edges: 'content', sa: 'route', sb: 'route', b: 'route', at: 'pos', dir: 'pos',
 };
 const LISTS = new Set(['alts', 'research']);
 

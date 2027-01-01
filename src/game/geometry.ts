@@ -4,6 +4,8 @@ import type { EdgeEntity, NodeEntity, NodeKind, SplitRule } from '../model/types
 /** Maße in Metern. Alle Positionen im Plan sind echte Spielmeter (1 Fundament = 8 m). */
 export const SPLITTER = 'Desc_ConveyorAttachmentSplitter_C';
 export const SMART_SPLITTER = 'Desc_ConveyorAttachmentSplitterSmart_C';
+export const PROG_SPLITTER = 'Desc_ConveyorAttachmentSplitterProgrammable_C';
+export const PRIO_MERGER = 'Desc_ConveyorAttachmentMergerPriority_C';
 export const MERGER = 'Desc_ConveyorAttachmentMerger_C';
 export const JUNCTION = 'Desc_PipelineJunction_Cross_C';
 export const JUNCTION_T = 'Desc_PipelineJunction_T_C';
@@ -27,11 +29,39 @@ export function nodeBuilding(n: NodeEntity): string | undefined {
   return n.building ?? KIND_BUILDING[n.kind];
 }
 
-/** Regel eines Splitter-Ausgangs (Anschluss 1 = vorne, 2 = links, 3 = rechts); normaler Splitter: immer Beliebig */
-export function splitRule(n: NodeEntity, port: number): SplitRule {
-  if (n.kind !== 'splitter' || n.building !== SMART_SPLITTER) return 'any';
-  return n.rules?.[port - 1] ?? 'any';
+/** Splitter, deren Ausgänge Regeln haben */
+export const hasRules = (building?: string) => building === SMART_SPLITTER || building === PROG_SPLITTER;
+/** Regeln eines Splitter-Ausgangs (Anschluss 1 = vorne, 2 = links, 3 = rechts); normaler Splitter: immer Beliebig */
+export function splitRules(n: NodeEntity, port: number): SplitRule[] {
+  if (n.kind !== 'splitter' || !hasRules(n.building)) return ['any'];
+  const r = n.rules?.[port - 1] ?? 'any';
+  // Mehrere Regeln kann nur der Programmierbare; nach dem Zurücktauschen gilt die erste
+  return !Array.isArray(r) ? [r] : n.building === PROG_SPLITTER ? (r.length ? r : ['none']) : [r[0] ?? 'none'];
 }
+/** Regel ist ein bestimmtes Item */
+export const isItemRule = (r: SplitRule) => r !== 'any' && r !== 'overflow' && r !== 'none' && r !== 'rest';
+
+/** Anschlüsse eines Splitters für ein Item: zuerst `main` (reihum), was dort nicht passt nach `over` */
+export interface SplitWay { main: number[]; over: number[] }
+/** Regeln eines Splitters auswerten; filter = es gibt Regeln, die nach Item unterscheiden */
+export function splitWays(n: NodeEntity): { filter: boolean; way(item: string): SplitWay } {
+  const rules = [1, 2, 3].map((p) => splitRules(n, p)), flat = rules.flat();
+  const defined = new Set(flat.filter(isItemRule)), cache = new Map<string, SplitWay>();
+  return {
+    filter: defined.size > 0 || flat.includes('rest'),
+    way(item) {
+      let w = cache.get(item);
+      if (!w) {
+        const main = [1, 2, 3].filter((p) => rules[p - 1].some((r) => r === 'any' || r === item || (r === 'rest' && !defined.has(item))));
+        cache.set(item, (w = { main, over: [1, 2, 3].filter((p) => !main.includes(p) && rules[p - 1].includes('overflow')) }));
+      }
+      return w;
+    },
+  };
+}
+
+/** Priorität eines Eingangs an der Prioritätsfusion (Anschluss 0 = hinten, 1 = links, 2 = rechts): 1 niedrig bis 3 hoch */
+export const mergePrio = (n: NodeEntity, port: number): number => (n.building === PRIO_MERGER ? n.prios?.[port] ?? 1 : 1);
 
 export const isVirtual = (n: NodeEntity) => n.kind === 'source' || n.kind === 'sink' || n.kind === 'note';
 /**

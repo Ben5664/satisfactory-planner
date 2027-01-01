@@ -1,5 +1,6 @@
 import type { Doc } from '../model/doc';
-import type { FactoryEntity, LineEntity, TodoEntity } from '../model/types';
+import type { FactoryEntity, FactoryStatus, LineEntity, TodoEntity } from '../model/types';
+import { routePower } from './transport';
 import { factoryResult, groupStats, mergeRates, type GroupStats, type Rates } from './calc';
 import type { Issue } from './sim';
 
@@ -14,6 +15,8 @@ export interface WorldOverview {
   items: ItemRow[];
   machines: { id: string; n: number }[];
   /** Summen; zählen wie `items` und `machines` nur Fabriken, die im Spiel schon stehen (Ben) */
+  /** Strom der Züge (Höchstwert), in `power` enthalten */
+  trains: number;
   power: number; gen: number; shards: number; sloops: number; bottleneck: number; machineCount: number; lineCount: number; built: number;
   /** Probleme aller Fabriken, auch der geplanten */
   issues: number;
@@ -21,10 +24,27 @@ export interface WorldOverview {
   todos: number;
 }
 
+/**
+ * Strom der Züge nach Umsetzung. Eine Route zählt wie ihr am wenigsten fertiger Halt: Der Zug fährt erst, wenn alle
+ * angefahrenen Fabriken stehen.
+ */
+export function trainPower(d: Doc): Map<FactoryStatus | 'none', { min: number; max: number }> {
+  const rank = ['built', 'building', 'concept', 'none'] as const;
+  const out = new Map<FactoryStatus | 'none', { min: number; max: number }>();
+  for (const r of d.routes()) {
+    const p = routePower(r);
+    if (!p.max) continue;
+    const k = rank[Math.max(...r.stops.map((s) => rank.indexOf(d.get<FactoryEntity>(s.factoryId)?.status ?? 'none')))];
+    const sum = out.get(k) ?? { min: 0, max: 0 };
+    out.set(k, { min: sum.min + p.min, max: sum.max + p.max });
+  }
+  return out;
+}
+
 export const sumCounts = (m: Record<string, number>) => Object.values(m).reduce((a, b) => a + b, 0);
 
 export function worldOverview(d: Doc): WorldOverview {
-  const o: WorldOverview = { factories: [], lines: [], items: [], machines: [], power: 0, gen: 0, shards: 0, sloops: 0, bottleneck: 0, machineCount: 0, lineCount: 0, built: 0, issues: 0, todos: 0 };
+  const o: WorldOverview = { factories: [], lines: [], items: [], machines: [], trains: 0, power: 0, gen: 0, shards: 0, sloops: 0, bottleneck: 0, machineCount: 0, lineCount: 0, built: 0, issues: 0, todos: 0 };
   const raw: Rates = {}, inputs: Rates = {}, outputs: Rates = {}, produced: Rates = {}, consumed: Rates = {}, machines: Record<string, number> = {};
   for (const f of d.factories()) {
     const s = groupStats(d, f.id, () => true);
@@ -54,6 +74,8 @@ export function worldOverview(d: Doc): WorldOverview {
     o.items.push({ id, raw: v(raw), inputs: v(inputs), produced: v(produced), consumed: v(consumed), outputs: v(outputs), net: Math.abs(net) < 0.01 ? 0 : net });
   }
   o.machines = Object.entries(machines).map(([id, n]) => ({ id, n })).sort((a, b) => b.n - a.n);
+  o.trains = trainPower(d).get('built')?.max ?? 0;
+  o.power += o.trains;
   o.machineCount = sumCounts(machines);
   return o;
 }

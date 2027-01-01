@@ -10,12 +10,12 @@ import type { SimResult } from '../game/sim';
 import { Pipe, type LiveSim } from '../game/live';
 import { liveRun } from '../state/liveRun';
 import { copyInto, packBox, turned, type Pack } from '../game/template';
-import { footprint, nodeBuilding, ports, portPos, portItem, route, snap, rotOf, frontDir, isLogistic, isJunction, connectDir, polyLength, rotateGroup, type Route, type PortPos } from '../game/geometry';
+import { footprint, nodeBuilding, ports, portPos, portItem, route, snap, rotOf, frontDir, isLogistic, isJunction, connectDir, polyLength, rotateGroup, hasRules, splitRules, isItemRule, mergePrio, PRIO_MERGER, type Route, type PortPos } from '../game/geometry';
 import { splitPipe, valveLimit, valveOnRoute, VALVE_MAX } from '../game/valve';
 import { useUI, remote, cameras, type Camera, type PlaceSpec } from '../state/ui';
 import { sendEphemeral, peerColor, peerName } from '../sync/session';
 import { SESSION_ID } from '../sync/backend';
-import { t, issueText, liveText, fmtDuration } from '../i18n';
+import { ruleName, t, issueText, liveText, fmtDuration } from '../i18n';
 import { iconImg, onIconLoad } from './iconCache';
 import { recipeDef, isPowerItem } from '../game/power';
 import { alignMove, straighten, ALIGN_REACH, SMALL_KINK, type AlignPair } from '../game/align';
@@ -1298,7 +1298,9 @@ export class FactoryCanvas {
       for (let i = 0; i < arr.length; i += 4) ctx.rect(arr[i], arr[i + 1], arr[i + 2], arr[i + 3]);
       ctx.fill();
     }
-    if (this.stackLevel.size) detailed.sort((a, b) => (this.stackLevel.get(a.id) || 0) - (this.stackLevel.get(b.id) || 0));
+    // Die bearbeitete Ebene liegt obenauf, sonst verdecken sie die blassen Etagen darüber
+    const over = (n: NodeEntity) => (this.stackLevel.get(n.id) || 0) + (level !== null && !dim(n) ? 1000 : 0);
+    if (this.stackLevel.size) detailed.sort((a, b) => over(a) - over(b));
     for (const n of detailed) this.drawNode(n, sim, sel.has(n.id), this.hover.node === n.id, dim(n), lines.get(n.lineId || '')?.color);
     this.drawStations(detailed, shifted);
 
@@ -1400,6 +1402,32 @@ export class FactoryCanvas {
     const tw = ctx.measureText(text).width;
     ctx.fillStyle = 'rgba(15,17,20,0.92)'; rr(ctx, x, y - 9, tw + 12, 18, 2); ctx.fill();
     ctx.fillStyle = '#eef0f2'; ctx.fillText(text, x + 6, y);
+  }
+
+  /** Regeln am Splitter (Symbol des Items am Ausgang) und Prioritäten an der Prioritätsfusion (1 bis 3 Striche wie im Spiel) */
+  private drawRouting(n: NodeEntity, cx: number, cy: number, small: number, dx: number, dy: number) {
+    const ctx = this.ctx;
+    // Richtung zu vorne, links, rechts
+    const dirs = [[dx, dy], [dy, -dx], [-dy, dx]];
+    if (hasRules(n.building)) {
+      dirs.forEach(([x, y], i) => {
+        const r = splitRules(n, i + 1).find(isItemRule), img = r && iconImg(r);
+        if (!img) return;
+        const sz = small * 0.38, px = cx + x * small * 0.3, py = cy + y * small * 0.3;
+        ctx.fillStyle = '#15181b'; ctx.beginPath(); ctx.arc(px, py, sz * 0.56, 0, Math.PI * 2); ctx.fill();
+        ctx.drawImage(img, px - sz / 2, py - sz / 2, sz, sz);
+      });
+    } else if (n.building === PRIO_MERGER) {
+      ctx.strokeStyle = OUT_COL; ctx.lineWidth = Math.max(1, small * 0.05);
+      ctx.beginPath();
+      [[-dx, -dy], dirs[1], dirs[2]].forEach(([x, y], i) => {
+        for (let k = 0; k < mergePrio(n, i); k++) {
+          const at = small * (0.43 - k * 0.09), h = small * 0.11;
+          ctx.moveTo(cx + x * at - y * h, cy + y * at + x * h); ctx.lineTo(cx + x * at + y * h, cy + y * at - x * h);
+        }
+      });
+      ctx.stroke();
+    }
   }
 
   private drawNode(n: NodeEntity, sim: SimResult, selected: boolean, hovered: boolean, faded: boolean | null | '' | undefined, lineColor?: string, ghostColor?: string) {
@@ -1522,6 +1550,7 @@ export class FactoryCanvas {
       if (n.kind === 'splitter' || n.kind === 'psplit') { ctx.moveTo(cx - dx * a, cy - dy * a); ctx.lineTo(cx, cy); ctx.lineTo(cx + dx * a, cy + dy * a); ctx.moveTo(cx, cy); ctx.lineTo(cx - dy * a, cy + dx * a); ctx.moveTo(cx, cy); ctx.lineTo(cx + dy * a, cy - dx * a); }
       else { ctx.moveTo(cx - dx * a, cy - dy * a); ctx.lineTo(cx + dx * a, cy + dy * a); ctx.moveTo(cx - dy * a, cy + dx * a); ctx.lineTo(cx, cy); ctx.moveTo(cx + dy * a, cy - dx * a); ctx.lineTo(cx, cy); }
       ctx.stroke();
+      if (small >= 20 && !ghostColor) this.drawRouting(n, cx, cy, small, dx, dy);
     }
 
     // Gleis bei Bahnhof und Plattformen (auf der Seite gegenüber den Anschlüssen)
@@ -1748,6 +1777,7 @@ export class FactoryCanvas {
       if (n.kind === 'extractor' && n.item && !BUILDINGS[n.building || '']?.noPurity) lines.push(`${t('node')}: ${itemName(n.item)} · ${t(n.purity || 'normal')}`);
       if (n.kind === 'machine' || n.kind === 'extractor') lines.push(`${t('efficiency')}: ${Math.round(r.eff * 100)} % · ${t('clock').replace(' %', '')}: ${Math.round((n.clock ?? 1) * 1000) / 10} %`);
       if (n.kind === 'extractor' && n.item) lines.push(`${t('extractRate')}: ${fmt(r.out[n.item] || 0)} ${t('of')} ${fmt(this.extractMax(n))}/min`);
+      if (hasRules(n.building)) for (const [p, k] of [[1, 'front'], [2, 'left'], [3, 'right']] as const) lines.push(`${t(k)}: ${splitRules(n, p).map(ruleName).join(', ')}`);
       if (n.kind === 'valve') lines.push(`${t('valveLimit')}: ${fmt(valveLimit(n))} m³/min`);
       if (n.kind === 'generator') lines.push(`${fmt(r.gen)} / ${fmt(r.genMax)} MW`);
       for (const [it, v] of Object.entries(r.out)) if (v > 1e-6) lines.push(`→ ${itemName(it)}: ${fmt(v)}/min`);

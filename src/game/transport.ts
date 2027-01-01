@@ -72,6 +72,17 @@ export function tripCapacity(r: RouteEntity): { slots: number; fluid: number } {
   return { slots: count * v.slots, fluid: count * v.fluid };
 }
 
+/**
+ * Strom je Elektrolok in MW (Wiki, 1.2): im Stand mindestens 25, beim Anfahren und bergauf bis 110. Gezählt wird der
+ * Höchstwert, denn daran scheitert im Spiel die Sicherung.
+ */
+export const LOCO_POWER = { min: 25, max: 110 };
+/** Strombedarf einer Route; nur Züge hängen am Netz, und erst ab zwei Halten fährt etwas */
+export function routePower(r: RouteEntity): { min: number; max: number } {
+  const n = r.vehicle === 'train' && r.stops.length > 1 ? Math.max(0, r.count || 0) * Math.max(1, r.locos ?? 1) : 0;
+  return { min: n * LOCO_POWER.min, max: n * LOCO_POWER.max };
+}
+
 /** Kapazität pro Minute (Stapel/min, m³/min) */
 export function routeCapacity(r: RouteEntity): { slots: number; fluid: number } {
   const c = tripCapacity(r);

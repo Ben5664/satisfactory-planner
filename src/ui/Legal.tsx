@@ -12,13 +12,24 @@ const pageOf = (): LegalPage | null => {
 export function useLegalPage(): LegalPage | null {
   const [p, setP] = useState(pageOf);
   useEffect(() => {
-    const h = () => setP(pageOf());
+    const h = (e: HashChangeEvent) => {
+      const p = pageOf();
+      if (p && e.oldURL && !LEGAL_HASH.test(new URL(e.oldURL).hash)) fromApp = true;
+      setP(p);
+    };
     window.addEventListener('hashchange', h);
     return () => window.removeEventListener('hashchange', h);
   }, []);
   return p;
 }
-const back = () => { history.pushState('', document.title, location.pathname + location.search); window.dispatchEvent(new HashChangeEvent('hashchange')); };
+/** Über einen Link aus der App gekommen: dann führt „Zurück“ dorthin, statt einen weiteren Eintrag anzulegen */
+let fromApp = false;
+const LEGAL_HASH = /^#(impressum|datenschutz|neuigkeiten)$/;
+const back = () => {
+  if (fromApp) { history.back(); return; }
+  history.pushState('', document.title, location.pathname + location.search);
+  window.dispatchEvent(new HashChangeEvent('hashchange'));
+};
 
 /** Kleine Fußzeile: Links und Fan-Hinweis */
 export function LegalFooter() {

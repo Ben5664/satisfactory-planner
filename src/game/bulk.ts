@@ -1,4 +1,4 @@
-import { nodeBuilding, splitRule, SMART_SPLITTER } from './geometry';
+import { hasRules, mergePrio, PRIO_MERGER, nodeBuilding, splitRules } from './geometry';
 import { hasMode } from './transport';
 import { BUILDINGS } from './data';
 import type { Doc } from '../model/doc';
@@ -14,14 +14,14 @@ export interface NodeGroup {
   editable: boolean;
 }
 
-const groupKey = (kind: string, building?: string) => `${kind}:${building || ''}`;
+export const groupKey = (kind: string, building?: string) => `${kind}:${building || ''}`;
 export const extractorKey = (building: string) => groupKey('extractor', building);
 
-function editable(n: NodeEntity, building?: string): boolean {
+function editable(n: NodeEntity): boolean {
   switch (n.kind) {
     case 'machine': case 'extractor': case 'generator': case 'pressurizer':
     case 'source': case 'sink': case 'valve': case 'storage': case 'tank': return true;
-    case 'splitter': return building === SMART_SPLITTER;
+    case 'splitter': case 'merger': return hasRules(n.building) || n.building === PRIO_MERGER;
     case 'station': return hasMode(n);
     default: return false;
   }
@@ -34,7 +34,7 @@ export function groupNodes(nodes: Iterable<NodeEntity>): NodeGroup[] {
     const building = nodeBuilding(n);
     const key = groupKey(n.kind, building);
     const g = m.get(key);
-    if (g) g.nodes.push(n); else m.set(key, { key, kind: n.kind, building, nodes: [n], editable: editable(n, building) });
+    if (g) g.nodes.push(n); else m.set(key, { key, kind: n.kind, building, nodes: [n], editable: editable(n) });
   }
   return [...m.values()].sort((a, b) => b.nodes.length - a.nodes.length || a.key.localeCompare(b.key));
 }
@@ -63,9 +63,13 @@ export function patchNodes(doc: Doc, nodes: NodeEntity[], patch: NodePatch) {
     .map((n) => ({ t: 'put' as const, e: { ...n, ...(typeof patch === 'function' ? patch(n) : patch) } })));
 }
 
-/** Regel eines Ausgangs am Intelligenten Splitter setzen; die anderen Ausgänge bleiben, wie sie sind */
-export const withRule = (port: 1 | 2 | 3, rule: SplitRule) => (n: NodeEntity): Partial<NodeEntity> =>
-  ({ rules: ([1, 2, 3] as const).map((q) => (q === port ? rule : splitRule(n, q))) });
+/** Regeln eines Ausgangs setzen (Splitter mit Regeln); die anderen Ausgänge bleiben, wie sie sind */
+export const withRules = (port: 1 | 2 | 3, rules: SplitRule[]) => (n: NodeEntity): Partial<NodeEntity> =>
+  ({ rules: [1, 2, 3].map((q) => { const r = q === port ? rules : splitRules(n, q); return r.length > 1 ? r : r[0] ?? 'none'; }) });
+
+/** Priorität eines Eingangs der Prioritätsfusion setzen (1 niedrig bis 3 hoch) */
+export const withPrio = (port: 0 | 1 | 2, prio: number) => (n: NodeEntity): Partial<NodeEntity> =>
+  ({ prios: [0, 1, 2].map((q) => (q === port ? prio : mergePrio(n, q))) });
 
 /** Abbaugebäude wechseln; der Rohstoff bleibt, wenn das neue Gebäude ihn fördern kann */
 export const withExtractor = (building: string) => (n: NodeEntity): Partial<NodeEntity> =>
