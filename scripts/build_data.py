@@ -167,6 +167,12 @@ buildings["Desc_FluidTruckStation_C"] = {**buildings["Desc_TruckStation_C"], "n"
 # Intelligenter Splitter (MAM, Caterium-Forschung, frühestens ab Stufe 2): wie der Splitter, Ausgänge mit Regeln
 buildings["Desc_ConveyorAttachmentSplitterSmart_C"] = {**buildings["Desc_ConveyorAttachmentSplitter_C"], "n": "Smart Splitter",
                                                       "de": "Intelligenter Splitter", "u": 1, "m": MAM_MILESTONE}
+# Programmierbarer Splitter (MAM, Caterium): wie der Intelligente, aber mehrere Regeln je Ausgang
+buildings["Desc_ConveyorAttachmentSplitterProgrammable_C"] = {**buildings["Desc_ConveyorAttachmentSplitterSmart_C"], "n": "Programmable Splitter",
+                                                             "de": "Programmierbarer Splitter"}
+# Prioritätsfusion (MAM, Quarz, seit Spielversion 1.1, fehlt in data1.0.json): Fusionator mit einer Priorität je Eingang
+buildings["Desc_ConveyorAttachmentMergerPriority_C"] = {**buildings["Desc_ConveyorAttachmentMerger_C"], "n": "Priority Merger",
+                                                       "de": "Prioritätsfusion", "u": 1, "m": MAM_MILESTONE}
 
 # Korrekturen deutscher Namen
 buildings["Desc_SmelterMk1_C"]["de"] = "Schmelzofen"
@@ -218,6 +224,9 @@ def build_mam(d, recipes, buildings):
     return sorted(out, key=lambda m: ups.index(m["id"]) + 1 if m["id"] in DEPOT else 0)
 
 mam = build_mam(d, recipes, buildings)
+mam.insert(max(i for i, m in enumerate(mam) if m["tree"] == "Quartz") + 1,
+           {"id": "Research_Quartz_PriorityMerger_C", "tree": "Quartz", "n": "Material Resonance Screening", "de": "Materialresonanzprüfung",
+            "r": [], "b": ["Desc_ConveyorAttachmentMergerPriority_C"]})
 
 resources = list(d["resources"].keys())
 belts = [MILE_B.get("Desc_ConveyorBeltMk%d_C" % i) for i in range(1, 7)]
@@ -233,6 +242,7 @@ COST = {p["item"]: [[i["item"], i["amount"]] for i in r["ingredients"]]
         for r in d["recipes"].values() if r.get("forBuilding") for p in r["products"]}
 # Seit Spielversion 1.2, fehlen in data1.0.json (Kosten nach satisfactory.wiki.gg)
 COST["Desc_PipelineJunction_T_C"] = [["Desc_CopperSheet_C", 5]]
+COST["Desc_ConveyorAttachmentMergerPriority_C"] = [["Desc_IronPlateReinforced_C", 2], ["Desc_ModularFrame_C", 1], ["Desc_CrystalOscillator_C", 1]]
 COST["Desc_FluidTruckStation_C"] = [["Desc_ModularFrame_C", 15], ["Desc_Stator_C", 20], ["Desc_Rubber_C", 20], ["Desc_Plastic_C", 50]]
 for cls, b in buildings.items():
     b["c"] = COST[cls]

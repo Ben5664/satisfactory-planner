@@ -63,7 +63,7 @@ const de = {
   valveFlipNo: 'Geht nur, wenn an beiden Seiten eine Pipeline-Kreuzung hängt', valveHint: 'Lässt Flüssigkeit nur in Pfeilrichtung durch und höchstens die eingestellte Menge. Klicke mit dem Ventil auf ein vorhandenes Rohr, um es dort einzusetzen.',
   cDepot: 'Dimensionales Depot', depot: 'Dimensionales Depot', depotRate: 'Lädt hoch, höchstens', depotStacks: 'Stapel je Item', depotHint: 'Tempo und Platz richten sich nach den Forschungen unter Freischaltungen → M.A.M.-Forschung. Ist das Depot für ein Item voll, staut das Band. Davor hilft ein Intelligenter Splitter mit Überlauf. Gerechnet wird, als wäre noch Platz; bei „Simulieren“ läuft das Depot voll.', simWaitsParts: 'Wartet auf Teile',
   mixed: 'Verschieden', editByType: 'Nach Gebäudeart bearbeiten', selectOnly: 'Nur diese auswählen',
-  splitRules: 'Regeln je Ausgang', smartHint: 'Beliebig = verteilt gleichmäßig · Überlauf = bekommt nur, was die anderen Ausgänge nicht abnehmen · Nichts = gesperrt', ruleAny: 'Beliebig', ruleOverflow: 'Überlauf', ruleNone: 'Nichts',
+  splitRules: 'Regeln je Ausgang', ruleAnyHint: 'verteilt alles gleichmäßig', ruleRest: 'Nicht definiert', ruleRestHint: 'Items ohne eigene Regel', ruleOverflowHint: 'nur, was sonst staut', ruleNoneHint: 'gesperrt', ruleHere: 'kommt hier an', ruleAdd: '+ weitere Regel', mergePrios: 'Priorität je Eingang', rear: 'Hinten', prioLow: 'Niedrig', prioMid: 'Mittel', prioHigh: 'Hoch', prioHint: 'Der Eingang mit der höchsten Priorität wird zuerst geleert. Gleich hohe wechseln sich ab.', ruleAny: 'Beliebig', ruleOverflow: 'Überlauf', ruleNone: 'Nichts',
   take: 'Nimmt alles, was geliefert wird', takeHint: 'Bedarf = was die im Gesamtplan verbundenen Fabriken liefern (z. B. Zentrallager). Ohne Verbindung kommt nichts an.',
   mamResearch: 'M.A.M.-Forschung', mamDone: 'Erforscht', mamBuilding: 'Gebäude', mamRate: 'Lädt bis zu {n} Waren je Minute hoch', mamStacks: 'Bis zu {n} Stapel je Ware im Depot', mamHint: 'Forschungen aus dem M.A.M. hängen nicht an einem Meilenstein. Hake an, was du ingame erforscht hast – erst dann stehen Rezepte und Gebäude daraus in der Rezeptauswahl und Palette und werden automatisch eingeplant.', needResearch: 'noch nicht erforscht (Freischaltungen → M.A.M.-Forschung)', noneShort: 'Keine', orFromTier: 'oder über {m}',
   hubDesign: 'Design', hubStore: 'Endlager', hubDist: 'Verteilungslager', hubStoreHint: 'Waren bleiben im Lager, du holst sie von Hand raus. Nur Ausgänge der Fabriken werden angeschlossen.',
@@ -82,7 +82,7 @@ const de = {
   roundTrip: 'Rundfahrt', minutes: 'min', seconds: 's', stops: 'Halte', addStop: 'Halt hinzufügen…', noStationsHint: 'Setze zuerst in den Fabriken passende Stationen (Palette → Transport).',
   utilization: 'Auslastung', loads: 'lädt', unloads: 'entlädt', deleteRoute: 'Route löschen', stationRoutes: 'Routen an dieser Station', noRouteYet: 'Noch an keiner Route. Lege im Gesamtplan eine Route an.',
   stacksPerTrip: 'Stapel je Rundfahrt', perTrip: 'je Rundfahrt', unwantedCargo: 'Findet keinen Abnehmer', routeHint: 'Route = Fahrzeuge fahren die Halte der Reihe nach ab und wieder zum ersten. Was geladen/entladen wird, bestimmen die Stationen in den Fabriken.',
-  directLinks: 'Direkte Verbindungen', transportedTotal: 'befördert', platforms: 'Plattformen', moveUp: 'Nach oben', moveDown: 'Nach unten', locoPower: 'Lok-Strom', stationMissing: 'Station fehlt', routeTooFull: 'Fahrzeuge sind zu voll – an den Ladestationen staut es. Mehr Wagen/Fahrzeuge oder kürzere Rundfahrt.', routeNeedsStops: 'Eine Route braucht mindestens 2 Halte.',
+  directLinks: 'Direkte Verbindungen', transportedTotal: 'befördert', platforms: 'Plattformen', moveUp: 'Nach oben', moveDown: 'Nach unten', locoPower: 'Strom der Loks', trainsMax: 'Züge (höchstens)', locoPowerHint: 'Je Lok 25 MW im Stand und bis 110 MW beim Anfahren und bergauf. In der Strom-Bilanz zählt der Höchstwert, sobald alle Halte der Route aufgebaut sind.', stationMissing: 'Station fehlt', routeTooFull: 'Fahrzeuge sind zu voll – an den Ladestationen staut es. Mehr Wagen/Fahrzeuge oder kürzere Rundfahrt.', routeNeedsStops: 'Eine Route braucht mindestens 2 Halte.',
   appName: 'Satisfactory Planer',
   plan: 'Plan', overview: 'Übersicht', recipes: 'Freischaltungen', world: 'Welt & Team',
   factories: 'Fabriken', newFactory: 'Neue Fabrik', sortHint: 'Gedrückt halten und ziehen, um die Reihenfolge zu ändern', factoryName: 'Name der Fabrik', rename: 'Umbenennen', delete: 'Löschen',
@@ -242,7 +242,7 @@ const en: Dict = {
   valveFlipNo: 'Only works when both sides connect to a pipeline junction', valveHint: 'Lets fluid through only in the direction of the arrow, up to the set amount. Click an existing pipe with the valve to insert it there.',
   cDepot: 'Dimensional Depot', depot: 'Dimensional Depot', depotRate: 'Uploads at most', depotStacks: 'Stacks per item', depotHint: 'Speed and space follow the research ticked under Unlocks → M.A.M. research. Once the depot is full for an item, the belt backs up. A smart splitter with overflow in front of it helps. The plan assumes there is still space; “Simulate” fills the depot up.', simWaitsParts: 'Waiting for parts',
   mixed: 'Mixed', editByType: 'Edit by building type', selectOnly: 'Select only these',
-  splitRules: 'Rules per output', smartHint: 'Any = splits evenly · Overflow = only gets what the other outputs refuse · None = blocked', ruleAny: 'Any', ruleOverflow: 'Overflow', ruleNone: 'None',
+  splitRules: 'Rules per output', ruleAnyHint: 'splits everything evenly', ruleRest: 'Any undefined', ruleRestHint: 'items without their own rule', ruleOverflowHint: 'only what would back up', ruleNoneHint: 'blocked', ruleHere: 'arrives here', ruleAdd: '+ another rule', mergePrios: 'Priority per input', rear: 'Back', prioLow: 'Low', prioMid: 'Medium', prioHigh: 'High', prioHint: 'The input with the highest priority is emptied first. Equal ones alternate.', ruleAny: 'Any', ruleOverflow: 'Overflow', ruleNone: 'None',
   take: 'Takes everything delivered', takeHint: 'Demand = what the factories linked in the global plan deliver (e.g. central storage). Without a link nothing arrives.',
   mamResearch: 'M.A.M. research', mamDone: 'Researched', mamBuilding: 'Building', mamRate: 'Uploads up to {n} items per minute', mamStacks: 'Up to {n} stacks per item in the depot', mamHint: 'M.A.M. research is not tied to a milestone. Tick what you have researched in-game – only then they appear in the palette and are planned automatically.', needResearch: 'not researched yet (Unlocks → M.A.M. research)', noneShort: 'None', orFromTier: 'or via {m}',
   hubDesign: 'Design', hubStore: 'Final storage', hubDist: 'Distribution storage', hubStoreHint: 'Goods stay in storage and you take them out by hand. Only factory outputs are linked.',
@@ -261,7 +261,7 @@ const en: Dict = {
   roundTrip: 'Round trip', minutes: 'min', seconds: 's', stops: 'Stops', addStop: 'Add stop…', noStationsHint: 'First place matching stations in your factories (palette → Transport).',
   utilization: 'Utilization', loads: 'loads', unloads: 'unloads', deleteRoute: 'Delete route', stationRoutes: 'Routes at this station', noRouteYet: 'Not on a route yet. Create one in the global plan.',
   stacksPerTrip: 'stacks per round trip', perTrip: 'per round trip', unwantedCargo: 'No taker', routeHint: 'Route = vehicles visit the stops in order and return to the first. What is loaded/unloaded is set by the stations in the factories.',
-  directLinks: 'Direct links', transportedTotal: 'carried', platforms: 'Platforms', moveUp: 'Move up', moveDown: 'Move down', locoPower: 'Locomotive power', stationMissing: 'Station missing', routeTooFull: 'Vehicles are full – loading stations back up. Add cars/vehicles or shorten the round trip.', routeNeedsStops: 'A route needs at least 2 stops.',
+  directLinks: 'Direct links', transportedTotal: 'carried', platforms: 'Platforms', moveUp: 'Move up', moveDown: 'Move down', locoPower: 'Locomotive power', trainsMax: 'Trains (at most)', locoPowerHint: 'Each locomotive draws 25 MW when idle and up to 110 MW when accelerating or going uphill. The power balance counts the maximum once all stops of the route are built.', stationMissing: 'Station missing', routeTooFull: 'Vehicles are full – loading stations back up. Add cars/vehicles or shorten the round trip.', routeNeedsStops: 'A route needs at least 2 stops.',
   appName: 'Satisfactory Planner',
   plan: 'Plan', overview: 'Overview', recipes: 'Unlocks', world: 'World & team',
   factories: 'Factories', newFactory: 'New factory', sortHint: 'Hold and drag to change the order', factoryName: 'Factory name', rename: 'Rename', delete: 'Delete',
@@ -365,7 +365,7 @@ const ISSUE_DE: Record<string, string> = {
   noRecipe: 'Kein Rezept gewählt', noInput: 'Eingang fehlt: {item}', starved: 'Zu wenig {item} ({a} von {b}/min)',
   beltIn: 'Band zu langsam am Eingang: Mk.{tier} für {item}', beltOut: 'Band zu langsam am Ausgang: Mk.{tier} ({a}/min)',
   blocked: 'Rückstau: {item} wird nicht abgenommen', unconnectedOut: 'Ausgang nicht verbunden: {item}',
-  wrongItem: 'Falsches Item auf dem Band: {item}', portType: 'Band und Rohr passen nicht zusammen',
+  noExit: 'Kein Ausgang für {item}: Der Splitter staut', wrongItem: 'Falsches Item auf dem Band: {item}', portType: 'Band und Rohr passen nicht zusammen',
   beltLimit: 'Band Mk.{tier} ist Engpass: {a} gewollt, max. {b}/min', target: 'Ziel nicht erreicht: {a} von {b}/min',
   noFuel: 'Kein Brennstoff gewählt', unused: 'Nur {a} von {b}/min abgenommen',
   supplyShort: 'Lieferung zu gering: {item} ({a} von {b}/min)',
@@ -375,7 +375,7 @@ const ISSUE_EN: Record<string, string> = {
   noRecipe: 'No recipe selected', noInput: 'Missing input: {item}', starved: 'Not enough {item} ({a} of {b}/min)',
   beltIn: 'Input belt too slow: Mk.{tier} for {item}', beltOut: 'Output belt too slow: Mk.{tier} ({a}/min)',
   blocked: 'Backed up: {item} is not taken', unconnectedOut: 'Output not connected: {item}',
-  wrongItem: 'Wrong item on the belt: {item}', portType: 'Belt and pipe do not match',
+  noExit: 'No output for {item}: the splitter backs up', wrongItem: 'Wrong item on the belt: {item}', portType: 'Belt and pipe do not match',
   beltLimit: 'Belt Mk.{tier} is the bottleneck: {a} wanted, max {b}/min', target: 'Target not reached: {a} of {b}/min',
   noFuel: 'No fuel selected', unused: 'Only {a} of {b}/min taken',
   supplyShort: 'Delivery too low: {item} ({a} of {b}/min)',
@@ -406,3 +406,6 @@ export function fmtDuration(h: number, fmt: (n: number, digits?: number) => stri
   if (h < 48) return `${fmt(h, 1)} ${t('hours')}`;
   return `${fmt(h / 24, 1)} ${t('days')}`;
 }
+
+/** Regel eines Splitter-Ausgangs als Text */
+export const ruleName = (r: string): string => (r === 'any' ? t('ruleAny') : r === 'rest' ? t('ruleRest') : r === 'overflow' ? t('ruleOverflow') : r === 'none' ? t('ruleNone') : itemName(r));

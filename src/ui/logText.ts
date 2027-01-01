@@ -23,7 +23,7 @@ const ADDED: Lang2 = ['hinzugefügt', 'added'], DELETED: Lang2 = ['gelöscht', '
 /** Felder ohne Werte */
 const DONE: Record<string, Lang2> = {
   pos: MOVED, rot: ['gedreht', 'rotated'], map: ['auf der Karte verschoben', 'moved on the map'], route: ['Verlauf geändert', 'rerouted'], notes: ['Notizen geändert', 'notes changed'],
-  color: ['Farbe geändert', 'colour changed'], rules: ['Regeln je Ausgang geändert', 'output rules changed'], stops: ['Halte geändert', 'stops changed'], goods: ['Güter geändert', 'goods changed'],
+  color: ['Farbe geändert', 'colour changed'], rules: ['Regeln je Ausgang geändert', 'output rules changed'], prios: ['Prioritäten geändert', 'priorities changed'], stops: ['Halte geändert', 'stops changed'], goods: ['Güter geändert', 'goods changed'],
   have: ['Fortschritt eingetragen', 'progress entered'], content: ['Inhalt geändert', 'content changed'],
 };
 const FIELD: Record<string, Lang2> = {

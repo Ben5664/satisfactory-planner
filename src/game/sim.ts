@@ -1,5 +1,5 @@
 import { BUILDINGS, ITEMS, PURITY, RECIPES, BELTS, PIPES, machinePower, shardsFor } from './data';
-import { nodeBuilding, ports, portItem, isJunction, splitRule, SMART_SPLITTER, type PortDef } from './geometry';
+import { nodeBuilding, ports, portItem, isJunction, hasRules, mergePrio, splitWays, PRIO_MERGER, type PortDef } from './geometry';
 import { valveLimit } from './valve';
 import { DEPOT_BASE, type DepotSpec } from './depot';
 import type { EdgeEntity, NodeEntity } from '../model/types';
@@ -18,7 +18,7 @@ export type Rates = Record<string, number>;
 
 export type IssueKind =
   | 'noRecipe' | 'noInput' | 'starved' | 'beltIn' | 'beltOut' | 'blocked' | 'unconnectedOut'
-  | 'wrongItem' | 'portType' | 'beltLimit' | 'target' | 'noFuel' | 'unused' | 'supplyShort'
+  | 'wrongItem' | 'noExit' | 'portType' | 'beltLimit' | 'target' | 'noFuel' | 'unused' | 'supplyShort'
   | 'routeFull' | 'routeUnwanted' | 'routeShort' | 'noRoute' | 'notDocked';
 
 export interface Issue { kind: IssueKind; node?: string; edge?: string; item?: string; a?: number; b?: number; tier?: number }
@@ -102,8 +102,10 @@ export interface Info {
   junc?: boolean;
   /** Station: Entladen/Aufnahme aus den Routen; Ausgang mit Abnahme nach Gesamtplan: accept */
   st?: StationParam;
-  /** Intelligenter Splitter (Ausgänge mit Regeln) */
-  smart?: boolean;
+  /** Intelligenter und Programmierbarer Splitter: wohin welches Item darf */
+  ways?: ReturnType<typeof splitWays>;
+  /** Prioritätsfusion */
+  prio?: boolean;
   /** Ventil: höchster Durchfluss in m³/min */
   limit?: number;
 }
@@ -207,6 +209,27 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
     }
   }
 
+  /** Splitter mit Regeln: darf das Item über diese Verbindung hinaus? */
+  const mayLeave = (I: Info, k: number, it: string) => { const w = I.ways!.way(it); return w.main.includes(fpA[k]) || w.over.includes(fpA[k]); };
+  /**
+   * Splitter mit Item-Regeln: Teile kommen der Reihe nach, ein Item ohne freien Ausgang hält alles dahinter auf.
+   * Ergibt den höchsten Durchsatz der Mischung m; `open` = dieser Ausgang gilt als frei.
+   */
+  const sortLimit = (I: Info, m: Rates, open = -1): number => {
+    const outs = I.outs, its = Object.keys(m).filter((it) => m[it] > 1e-9);
+    const mask = its.map((it) => outs.reduce((a, k, j) => (mayLeave(I, k, it) ? a | (1 << j) : a), 0));
+    let best = INF;
+    // Jede Gruppe von Ausgängen muss alles schlucken, was nur über sie hinauskann (0 = gar kein Ausgang)
+    for (let g = 0; g < 1 << outs.length; g++) {
+      let part = 0, room = 0;
+      its.forEach((it, j) => { if ((mask[j] & ~g) === 0) part += m[it]; });
+      if (part < 1e-9) continue;
+      outs.forEach((k, j) => { if (g & (1 << j)) room += k === open ? INF : accept(k); });
+      best = Math.min(best, room / part);
+    }
+    return best;
+  };
+
   // Optimistischer Start: jede Verbindung trägt anfangs, was sie tragen könnte. So findet die
   // Iteration den Zustand mit vollem Durchsatz auch bei Kreisläufen (z. B. Wasser-Rückführung),
   // statt in einem gegenseitigen Stau hängenzubleiben.
@@ -230,7 +253,10 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
         let u: Set<string> | null = null;
         for (const k of I.ins) if (types[k]) { if (!u) u = new Set(types[k]); else for (const it of types[k]!) u.add(it); }
         if (!u) continue;
-        for (const k of I.outs) if (!types[k] || types[k]!.size < u.size) { types[k] = u; changed = true; }
+        for (const k of I.outs) {
+          const s = I.ways ? new Set([...u].filter((it) => mayLeave(I, k, it))) : u;
+          if (!types[k] || types[k]!.size < s.size) { types[k] = s; changed = true; }
+        }
       }
       if (!changed) break;
     }
@@ -368,9 +394,34 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
           for (const k of onward) { setOffer(k, fairShare(rest, onward.filter((q) => q !== k).map(accept))); setMix(k, mm); }
           break;
         }
-        if (I.smart) {
+        if (I.ways?.filter && mm) {
+          // Regeln nach Item: jedes Item teilt sich auf die Ausgänge auf, die es nehmen dürfen
+          const its = Object.keys(mm).filter((it) => mm[it] > 1e-9);
+          /** Was ein Ausgang von diesem Item abnimmt, gemessen an seiner Mischung */
+          const takes = (k: number, it: string) => { const s = mix[k]?.[it] ?? 0; return s > 0 ? accept(k) * s : 0; };
+          for (const k of I.outs) {
+            const x = Math.min(X, sortLimit(I, mm, k)), out: Rates = {}, may: Rates = {};
+            let sum = 0;
+            for (const it of its) {
+              const w = I.ways.way(it), here = w.main.includes(fpA[k]);
+              if (!here && !w.over.includes(fpA[k])) continue;
+              may[it] = mm[it];
+              const main = I.outs.filter((q) => w.main.includes(fpA[q]));
+              let v = x * mm[it];
+              if (!here) for (const q of main) v -= Math.min(v, takes(q, it));
+              const peers = here ? main : I.outs.filter((q) => w.over.includes(fpA[q]));
+              v = fairShare(v, peers.filter((q) => q !== k).map((q) => takes(q, it)));
+              if (v > 1e-9) { out[it] = v; sum += v; }
+            }
+            setOffer(k, sum);
+            if (sum > 1e-9) { for (const it in out) out[it] /= sum; setMix(k, out); } else setMix(k, normMix(may, []));
+          }
+          break;
+        }
+        if (I.ways) {
           // Intelligenter Splitter: „Beliebig“ verteilt gleichmäßig, „Überlauf“ bekommt nur den Rest, „Nichts“ nichts
-          const rule = (k: number) => splitRule(I.n, fpA[k]);
+          const { main, over: ov } = I.ways.way('');
+          const rule = (k: number) => (main.includes(fpA[k]) ? 'any' : ov.includes(fpA[k]) ? 'overflow' : 'none');
           const any = I.outs.filter((k) => rule(k) === 'any'), over = I.outs.filter((k) => rule(k) === 'overflow');
           let taken = 0;
           for (const k of any) taken += accept(k);
@@ -436,7 +487,12 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
         break;
       }
       case T_SPLIT: {
-        let A = 0; for (const k of I.outs) if (!I.smart || splitRule(I.n, fpA[k]) !== 'none') A += accept(k);
+        let A = 0;
+        if (I.ways?.filter) {
+          const m: Rates = {};
+          for (const k of I.ins) addMix(m, mix[k], supply(k) || 1);
+          A = sortLimit(I, normMix(m, I.ins.map((k) => mix[k])) ?? {});
+        } else for (const k of I.outs) if (!I.ways || mayLeave(I, k, '')) A += accept(k);
         for (const k of I.ins) setAcc(k, I.ins.length > 1 ? fairShare(A, I.ins.filter((x) => x !== k).map(supply)) : A);
         break;
       }
@@ -449,8 +505,14 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
         if (I.limit !== undefined) A = Math.min(A, I.limit);
         for (const k of I.ins) {
           const others: number[] = [];
-          for (const k2 of I.ins) if (k2 !== k) others.push(supply(k2));
-          setAcc(k, fairShare(A, others));
+          let left = A;
+          // Prioritätsfusion: erst die höheren Eingänge, gleich hohe teilen sich den Rest
+          const p = I.prio ? mergePrio(I.n, tpA[k]) : 1;
+          for (const k2 of I.ins) if (k2 !== k) {
+            const d = I.prio ? mergePrio(I.n, tpA[k2]) - p : 0;
+            if (d > 0) left -= Math.min(left, supply(k2)); else if (!d) others.push(supply(k2));
+          }
+          setAcc(k, fairShare(left, others));
         }
         break;
       }
@@ -593,6 +655,9 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
     } else {
       res.in = inR; res.out = outR;
       res.power = I.powerMax;
+      if (I.ways?.filter) for (const it of new Set(I.ins.flatMap((k) => (offer[k] > 1e-9 ? Object.keys(mix[k] ?? {}) : [])))) {
+        if (I.ins.some((k) => (mix[k]?.[it] ?? 0) > 1e-9) && !I.outs.some((k) => mayLeave(I, k, it))) res.issues.push({ kind: 'noExit', node: n.id, item: it });
+      }
       if (I.t === T_SINK && I.rate > 0) {
         let got = 0; for (const it in inR) got += inR[it];
         res.eff = Math.min(1, got / I.rate);
@@ -872,9 +937,9 @@ function makeInfo(n: NodeEntity): Info {
     case 'station': I.t = T_STATION; I.powerMax = BUILDINGS[n.building || '']?.p || 0; break;
     case 'awesome': I.t = T_AWESOME; I.powerMax = BUILDINGS['Desc_ResourceSink_C']?.p || 30; break;
     case 'depot': I.t = T_DEPOT; break;
-    case 'splitter': I.t = T_SPLIT; I.smart = n.building === SMART_SPLITTER; break;
+    case 'splitter': I.t = T_SPLIT; if (hasRules(n.building)) I.ways = splitWays(n); break;
     case 'psplit': case 'pjunc': I.t = T_SPLIT; I.junc = true; break;
-    case 'merger': I.t = T_MERGE; break;
+    case 'merger': I.t = T_MERGE; I.prio = n.building === PRIO_MERGER; break;
     case 'pmerge': I.t = T_MERGE; I.junc = true; break;
     // Ventil: ein Zulauf, ein Ablauf, dazwischen gedrosselt; zurück fließt nichts
     case 'valve': I.t = T_MERGE; I.limit = valveLimit(n); break;

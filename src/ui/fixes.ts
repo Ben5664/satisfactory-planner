@@ -291,6 +291,9 @@ export function suggestFixes(factoryId: string, is: Issue): Fix[] {
       if (n) fixes.push(...recipeSwitchFixes(factoryId, n, item));
       if (is.edge) fixes.push({ text: L(`Hier kommt ${itemName(item)} an, das nicht gebraucht wird: Sortierung am Splitter prüfen oder die Verbindung entfernen.`, `${itemName(item)} arrives here but isn't needed: check the splitter sorting or remove the connection.`), label: L('Entfernen', 'Remove'), apply: () => doc.del([is.edge!]) });
       break;
+    case 'noExit':
+      fixes.push({ text: L(`Am Splitter darf ${itemName(item)} durch keinen verbundenen Ausgang: eine Regel für das Item, „Nicht definiert“ oder „Überlauf“ setzen.`, `No connected output of the splitter lets ${itemName(item)} through: add a rule for the item, “Any undefined” or “Overflow”.`) });
+      break;
     case 'portType':
       if (is.edge) fixes.push({ text: L('Band und Rohr passen nicht zusammen: Verbindung entfernen und an den richtigen Anschluss legen.', 'Belt and pipe do not match: remove the connection and use the right port.'), label: L('Entfernen', 'Remove'), apply: () => doc.del([is.edge!]) });
       break;

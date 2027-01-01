@@ -1,6 +1,6 @@
 import { ITEMS, RECIPES } from './data';
 import { containerCap, CONTAINER_SLOTS } from './hub';
-import { isJunction, polyLength, portPos, route, splitRule } from './geometry';
+import { isJunction, polyLength, portPos, mergePrio, route } from './geometry';
 import { stackOf } from './transport';
 import { DEPOT_BASE, depotCap, type DepotSpec } from './depot';
 import {
@@ -161,7 +161,13 @@ export class Pipe {
 export type LiveState = 'run' | 'wait' | 'full' | 'off';
 export interface Buffer { item: string; amount: number; cap: number }
 
+/** Splitter mit Item-Regeln: Ausgänge für ein Item, zuerst die passenden, dann der Überlauf */
+interface Sorted { tiers: number[][]; rrOut: number }
+
 interface LiveNode {
+  sort?(item: string): Sorted;
+  /** Prioritätsfusion: Eingänge nach Priorität, hohe zuerst */
+  prio?: { ins: number[]; next: number }[];
   I: Info;
   /** Stelle in list und hist */
   idx: number;
@@ -301,9 +307,17 @@ export class LiveSim {
         return this.net.infos[i].t === T_MACHINE || this.net.infos[i].t === T_GEN;
       });
       L.tiers = [direct, outs.filter((k) => !direct.includes(k))];
-    } else if (I.smart) {
-      const rule = (k: number) => splitRule(n, this.net.fpA[k]);
-      L.tiers = [I.outs.filter((k) => rule(k) === 'any'), I.outs.filter((k) => rule(k) === 'overflow')];
+    } else if (I.ways) {
+      const pick = (it: string) => { const w = I.ways!.way(it); return [w.main, w.over].map((ps) => I.outs.filter((k) => ps.includes(this.net.fpA[k]))); };
+      if (!I.ways.filter) L.tiers = pick('');
+      else {
+        const known = new Map<string, Sorted>();
+        L.sort = (it) => { let s = known.get(it); if (!s) known.set(it, (s = { tiers: pick(it), rrOut: 0 })); return s; };
+      }
+    }
+    if (I.prio && I.ins.length > 1) {
+      const level = I.ins.map((k) => mergePrio(n, this.net.tpA[k]));
+      if (new Set(level).size > 1) L.prio = [3, 2, 1].map((p) => ({ ins: level.flatMap((x, i) => (x === p ? [i] : [])), next: 0 })).filter((g) => g.ins.length);
     }
     return L;
   }
@@ -485,7 +499,7 @@ export class LiveSim {
   }
 
   /** Nächster Ausgang reihum, auf dem ein Teil Platz hat (-1 = alle voll). */
-  private nextOut(L: LiveNode, outs: number[]): number {
+  private nextOut(L: { rrOut: number }, outs: number[]): number {
     for (let j = 0; j < outs.length; j++) {
       const i = (L.rrOut + j) % outs.length, l = this.lanes[outs[i]];
       if (l instanceof Belt && l.accepts) { L.rrOut = i + 1; return outs[i]; }
@@ -559,20 +573,27 @@ export class LiveSim {
       if (hold[i].length) any = true;
     }
     if (!any || !L.I.outs.length) return;
-    const main = L.tiers[0], over = L.tiers[1];
     while (any) {
       any = false;
       for (let j = 0; j < ins.length; j++) {
-        const i = (L.rrIn + j) % ins.length, h = hold[i];
+        let i = (L.rrIn + j) % ins.length, grp: { ins: number[]; next: number } | undefined, at = j;
+        if (L.prio) {
+          // Prioritätsfusion: hohe Priorität zuerst, gleich hohe reihum
+          let g = 0;
+          while (at >= L.prio[g].ins.length) at -= L.prio[g++].ins.length;
+          grp = L.prio[g]; at = (grp.next + at) % grp.ins.length; i = grp.ins[at];
+        }
+        const h = hold[i];
         if (!h.length) continue;
-        let o = this.nextOut(L, main);
-        // Überlauf erst, wenn es vorne wirklich staut
-        if (o < 0 && over && h.length >= HOLD) o = this.nextOut(L, over);
+        const way: Sorted = L.sort ? L.sort(h[0].item) : L, [main, over] = way.tiers;
+        let o = this.nextOut(way, main);
+        // Überlauf erst, wenn es vorne wirklich staut; was nur dorthin darf, geht sofort
+        if (o < 0 && over && (h.length >= HOLD || (L.sort && !main.length))) o = this.nextOut(way, over);
         if (o < 0) continue;
         const x = h.shift()!;
         (this.lanes[o] as Belt).push(x.item, x.ahead);
         this.refill(L, i);
-        L.rrIn = i + 1;
+        if (grp) grp.next = at + 1; else L.rrIn = i + 1;
         any = true;
         break;
       }

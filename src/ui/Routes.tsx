@@ -8,7 +8,7 @@ import { useUI } from '../state/ui';
 import { t } from '../i18n';
 import { fmt, getLang, itemName, buildingName } from '../game/data';
 import { stopCargo, worldFlow, type RouteFlow, type Rates } from '../game/calc';
-import { VEHICLES, VEHICLE_KINDS, vehicleUnlocked, routeCapacity, fmtTrip, parseTrip, isLiquid } from '../game/transport';
+import { VEHICLES, VEHICLE_KINDS, vehicleUnlocked, routeCapacity, routePower, fmtTrip, parseTrip, isLiquid } from '../game/transport';
 import { worldMilestones } from '../game/progress';
 import { LINE_COLORS } from '../game/layout';
 import { NumberField } from './Inspector';
@@ -181,6 +181,7 @@ export function RouteEditor({ r, rf }: { r: RouteEntity; rf: RouteFlow | undefin
           </div>
         </div>
       )}
+      {isTrain && routePower(r).max > 0 && <div className="muted small" title={t('locoPowerHint')}>{t('locoPower')}: {fmt(routePower(r).min)}–{fmt(routePower(r).max)} MW</div>}
       {isTrain && (
         <label className="check" title={t('fixedCarsHint')}>
           <input type="checkbox" disabled={ro} checked={!!r.fixedCars} onChange={(e) => p({ fixedCars: e.target.checked || undefined })} /> {t('fixedCars')}

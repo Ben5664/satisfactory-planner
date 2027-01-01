@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { common, groupNodes, patchNodes, tally, withExtractor, withRule } from '../bulk';
+import { common, groupNodes, patchNodes, tally, withExtractor, withRules } from '../bulk';
 import { SMART_SPLITTER } from '../geometry';
 import { BUILDINGS, RECIPES } from '../data';
 import { Doc } from '../../model/doc';
@@ -31,7 +31,7 @@ describe('Mehrere gleiche Gebäude bearbeiten', () => {
 
   it('ändert nur den gewählten Splitter-Ausgang und lässt die anderen Regeln stehen', () => {
     const { d, now } = world([smart(), smart({ rules: ['none', 'overflow', 'any'] })]);
-    patchNodes(d, now(), withRule(3, 'overflow'));
+    patchNodes(d, now(), withRules(3, ['overflow']));
     expect(now().map((n) => n.rules)).toEqual([['any', 'any', 'overflow'], ['none', 'overflow', 'overflow']]);
   });
 

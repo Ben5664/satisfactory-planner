@@ -9,6 +9,7 @@ import { useDocRev } from './hooks';
 import { t } from '../i18n';
 import { factoryIO, factoryResult, worldFlow, baseResult, stopCargo, takeItems } from '../game/calc';
 import { isStopStation, VEHICLES } from '../game/transport';
+import { trainPower } from '../game/overview';
 import { useGestures } from './useGestures';
 import { useMobile } from './useMobile';
 import { RoutePanel, stationName, stopNode } from './Routes';
@@ -470,13 +471,14 @@ export function GlobalPlan() {
         {(() => {
           // Strom je Stand der Umsetzung: aufgebaut zuerst (das läuft ingame), dann Baustellen, Konzepte, ohne Status;
           // am Ende die Bilanz, wenn alles fertig wäre
-          const groups = new Map<string, { use: number; gen: number; n: number }>();
+          const groups = new Map<string, { use: number; gen: number; n: number }>(), trains = trainPower(doc);
           let use = 0, gen = 0;
           for (const b of boxes) {
             const r = factoryResult(doc, b.f.id), k = b.f.status ?? 'none';
             const g = groups.get(k) || groups.set(k, { use: 0, gen: 0, n: 0 }).get(k)!;
             g.use += r.power; g.gen += r.gen; g.n++; use += r.power; gen += r.gen;
           }
+          for (const [k, p] of trains) { const g = groups.get(k); if (g) { g.use += p.max; use += p.max; } }
           const bal = (g: { use: number; gen: number }) => { const v = g.gen - g.use; return <b className={v < -1e-6 ? 'bad' : 'good'}>{v >= 0 ? '+' : '−'}{fmt(Math.abs(v))} MW</b>; };
           const keys = ([...STATUSES, 'none'] as const).filter((k) => groups.has(k));
           return (
@@ -485,7 +487,7 @@ export function GlobalPlan() {
               {keys.map((k) => {
                 const g = groups.get(k)!, ss = k === 'none' ? undefined : STATUS_STYLE[k];
                 return (
-                  <span key={k} className="gp-pgroup" title={`${g.n} ${g.n === 1 ? t('factory') : t('factories')} · ${t('powerGen')} +${fmt(g.gen)} MW · ${t('powerUse')} −${fmt(g.use)} MW`}>
+                  <span key={k} className="gp-pgroup" title={`${g.n} ${g.n === 1 ? t('factory') : t('factories')} · ${t('powerGen')} +${fmt(g.gen)} MW · ${t('powerUse')} −${fmt(g.use)} MW${trains.get(k) ? ` (${t('trainsMax')} ${fmt(trains.get(k)!.max)} MW)` : ''}`}>
                     <span className="fstatus small" style={ss ? { color: ss.col, background: ss.bg } : undefined}>{ss ? `${ss.icon} ${statusLabel(k as FactoryStatus)}` : t('stNoneShort')}</span>
                     {g.gen > 1e-6 ? <><span className="good">+{fmt(g.gen)}</span> <span>−{fmt(g.use)}</span> = {bal(g)}</> : bal(g)}
                   </span>
