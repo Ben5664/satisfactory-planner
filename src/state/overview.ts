@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { useUI } from './ui';
 
 /** Bereiche der Übersicht */
-export const OV_TABS = ['home', 'factories', 'lines', 'items', 'issues', 'buildings', 'build'] as const;
+export const OV_TABS = ['home', 'factories', 'lines', 'items', 'issues', 'todos', 'buildings', 'build'] as const;
 export type OvTab = (typeof OV_TABS)[number];
 /** Unterseiten der Freischaltungen (am Handy „Rezepte“) */
 export const UN_TABS = ['phases', 'milestones', 'mam', 'alts'] as const;

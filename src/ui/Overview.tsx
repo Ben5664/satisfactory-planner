@@ -11,7 +11,7 @@ import { sumCounts, worldOverview, type FactoryRow, type LineRow, type WorldOver
 import type { Issue } from '../game/sim';
 import { fmt, itemName, buildingName } from '../game/data';
 import { IssueList } from './Inspector';
-import { Chips, Empty, Facts, Filter, Group, OpenPlan, Part, Row, Search, Sort, StatusMark, byRate, goTab } from './ovParts';
+import { Chips, Empty, Facts, Filter, Group, OpenPlan, Part, Row, Search, Sort, StatusMark, byRate, goTab, goTodo } from './ovParts';
 import { BuildSection } from './BuildSection';
 
 /**
@@ -19,7 +19,7 @@ import { BuildSection } from './BuildSection';
  * Zeile je Eintrag, alles Weitere klappt beim Antippen auf.
  */
 
-const TAB_LABEL: Record<OvTab, TKey> = { home: 'ovHome', factories: 'factories', lines: 'ovLines', items: 'ovItems', issues: 'issues', buildings: 'machineList', build: 'ovBuild' };
+const TAB_LABEL: Record<OvTab, TKey> = { home: 'ovHome', factories: 'factories', lines: 'ovLines', items: 'ovItems', issues: 'issues', todos: 'tdTitle', buildings: 'machineList', build: 'ovBuild' };
 const mw = (v: number) => `${fmt(v)} MW`;
 const signed = (v: number) => (v > 0 ? '+' : v < 0 ? '−' : '±') + fmt(Math.abs(v));
 const allInputs = (s: GroupStats) => mergeRates({ ...s.inputs }, s.raw);
@@ -34,6 +34,7 @@ function Icons({ rates }: { rates: Rates }) {
 }
 
 const Count = ({ n }: { n: number }) => (n ? <span className="ov-count">{n}</span> : null);
+const TodoCount = ({ n }: { n: number }) => (n ? <span className="ov-count todo">{n}</span> : null);
 const Health = ({ s }: { s: GroupStats }) => s.bottleneck ? <span className="pill bad">{t('bottleneck')}</span> : s.nodeCount ? <span className="pill good">{t('ok')}</span> : <span className="pill">–</span>;
 
 export function Overview() {
@@ -51,7 +52,7 @@ export function Overview() {
     <div className="overview">
       <nav className="ov-nav" ref={nav}>
         {OV_TABS.map((k) => (
-          <button key={k} className={tab === k ? 'on' : ''} aria-current={tab === k ? 'page' : undefined} onClick={() => goTab(k)}>{t(TAB_LABEL[k])}{k === 'issues' && <Count n={w.issues} />}</button>
+          <button key={k} className={tab === k ? 'on' : ''} aria-current={tab === k ? 'page' : undefined} onClick={() => goTab(k)}>{t(TAB_LABEL[k])}{k === 'issues' && <Count n={w.issues} />}{k === 'todos' && <TodoCount n={w.todos} />}</button>
         ))}
       </nav>
       {tab === 'home' && <Home w={w} />}
@@ -59,6 +60,7 @@ export function Overview() {
       {tab === 'lines' && <Lines w={w} />}
       {tab === 'items' && <Items w={w} />}
       {tab === 'issues' && <Issues w={w} />}
+      {tab === 'todos' && <TodoList w={w} />}
       {tab === 'buildings' && <Buildings w={w} />}
       {tab === 'build' && <BuildSection w={w} />}
     </div>
@@ -67,9 +69,9 @@ export function Overview() {
 
 // ---------- Start ----------
 
-function Tile({ title, value, tone, sub, onOpen, children }: { title: string; value: ReactNode; tone?: string; sub: ReactNode; onOpen: () => void; children?: ReactNode }) {
+function Tile({ title, value, tone, sub, wide, onOpen, children }: { title: string; /** über die ganze Breite */ wide?: boolean; value: ReactNode; tone?: string; sub: ReactNode; onOpen: () => void; children?: ReactNode }) {
   return (
-    <section className="card ov-tile">
+    <section className={'card ov-tile' + (wide ? ' wide' : '')}>
       <button className="ov-tile-head" onClick={onOpen}>
         <small>{title}<Icon name="chevR" /></small>
         <b className={tone}>{value}</b>
@@ -87,6 +89,7 @@ function Home({ w }: { w: WorldOverview }) {
   const bad = w.factories.filter((r) => r.issues.length).sort((a, b) => b.issues.length - a.issues.length);
   const slow = w.lines.filter((r) => r.counts && r.s.bottleneck);
   const minus = w.items.filter((i) => i.net < 0).sort((a, b) => a.net - b.net), plus = w.items.filter((i) => i.net > 0).sort((a, b) => b.net - a.net);
+  const todo = w.factories.filter((r) => r.todos.length).sort((a, b) => b.todos.length - a.todos.length);
   const states = STATUSES.map((s) => [s, w.factories.filter((r) => r.f.status === s).length] as const).filter(([, n]) => n);
   return (
     <>
@@ -112,6 +115,11 @@ function Home({ w }: { w: WorldOverview }) {
         <Tile title={t('machineList')} value={w.machineCount} sub={`${w.shards} ${t('shards')} · ${w.sloops} ${t('sloops')}`} onOpen={() => goTab('buildings')}>
           {w.machines.slice(0, TOP).map((m) => <TileRow key={m.id} icon={<ItemIcon id={m.id} />} name={buildingName(m.id)} value={m.n} onClick={() => goTab('buildings', m.id)} />)}
         </Tile>
+        {w.todos > 0 && (
+          <Tile wide title={t('tdOpen')} value={w.todos} sub={todo.length === 1 ? todo[0].f.name : t('ovInFactories').replace('{n}', String(todo.length))} onOpen={() => goTab('todos')}>
+            {todo.slice(0, TOP).map((r) => <TileRow key={r.f.id} icon={<StatusMark f={r.f} />} name={r.f.name} value={r.todos.length} onClick={() => goTab('todos', null, { groups: { ['t' + r.f.id]: true } })} />)}
+          </Tile>
+        )}
       </div>
       <Scope w={w} />
     </>
@@ -258,6 +266,21 @@ function Issues({ w }: { w: WorldOverview }) {
       <p className="muted small ov-hint">{t('ovIssueHint')}</p>
       {bad.map((r) => (
         <Group key={r.f.id} id={'i' + r.f.id} f={r.f} open={w.issues <= FOLD} info={<Count n={r.issues.length} />}>{() => <IssueGroups issues={r.issues} factoryId={r.f.id} />}</Group>
+      ))}
+    </>
+  );
+}
+
+/** Offene To-dos je Fabrik; Antippen führt zur Fabrik */
+function TodoList({ w }: { w: WorldOverview }) {
+  if (!w.todos) return <Empty>{t('tdNone')}</Empty>;
+  return (
+    <>
+      <p className="muted small ov-hint">{t('tdHint')}</p>
+      {w.factories.filter((r) => r.todos.length).map((r) => (
+        <Group key={r.f.id} id={'t' + r.f.id} f={r.f} open={w.todos <= FOLD} info={<TodoCount n={r.todos.length} />}>{() => (
+          <div className="td-ov">{r.todos.map((x) => <button key={x.id} onClick={() => goTodo(x)}><span>{x.text}</span><Icon name="chevR" /></button>)}</div>
+        )}</Group>
       ))}
     </>
   );

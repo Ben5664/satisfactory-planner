@@ -3,13 +3,14 @@ import { Icon } from './Icon';
 import { ItemIcon } from './ItemIcon';
 import { STATUS_STYLE, statusHint, statusLabel } from './factoryStatus';
 import { doc } from '../model/doc';
-import type { FactoryEntity } from '../model/types';
+import type { FactoryEntity, TodoEntity } from '../model/types';
 import { useUI } from '../state/ui';
 import { useOverview, type OvTab } from '../state/overview';
 import { t } from '../i18n';
 import type { Rates } from '../game/calc';
 import { fmt, itemName } from '../game/data';
 import { canvasRef } from './CanvasPane';
+import { isMobile } from './useMobile';
 
 /** Gemeinsame Bausteine der Übersicht: aufklappbare Zeilen und Gruppen, Suche, Filter */
 
@@ -23,6 +24,15 @@ export function goPlan(factoryId: string, lineId: string | null) {
     const ids = new Set([...doc.nodes(factoryId).values()].filter((n) => !lineId || n.lineId === lineId).map((n) => n.id));
     canvasRef.current?.fit(ids);
   }, 60);
+}
+
+/** Zur Fabrik eines To-dos: Es steht dort in den Details (am Handy im Blatt, das der Wechsel der Ansicht erst schließt) */
+export function goTodo(x: TodoEntity) {
+  const ui = useUI.getState();
+  goPlan(x.factoryId, null);
+  ui.set({ todoId: x.id });
+  if (isMobile()) setTimeout(() => ui.set({ sheet: 'details' }), 60);
+  setTimeout(() => { if (useUI.getState().todoId === x.id) ui.set({ todoId: null }); }, 2500);
 }
 
 /** Bereich öffnen; `open` klappt dort gleich einen Eintrag auf */

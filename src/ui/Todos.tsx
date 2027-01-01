@@ -1,13 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Icon } from './Icon';
 import { doc } from '../model/doc';
 import { uid, type TodoEntity } from '../model/types';
+import { useUI } from '../state/ui';
 import { t } from '../i18n';
 
 /** To-dos einer Fabrik: freie Liste zum Abhaken. Wer nur ansehen darf, sieht sie erst, wenn es welche gibt. */
 export function Todos({ factoryId }: { factoryId: string }) {
   const [text, setText] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
+  const hit = useUI((s) => s.todoId), hitRef = useRef<HTMLLIElement>(null);
+  useEffect(() => { if (hit) hitRef.current?.scrollIntoView({ block: 'nearest' }); }, [hit]);
   const ro = doc.readOnly;
   const list = doc.todos(factoryId), done = list.filter((x) => x.done), open = list.length - done.length;
   if (ro && !list.length) return null;
@@ -22,7 +25,7 @@ export function Todos({ factoryId }: { factoryId: string }) {
       {list.length > 0 && (
         <ul className="td-list">
           {list.map((x) => (
-            <li key={x.id} className={x.done ? 'done' : ''}>
+            <li key={x.id} ref={x.id === hit ? hitRef : undefined} className={(x.done ? 'done' : '') + (x.id === hit ? ' hit' : '')}>
               <label className="td-tick"><input type="checkbox" disabled={ro} checked={!!x.done} aria-label={`${t('tdDone')}: ${x.text}`} onChange={(e) => doc.patch<TodoEntity>(x.id, { done: e.target.checked || undefined })} /></label>
               {editing === x.id ? <Edit x={x} onEnd={() => setEditing(null)} />
                 : ro ? <span className="td-text">{x.text}</span>

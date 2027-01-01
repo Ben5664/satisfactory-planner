@@ -1,9 +1,9 @@
 import type { Doc } from '../model/doc';
-import type { FactoryEntity, LineEntity } from '../model/types';
+import type { FactoryEntity, LineEntity, TodoEntity } from '../model/types';
 import { factoryResult, groupStats, mergeRates, type GroupStats, type Rates } from './calc';
 import type { Issue } from './sim';
 
-export interface FactoryRow { f: FactoryEntity; s: GroupStats; issues: Issue[]; counts: boolean }
+export interface FactoryRow { f: FactoryEntity; s: GroupStats; issues: Issue[]; /** offene To-dos */ todos: TodoEntity[]; counts: boolean }
 export interface LineRow { l: LineEntity; f: FactoryEntity; s: GroupStats; counts: boolean }
 /** Ein Item über alle gezählten Fabriken; net = was die Fabriken abgeben minus was sie von außen brauchen */
 export interface ItemRow { id: string; raw: number; inputs: number; produced: number; consumed: number; outputs: number; net: number }
@@ -17,19 +17,22 @@ export interface WorldOverview {
   power: number; gen: number; shards: number; sloops: number; bottleneck: number; machineCount: number; lineCount: number; built: number;
   /** Probleme aller Fabriken, auch der geplanten */
   issues: number;
+  /** Offene To-dos aller Fabriken, auch der geplanten */
+  todos: number;
 }
 
 export const sumCounts = (m: Record<string, number>) => Object.values(m).reduce((a, b) => a + b, 0);
 
 export function worldOverview(d: Doc): WorldOverview {
-  const o: WorldOverview = { factories: [], lines: [], items: [], machines: [], power: 0, gen: 0, shards: 0, sloops: 0, bottleneck: 0, machineCount: 0, lineCount: 0, built: 0, issues: 0 };
+  const o: WorldOverview = { factories: [], lines: [], items: [], machines: [], power: 0, gen: 0, shards: 0, sloops: 0, bottleneck: 0, machineCount: 0, lineCount: 0, built: 0, issues: 0, todos: 0 };
   const raw: Rates = {}, inputs: Rates = {}, outputs: Rates = {}, produced: Rates = {}, consumed: Rates = {}, machines: Record<string, number> = {};
   for (const f of d.factories()) {
     const s = groupStats(d, f.id, () => true);
     const counts = f.status === 'built';
     const issues = factoryResult(d, f.id).issues;
-    o.factories.push({ f, s, issues, counts });
-    o.issues += issues.length;
+    const todos = d.todos(f.id).filter((x) => !x.done);
+    o.factories.push({ f, s, issues, todos, counts });
+    o.issues += issues.length; o.todos += todos.length;
     if (counts) {
       o.built++;
       o.power += s.power; o.gen += s.gen; o.shards += s.shards; o.sloops += s.sloops; o.bottleneck += s.bottleneck;

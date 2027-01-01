@@ -60,6 +60,8 @@ interface UIState {
   connectFrom: { node: string; port: number } | null;
   /** Einführung in die Fingerbedienung noch nicht bestätigt */
   touchHelp: boolean;
+  /** Aus der Übersicht angesprungenes To-do, wird in der Fabrik kurz hervorgehoben */
+  todoId: string | null;
   /** Neue Einträge auf der Seite „Neuigkeiten“ seit dem letzten Besuch */
   newsUnread: boolean;
   setView(v: View): void;
@@ -91,6 +93,7 @@ export const useUI = create<UIState>((set) => ({
   sheet: null,
   multi: false,
   connectFrom: null,
+  todoId: null,
   touchHelp: typeof localStorage !== 'undefined' && !localStorage.getItem('sp.touchHelp'),
   newsUnread: typeof localStorage !== 'undefined' && hasUnreadNews(localStorage),
   level: null,
