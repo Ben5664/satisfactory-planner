@@ -1,4 +1,4 @@
-import { useMemo, useState, useRef } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import { Icon } from './Icon';
 import { ItemIcon } from './ItemIcon';
 import { doc } from '../model/doc';
@@ -17,16 +17,12 @@ import { buildFromPlan, LINE_COLORS, newLine } from '../game/layout';
 import { BUILDINGS, BELTS, PIPES, fmt, itemName, recipeName, buildingName, machinePower, FOUNDATION, ALL_MILESTONES, maxBelt, maxPipe, extractorFor, extractRate, buildingUnlocked, isFluid, unlockSet, PURITY_KEYS, type Purity } from '../game/data';
 import { hasProgress, worldMilestones } from '../game/progress';
 import { goUnlocks } from '../state/overview';
+import { closePlanner } from '../state/navigation';
+import { dropDraft, loadDraft, saveDraft, type DraftInput, type DraftResult, type Row } from '../state/plannerDraft';
 import { footprint, PRESSURIZER } from '../game/geometry';
 import { canvasRef } from './CanvasPane';
 import { STATUS_STYLE, statusLabel } from './factoryStatus';
 import { recipeDef, planRecipeName, targetName, isPowerItem, isGenRecipe, genRecipe, genRecipeFor } from '../game/power';
-
-interface Row {
-  item: string; rate: number; max?: boolean; own?: boolean;
-  /** Zulieferung aus dieser Fabrik (factoryId); bei der eigenen Fabrik die vorhandene Zulieferung (node) */
-  from?: string; node?: string;
-}
 
 interface SupplyItem { item: string; free: number; node?: string }
 interface Supply { f: FactoryEntity; own: boolean; items: SupplyItem[] }
@@ -82,38 +78,54 @@ const usedOf = (p: PlanResult, a: Avail) => (a.node ? p.mined : p.inputsUsed)[a.
 const extraOf = (p: PlanResult, a: Avail) => (a.node ? p.minedExtra : p.inputsExtra)?.[a.item] || 0;
 const unitOf = (item: string) => (isPowerItem(item) ? ' MW' : '/min');
 
+/** „Neu beginnen“ baut das Fenster mit leeren Feldern neu auf */
 export function Planner() {
+  const [n, setN] = useState(0);
+  const key = useUI((s) => `${s.world?.id}:${s.factoryId}`);
+  return <PlannerWindow key={key + n} draftKey={key} restart={() => { dropDraft(key); useUI.getState().set({ plannerPreset: undefined }); setN(n + 1); }} />;
+}
+
+function PlannerWindow({ draftKey, restart }: { draftKey: string; restart(): void }) {
   const ui = useUI();
-  const [targets, setTargets] = useState<Row[]>(() => (ui.plannerPreset ? [ui.plannerPreset].flat() : [{ item: '', rate: 60 }]));
-  const [inputs, setInputs] = useState<Row[]>([]);
-  const [objective, setObjective] = useState<'resources' | 'power' | 'buildings'>('resources');
-  const [maxClock, setMaxClock] = useState(100);
-  const [purity, setPurity] = useState<Purity>(() => (localStorage.getItem('sp.purity') as Purity) || 'normal');
-  const [miner, setMiner] = useState('');
-  const [nodes, setNodes] = useState<ResourceNodes[]>([]);
-  const [nodeClock, setNodeClock] = useState(100);
-  const [mineOthers, setMineOthers] = useState(false);
-  /** Vorkommen und Miner-Einstellungen, mit denen das Ergebnis gerechnet wurde */
-  const [mineSet, setMineSet] = useState<{ nodes: ResourceNodes[]; o: NodeOptions } | null>(null);
-  const [ideas, setIdeas] = useState<Suggestion[] | null>(null);
-  const [asLine, setAsLine] = useState(true);
-  const [lineName, setLineName] = useState('');
-  const [res, setRes] = useState<PlanResult | null>(null);
-  /** Von Hand gewählte Rezepte: Hauptprodukt → Rezept */
-  const [chosen, setChosen] = useState<Record<string, string>>({});
-  /** Maximieren: die gerechnete Anfrage, die gewählte Menge des ersten Max-Ziels und der Plan dafür */
-  const [maxReq, setMaxReq] = useState<PlanRequest | null>(null);
-  const [adjRate, setAdjRate] = useState<number | null>(null);
-  const [adj, setAdj] = useState<PlanResult | null>(null);
   const alts = doc.settings().alts;
   const ms = worldMilestones(doc);
+  const sig = useMemo(() => [...ms, '', ...unlockSet(doc.settings())].sort().join(), [ms, alts]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Ein Aufruf mit Vorgabe (aus den Zielen oder „Problem lösen“) geht vor dem gemerkten Entwurf
+  const [draft] = useState(() => (ui.plannerPreset ? null : loadDraft(draftKey, (id) => !!doc.get(id))));
+  const d0 = draft?.input, r0 = draft?.result?.sig === sig ? draft.result : undefined;
+  const [targets, setTargets] = useState<Row[]>(() => (ui.plannerPreset ? [ui.plannerPreset].flat() : d0?.targets ?? [{ item: '', rate: 60 }]));
+  const [inputs, setInputs] = useState<Row[]>(d0?.inputs ?? []);
+  const [objective, setObjective] = useState(d0?.objective ?? 'resources');
+  const [maxClock, setMaxClock] = useState(d0?.maxClock ?? 100);
+  const [purity, setPurity] = useState<Purity>(() => (d0?.purity ?? (localStorage.getItem('sp.purity') as Purity)) || 'normal');
+  const [miner, setMiner] = useState(d0?.miner ?? '');
+  const [nodes, setNodes] = useState<ResourceNodes[]>(d0?.nodes ?? []);
+  const [nodeClock, setNodeClock] = useState(d0?.nodeClock ?? 100);
+  const [mineOthers, setMineOthers] = useState(d0?.mineOthers ?? false);
+  /** Vorkommen und Miner-Einstellungen, mit denen das Ergebnis gerechnet wurde */
+  const [mineSet, setMineSet] = useState<DraftResult['mineSet']>(r0?.mineSet ?? null);
+  const [ideas, setIdeas] = useState<Suggestion[] | null>(r0?.ideas ?? null);
+  const [asLine, setAsLine] = useState(d0?.asLine ?? true);
+  const [lineName, setLineName] = useState(d0?.lineName ?? '');
+  const [res, setRes] = useState<PlanResult | null>(r0?.res ?? null);
+  /** Von Hand gewählte Rezepte: Hauptprodukt → Rezept */
+  const [chosen, setChosen] = useState<Record<string, string>>(d0?.chosen ?? {});
+  /** Maximieren: die gerechnete Anfrage, die gewählte Menge des ersten Max-Ziels und der Plan dafür */
+  const [maxReq, setMaxReq] = useState<PlanRequest | null>(r0?.maxReq ?? null);
+  const [adjRate, setAdjRate] = useState<number | null>(r0?.adjRate ?? null);
+  const [adj, setAdj] = useState<PlanResult | null>(r0?.adj ?? null);
+  const input: DraftInput = { targets, inputs, objective, maxClock, purity, miner, nodes, nodeClock, mineOthers, asLine, lineName, chosen };
+  const was = useRef(JSON.stringify(input));
+  useEffect(() => {
+    // Erst ab der ersten Änderung: Eine bloß geöffnete Vorgabe verdrängt den alten Entwurf nicht
+    const now = JSON.stringify(input);
+    if (!res && !ideas && now === was.current) return;
+    was.current = '';
+    saveDraft(draftKey, input, { sig, res, ideas, mineSet, maxReq, adjRate, adj });
+  });
   const opts = useMemo(() => targetOptions(ms), [ms]);
   const bmax = maxBelt(ms), pmax = maxPipe(ms);
-  const close = () => {
-    const f = ui.plannerNew;
-    ui.set({ plannerOpen: false, plannerPreset: undefined, plannerAt: undefined, plannerNew: undefined });
-    if (f && !doc.nodes(f).size) { doc.deleteFactory(f); ui.setFactory(doc.factories()[0]?.id ?? null); }
-  };
+  const close = closePlanner;
 
   const anyMax = targets.some((x) => x.max && x.item);
   const nodeOpt: NodeOptions = { ms, miner: miner || undefined, clock: nodeClock / 100, beltMax: bmax, pipeMax: pmax };
@@ -225,6 +237,7 @@ export function Planner() {
       }
     });
     close();
+    dropDraft(draftKey);
     const ids = new Set(nodes.map((n) => n.id));
     ui.select(ids);
     setTimeout(() => canvasRef.current?.fit(ids), 50);
@@ -260,7 +273,7 @@ export function Planner() {
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div className="modal planner">
-        <header><h2><Icon name="flow" size={18} /> {t('planner')}</h2><button className="x" onClick={close}>×</button></header>
+        <header><h2><Icon name="flow" size={18} /> {t('planner')}</h2><span className="planner-head"><button className="link" title={t('planRestartHint')} onClick={restart}>{t('planRestart')}</button><button className="x" aria-label={t('close')} onClick={close}>×</button></span></header>
         <div className="planner-body">
           <section>
             <h4>{t('targets')}</h4>

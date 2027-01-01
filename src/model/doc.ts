@@ -220,13 +220,16 @@ export class Doc {
   deleteFactory(id: string) {
     const ids = [id, ...this.nodes(id).keys(), ...this.edges(id).keys(), ...this.lines(id).map((l) => l.id), ...this.todos(id).map((x) => x.id)];
     for (const l of this.flinkMap.values()) if (l.from === id || l.to === id) ids.push(l.id);
-    this.del(ids);
-    // Halte in dieser Fabrik aus den Routen nehmen
-    for (const r of this.routeMap.values()) if (r.stops.some((s) => s.factoryId === id)) {
-      const keep = r.stops.map((s, i) => (s.factoryId === id ? -1 : i)).filter((i) => i >= 0);
-      const goods = r.goods?.map((g) => ({ ...g, from: keep.indexOf(g.from), to: keep.indexOf(g.to) })).filter((g) => g.from >= 0 && g.to >= 0);
-      this.put({ ...r, stops: keep.map((i) => r.stops[i]), goods: goods?.length ? goods : undefined });
-    }
+    // Ein gemeinsamer Schritt, damit Rückgängig die Fabrik samt ihren Halten auf einmal zurückholt
+    this.batch(() => {
+      this.del(ids);
+      // Halte in dieser Fabrik aus den Routen nehmen
+      for (const r of [...this.routeMap.values()]) if (r.stops.some((s) => s.factoryId === id)) {
+        const keep = r.stops.map((s, i) => (s.factoryId === id ? -1 : i)).filter((i) => i >= 0);
+        const goods = r.goods?.map((g) => ({ ...g, from: keep.indexOf(g.from), to: keep.indexOf(g.to) })).filter((g) => g.from >= 0 && g.to >= 0);
+        this.put({ ...r, stops: keep.map((i) => r.stops[i]), goods: goods?.length ? goods : undefined });
+      }
+    });
   }
 
   /** Löscht Knoten inklusive anhängender Verbindungen. */
