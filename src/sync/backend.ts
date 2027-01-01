@@ -1,5 +1,6 @@
 import type { Doc } from '../model/doc';
 import type { Op } from '../model/types';
+import type { LogEntry, LogGone, LogQuery } from '../game/changelog';
 
 export interface Peer {
   id: string; // Sitzungs-ID
@@ -18,6 +19,8 @@ export type Ephemeral =
 export interface Handlers {
   onPeers(peers: Peer[]): void;
   onEphemeral(msg: Ephemeral): void;
+  /** Eintrag im Änderungsverlauf von jemand anderem (neu, ergänzt oder zurückgenommen) */
+  onLog(e: LogEntry | LogGone): void;
   onStatus(s: 'connecting' | 'online' | 'offline' | 'error', msg?: string): void;
 }
 
@@ -26,6 +29,9 @@ export interface Backend {
   connect(worldId: string, doc: Doc, me: Peer, h: Handlers): Promise<void>;
   disconnect(): void;
   sendOps(ops: Op[]): void;
+  sendLog(e: LogEntry | LogGone): void;
+  /** Verlauf seitenweise, Neuestes zuerst; wird nur beim Ansehen geladen */
+  readLog(q: LogQuery): Promise<LogEntry[]>;
   sendEphemeral(msg: Ephemeral): void;
   updatePresence(me: Peer): void;
 }

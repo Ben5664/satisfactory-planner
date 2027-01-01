@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Icon } from './Icon';
 import { ItemIcon } from './ItemIcon';
+import { PartHistory } from './History';
 import { doc } from '../model/doc';
 import { uid, type FactoryEntity, type NodeEntity, type RouteEntity, type RouteStop, type VehicleKind } from '../model/types';
 import { useUI } from '../state/ui';
@@ -283,6 +284,7 @@ export function RouteEditor({ r, rf }: { r: RouteEntity; rf: RouteFlow | undefin
           onBlur={(e) => { if (e.target.value !== (r.notes || '')) p({ notes: e.target.value || undefined }); }} />
       </div>
       <div className="muted small">{t('routeHint')}</div>
+      <PartHistory e={r} />
       {!ro && (
         <div className="btnrow">
           <button className="danger" onClick={() => { doc.del([r.id]); useUI.getState().set({ routeId: null }); }}>{t('deleteRoute')}</button>

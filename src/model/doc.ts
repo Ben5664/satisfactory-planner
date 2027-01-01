@@ -1,5 +1,6 @@
 import type { EdgeEntity, Entity, FactoryEntity, FactoryLinkEntity, LineEntity, NodeEntity, Op, RailEntity, RailJointEntity, RailSignalEntity, RouteEntity, SettingsEntity, TemplateEntity } from './types';
 import { SETTINGS_ID } from './types';
+import type { Edit, LogReason } from '../game/changelog';
 
 type Listener = () => void;
 type Sender = (ops: Op[]) => void;
@@ -27,6 +28,10 @@ export class Doc {
   readOnly = false;
   private listeners = new Set<Listener>();
   private sender: Sender | null = null;
+  /** Änderungsverlauf: eigene Änderungen mit Stand davor und danach; fremde Änderungen nur mit ID */
+  onLocal: ((edits: Edit[], at: number, reason?: { w: LogReason; wd?: string }) => void) | null = null;
+  onRemote: ((ids: string[]) => void) | null = null;
+  private reason: { w: LogReason; wd?: string } | undefined;
   private notifyQueued = false;
   private undoStack: Map<string, Entity | null>[] = [];
   private redoStack: Map<string, Entity | null>[] = [];
@@ -97,12 +102,14 @@ export class Doc {
   apply(ops: Op[], remote: boolean): Op[] {
     const applied: Op[] = [];
     const touched = new Set<string | undefined>();
+    const foreign: string[] = [];
     for (const op of ops) {
       if (op.t === 'put') {
         const cur = this.entities.get(op.e.id);
         const tomb = this.tombs.get(op.e.id);
         if (remote && cur && cur.v > op.e.v) continue;
         if (remote && tomb !== undefined && tomb >= op.e.v) continue;
+        if (remote && cur?.v !== op.e.v) foreign.push(op.e.id);
         if (this.tx && !remote && !this.tx.has(op.e.id)) this.tx.set(op.e.id, cur ? { ...cur } : null);
         if (cur) this.index(cur, false);
         this.entities.set(op.e.id, op.e);
@@ -116,6 +123,7 @@ export class Doc {
         if (remote && cur && cur.v > op.v) continue;
         this.tombs.set(op.id, op.v);
         if (!cur) continue;
+        if (remote) foreign.push(op.id);
         if (this.tx && !remote && !this.tx.has(op.id)) this.tx.set(op.id, { ...cur });
         this.index(cur, false);
         this.entities.delete(op.id);
@@ -123,6 +131,8 @@ export class Doc {
         applied.push(op);
       }
     }
+    // Vor dem Melden der Änderung, damit der Verlauf den eigenen Stand abschließt
+    if (foreign.length) this.onRemote?.(foreign);
     if (applied.length) {
       this.rev++;
       for (const f of touched) if (f) this.factoryRev.set(f, (this.factoryRev.get(f) || 0) + 1);
@@ -138,6 +148,7 @@ export class Doc {
       const v = this.now();
       return op.t === 'put' ? { t: 'put', e: { ...op.e, v, by: this.userId } as Entity } : { t: 'del', id: op.id, v };
     });
+    const before = this.onLocal ? stamped.map((op) => this.entities.get(op.t === 'put' ? op.e.id : op.id)) : [];
     const own = !this.tx && undoable;
     if (own) this.tx = new Map();
     const applied = this.apply(stamped, false);
@@ -146,7 +157,11 @@ export class Doc {
       this.tx = null;
     }
     this.sender?.(applied);
+    this.onLocal?.(stamped.map((op, i) => ({ before: before[i], after: op.t === 'put' ? op.e : undefined })), this.clock, this.reason);
   }
+
+  /** Großen Eingriff (Import, Sicherung zurückholen) im Verlauf als einen Eintrag führen */
+  because(w: LogReason, wd: string, fn: () => void) { this.reason = { w, wd }; try { fn(); } finally { this.reason = undefined; } }
 
   /** Mehrere commit()-Aufrufe zu einem Rückgängig-Schritt zusammenfassen. */
   batch(fn: () => void) {

@@ -9,6 +9,7 @@ import { getMe, setMyName } from '../sync/session';
 import { backupBefore } from '../sync/backup';
 import { Backups, downloadWorld } from './Backups';
 import { Members } from './Members';
+import { WorldHistory } from './History';
 import { deleteWorldUI } from './worldActions';
 
 export function WorldPanel() {
@@ -24,7 +25,7 @@ export function WorldPanel() {
       const ents = (data.entities || data) as Entity[];
       if (!Array.isArray(ents)) throw new Error('invalid');
       await backupBefore();
-      doc.commit(ents.filter((e) => e && e.id && e.type).map((e) => ({ t: 'put' as const, e })));
+      doc.because('import', f.name, () => doc.commit(ents.filter((e) => e && e.id && e.type && (e.type as string) !== 'log').map((e) => ({ t: 'put' as const, e }))));
       ui.setFactory(doc.factories()[0]?.id ?? null);
     } catch (e) { setErr(String(e)); }
   };
@@ -56,6 +57,7 @@ export function WorldPanel() {
 
       <Backups w={w} />
       {w.kind === 'supabase' && <Members w={w} />}
+      <WorldHistory />
 
       {w.role === 'owner' && (
         <section className="panel danger-zone">
