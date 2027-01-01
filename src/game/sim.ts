@@ -395,27 +395,19 @@ export function simulate(nodeMap: Map<string, NodeEntity>, edgeMap: Map<string, 
           break;
         }
         if (I.ways?.filter && mm) {
-          // Regeln nach Item: jedes Item teilt sich auf die Ausgänge auf, die es nehmen dürfen
-          const its = Object.keys(mm).filter((it) => mm[it] > 1e-9);
-          /** Was ein Ausgang von diesem Item abnimmt, gemessen an seiner Mischung */
-          const takes = (k: number, it: string) => { const s = mix[k]?.[it] ?? 0; return s > 0 ? accept(k) * s : 0; };
-          for (const k of I.outs) {
-            const x = Math.min(X, sortLimit(I, mm, k)), out: Rates = {}, may: Rates = {};
-            let sum = 0;
-            for (const it of its) {
-              const w = I.ways.way(it), here = w.main.includes(fpA[k]);
-              if (!here && !w.over.includes(fpA[k])) continue;
-              may[it] = mm[it];
-              const main = I.outs.filter((q) => w.main.includes(fpA[q]));
-              let v = x * mm[it];
-              if (!here) for (const q of main) v -= Math.min(v, takes(q, it));
-              const peers = here ? main : I.outs.filter((q) => w.over.includes(fpA[q]));
-              v = fairShare(v, peers.filter((q) => q !== k).map((q) => takes(q, it)));
-              if (v > 1e-9) { out[it] = v; sum += v; }
-            }
+          // Regeln nach Item: Angebot = was käme, wenn nur dieser Ausgang frei wäre; Mischung = wie es sich wirklich aufteilt
+          const its = Object.keys(mm).filter((it) => mm[it] > 1e-9), room = I.outs.map(accept);
+          const may = its.map((it) => { const w = I.ways!.way(it), on = (ps: number[]) => I.outs.flatMap((k, o) => (ps.includes(fpA[k]) ? [o] : [])); return { main: on(w.main), over: on(w.over) }; });
+          const share = (x: number, caps: number[]) => sortFlow(its.map((it) => x * mm[it]), may, caps);
+          const real = share(Math.min(X, sortLimit(I, mm)), room);
+          I.outs.forEach((k, o) => {
+            const open = share(Math.min(X, sortLimit(I, mm, k)), room.map((a, q) => (q === o ? INF : a)));
+            const sum = open.reduce((a, r) => a + r[o], 0), src = real.some((r) => r[o] > 1e-9) ? real : open;
             setOffer(k, sum);
-            if (sum > 1e-9) { for (const it in out) out[it] /= sum; setMix(k, out); } else setMix(k, normMix(may, []));
-          }
+            const m2: Rates = {};
+            its.forEach((it, n) => { if (src[n][o] > 1e-9) m2[it] = src[n][o]; });
+            setMix(k, normMix(m2, [Object.fromEntries(its.filter((it) => mayLeave(I, k, it)).map((it) => [it, 1]))]));
+          });
           break;
         }
         if (I.ways) {
@@ -838,6 +830,48 @@ function firstPort(ps: PortDef[], out: boolean, used?: Set<number>): number {
   for (let i = 0; i < ps.length; i++) if (ps[i].bi && !used?.has(i)) return i;
   for (let i = 0; i < ps.length; i++) if (ps[i].out === out) return i;
   return -1;
+}
+
+/**
+ * Splitter mit Item-Regeln: Mengen s je Item auf die Ausgänge verteilen, die es nehmen dürfen (zuerst `main` reihum, was
+ * nicht passt nach `over`). caps = was jeder Ausgang höchstens nimmt. Steckt ein Item fest, weichen andere, die auch
+ * woanders hinauskönnen – wie im Spiel, wo der volle Ausgang immer das nächste passende Teil nimmt.
+ */
+export function sortFlow(s: number[], may: { main: number[]; over: number[] }[], caps: number[]): number[][] {
+  const out = s.map(() => caps.map(() => 0)), rest = [...s], room = [...caps];
+  for (const stage of ['main', 'over'] as const) {
+    // Alle Items laufen gleichzeitig ein; ist ein Ausgang voll, geht es mit den übrigen weiter
+    let time = 1;
+    const rate = [...rest];
+    for (let guard = 0; time > 1e-12 && guard <= caps.length; guard++) {
+      const into = caps.map(() => 0), open = may.map((w) => w[stage].filter((o) => room[o] > 1e-9));
+      open.forEach((l, i) => { for (const o of l) into[o] += rate[i] / l.length; });
+      let dt = time;
+      into.forEach((v, o) => { if (v > 1e-12) dt = Math.min(dt, room[o] / v); });
+      open.forEach((l, i) => { for (const o of l) { const v = (rate[i] / l.length) * dt; out[i][o] += v; rest[i] -= v; } });
+      into.forEach((v, o) => { if (v > 1e-12) room[o] = Math.max(0, room[o] - v * dt); });
+      time -= dt;
+    }
+  }
+  const ways = may.map((w) => [...w.main, ...w.over]);
+  rest.forEach((_, i) => {
+    for (let guard = 0; rest[i] > 1e-9 && guard < 20; guard++) {
+      // Kürzeste Kette von vollen Ausgängen zu einem freien: je Schritt macht ein Item Platz
+      const from = new Map<number, { item: number; prev: number }>(), q = [...ways[i]];
+      for (const o of q) from.set(o, { item: i, prev: -1 });
+      let end = -1;
+      for (let h = 0; h < q.length && end < 0; h++) {
+        if (room[q[h]] > 1e-9) { end = q[h]; break; }
+        out.forEach((r, j) => { if (r[q[h]] > 1e-9) for (const o of ways[j]) if (!from.has(o)) { from.set(o, { item: j, prev: q[h] }); q.push(o); } });
+      }
+      if (end < 0) break;
+      let v = Math.min(rest[i], room[end]);
+      for (let o = end; from.get(o)!.prev >= 0; o = from.get(o)!.prev) { const f = from.get(o)!; v = Math.min(v, out[f.item][f.prev]); }
+      room[end] -= v; rest[i] -= v;
+      for (let o = end; o >= 0; o = from.get(o)!.prev) { const f = from.get(o)!; out[f.item][o] += v; if (f.prev >= 0) out[f.item][f.prev] -= v; }
+    }
+  });
+  return out;
 }
 
 function addMix(m: Rates, src: Rates | null, w: number) {
