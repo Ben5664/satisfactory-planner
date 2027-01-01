@@ -11,6 +11,10 @@ Kollaborativer Fabrikplaner für **Satisfactory 1.x** im Browser.
 - **Dimensionales Depot:** Hochlader mit Tempo und Platz nach M.A.M.-Forschung (15–240/min, 1–5 Stapel je Item); beim Simulieren läuft das Depot voll und staut.
 - **Produktionslinien:** Maschinen als Linie markieren; die Übersicht zeigt alle Linien aller Fabriken mit Ein-/Ausgängen, Strom, Gebäuden und Status.
 - **Übersicht:** Startseite mit je einer Kachel für Strom, Probleme, Fabriken, Linien, Items und Gebäude. Ein Klick öffnet den Bereich mit Suche und Filter, Einzelheiten klappen je Zeile auf.
+- **Bauen:** Je Fabrik Materialliste und Checkliste zum Abhaken, was im Spiel schon steht. Bänder und Rohre sind nach ihrer Länge geschätzt; Fundamente, Kabel und Schienen sind nicht enthalten.
+- **Ziele:** Weltraumlift-Phasen und Meilensteine mit Liefermenge, freier Produktion und Restdauer. Was fehlt, geht mit einem Klick an die automatische Planung.
+- **Eigene Vorlagen:** Auswahl als Vorlage speichern und in jeder Fabrik der Welt wieder einsetzen.
+- **Sicheres Speichern:** Nicht gespeicherte Änderungen werden nach einer Störung nachgesendet. Automatische Sicherungen liegen im jeweiligen Browser und lassen sich unter **Welt & Team** zurückholen.
 - **Live-Zusammenarbeit:** Änderungen, Mauszeiger und Verschieben sind sofort bei allen sichtbar. Rollen Besitzer / Bearbeiter / Betrachter, Einladung per Code.
 - **Performance:** eigener Canvas-Renderer mit Sichtbereich-Culling und Detailstufen; getestet mit ~3.600 Gruppen / 134.000 Maschinen in einer Fabrik (< 10 ms pro Frame).
 - Deutsch und Englisch.
@@ -30,7 +34,8 @@ Ohne Supabase-Konfiguration läuft die App im **lokalen Modus** (Speicherung im 
 2. Im Dashboard **SQL Editor** → Inhalt von `supabase/schema.sql` einfügen → **Run**.
 3. **Project Settings → API**: `Project URL` und `anon public` Key kopieren.
 4. `.env.example` nach `.env` kopieren und die beiden Werte eintragen (lokal) bzw. beim Hosting als Umgebungsvariablen setzen.
-5. Optional: unter **Authentication → URL Configuration** die Website-URL des Hostings eintragen (für Bestätigungsmails).
+5. Optional: unter **Authentication → URL Configuration** die Website-URL des Hostings eintragen (für Bestätigungsmails und „Passwort vergessen“).
+6. Für andere Nutzer einen eigenen Mailversand eintragen ([Anleitung](https://supabase.com/docs/guides/auth/auth-smtp)). Der eingebaute Versand von Supabase ist nur zum Testen gedacht und stellt nur an Adressen des Projektteams zu.
 
 Sicherheit: Der `anon`-Key ist öffentlich vorgesehen. Zugriff auf Welten haben nur Mitglieder (Row Level Security); Betrachter können nur lesen.
 
@@ -60,6 +65,8 @@ python3 scripts/build_data.py data1.0.json item_display_names_de.json src/data/g
 | Menü | Rechtsklick / Doppelklick auf leere Fläche |
 | Duplizieren / Drehen / Löschen | Strg+D / R / Entf |
 | Gerade Bänder | Gebäude rasten beim Setzen und Verschieben gegenüber passenden Anschlüssen ein (grüne Linie). Vorhandene Knicke: auswählen und G |
+| Vorlage | Gebäude auswählen → **Als Vorlage speichern**, danach in der Palette unter **Vorlagen** wählen und in den Plan klicken (R dreht) |
+| Abhaken, was steht | Auswahl → **Steht schon im Spiel**, oder Übersicht → **Bauen** |
 | Rückgängig / Wiederholen | Strg+Z / Strg+Y |
 | Ansicht anpassen | F |
 | Fabriken sortieren | Fabrik in der Liste links gedrückt halten und an die gewünschte Stelle ziehen (Esc bricht ab) |

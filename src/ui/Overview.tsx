@@ -1,10 +1,8 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Icon } from './Icon';
 import { ItemIcon } from './ItemIcon';
-import { STATUSES, STATUS_STYLE, StatusPill, statusHint, statusLabel } from './factoryStatus';
+import { STATUSES, StatusPill, statusLabel } from './factoryStatus';
 import { doc } from '../model/doc';
-import type { FactoryEntity } from '../model/types';
-import { useUI } from '../state/ui';
 import { OV_TABS, useOverview, type FactorySort, type ItemFilter, type LineSort, type OvTab } from '../state/overview';
 import { useDocRev } from './hooks';
 import { issueText, t, type TKey } from '../i18n';
@@ -12,44 +10,20 @@ import { mergeRates, type GroupStats, type Rates } from '../game/calc';
 import { sumCounts, worldOverview, type FactoryRow, type LineRow, type WorldOverview } from '../game/overview';
 import type { Issue } from '../game/sim';
 import { fmt, itemName, buildingName } from '../game/data';
-import { canvasRef } from './CanvasPane';
 import { IssueList } from './Inspector';
+import { Chips, Empty, Facts, Filter, Group, OpenPlan, Part, Row, Search, Sort, StatusMark, byRate, goTab } from './ovParts';
+import { BuildSection } from './BuildSection';
+import { GoalsSection } from './GoalsSection';
 
 /**
  * Übersicht: Die Startseite zeigt je Thema eine Kachel, die Einzelheiten stehen in eigenen Bereichen. Listen zeigen eine
  * Zeile je Eintrag, alles Weitere klappt beim Antippen auf.
  */
 
-const TAB_LABEL: Record<OvTab, TKey> = { home: 'ovHome', factories: 'factories', lines: 'ovLines', items: 'ovItems', issues: 'issues', buildings: 'machineList' };
+const TAB_LABEL: Record<OvTab, TKey> = { home: 'ovHome', factories: 'factories', lines: 'ovLines', items: 'ovItems', issues: 'issues', buildings: 'machineList', build: 'ovBuild', goals: 'ovGoals' };
 const mw = (v: number) => `${fmt(v)} MW`;
 const signed = (v: number) => (v > 0 ? '+' : v < 0 ? '−' : '±') + fmt(Math.abs(v));
-const byRate = (r: Rates) => Object.entries(r).filter(([, v]) => v > 1e-3).sort((a, b) => b[1] - a[1]);
 const allInputs = (s: GroupStats) => mergeRates({ ...s.inputs }, s.raw);
-
-function goPlan(factoryId: string, lineId: string | null) {
-  const ui = useUI.getState();
-  ui.set({ view: 'plan', focusLine: lineId });
-  ui.setFactory(factoryId);
-  setTimeout(() => {
-    const ids = new Set([...doc.nodes(factoryId).values()].filter((n) => !lineId || n.lineId === lineId).map((n) => n.id));
-    canvasRef.current?.fit(ids);
-  }, 60);
-}
-
-/** Bereich öffnen; `open` klappt dort gleich einen Eintrag auf */
-const goTab = (tab: OvTab, open: string | null = null, more: Parameters<ReturnType<typeof useOverview.getState>['set']>[0] = {}) =>
-  useOverview.getState().set({ tab, open, q: '', status: 'all', itemFilter: 'all', ...more });
-
-function Chips({ rates, max = 99 }: { rates: Rates; max?: number }) {
-  const e = byRate(rates);
-  if (!e.length) return <span className="muted">–</span>;
-  return (
-    <span className="chips">
-      {e.slice(0, max).map(([it, v]) => <span key={it} className="chip" title={itemName(it)}><ItemIcon id={it} />{itemName(it)} <b>{fmt(v)}</b></span>)}
-      {e.length > max && <span className="chip muted" title={e.slice(max).map(([it, v]) => `${itemName(it)} ${fmt(v)}`).join('\n')}>+{e.length - max}</span>}
-    </span>
-  );
-}
 
 /** Rot: etwas steht oder fehlt. Gelb: es wird nur nicht alles abgenommen (wie in IssueList) */
 const issueTone = (is: Issue) => (is.kind === 'unused' || is.kind === 'blocked' ? 'warn' : 'bad');
@@ -60,57 +34,8 @@ function Icons({ rates }: { rates: Rates }) {
   return <span className="ov-icons">{e.slice(0, 5).map(([it]) => <ItemIcon key={it} id={it} />)}{e.length > 5 && <small>+{e.length - 5}</small>}</span>;
 }
 
-const StatusMark = ({ f }: { f: FactoryEntity }) => f.status
-  ? <i className="ov-mark" style={{ color: STATUS_STYLE[f.status].col, background: STATUS_STYLE[f.status].bg }} title={`${statusLabel(f.status)}: ${statusHint(f.status)}`}>{STATUS_STYLE[f.status].icon}</i>
-  : <i className="ov-mark" title={t('stNone')}>–</i>;
 const Count = ({ n }: { n: number }) => (n ? <span className="ov-count">{n}</span> : null);
 const Health = ({ s }: { s: GroupStats }) => s.bottleneck ? <span className="pill bad">{t('bottleneck')}</span> : s.nodeCount ? <span className="pill good">{t('ok')}</span> : <span className="pill">–</span>;
-
-/** Zeile, die sich aufklappen lässt. `cls` bestimmt die Spalten. */
-function Row({ id, cls, dim, head, children }: { id: string; cls: string; dim?: boolean; head: ReactNode; children: () => ReactNode }) {
-  const open = useOverview((s) => s.open === id);
-  const ref = useRef<HTMLDivElement>(null);
-  // Von einer Kachel oder aus einem anderen Bereich hierher gesprungen: Zeile ins Bild holen
-  useEffect(() => { if (useOverview.getState().open === id) ref.current?.scrollIntoView({ block: 'nearest' }); }, [id]);
-  return (
-    <div ref={ref} className={'ov-row' + (open ? ' open' : '')}>
-      <button className={'ov-sum ' + cls + (dim ? ' dim' : '')} title={dim ? t('notCounted') : undefined} aria-expanded={open} onClick={() => useOverview.getState().set({ open: open ? null : id })}>
-        {head}<Icon name="chevD" className="ov-chev" />
-      </button>
-      {open && <div className="ov-det">{children()}</div>}
-    </div>
-  );
-}
-
-/** Zeilen einer Fabrik unter einer Überschrift, die sie ein- und ausklappt */
-function Group({ id, f, info, open, children }: { id: string; f: FactoryEntity; info: ReactNode; open: boolean; children: () => ReactNode }) {
-  const own = useOverview((s) => s.groups[id]);
-  const on = own ?? open;
-  return (
-    <section className="ov-group">
-      <button className={'ov-ghead' + (on ? ' on' : '')} aria-expanded={on} onClick={() => useOverview.getState().set({ groups: { ...useOverview.getState().groups, [id]: !on } })}>
-        <Icon name="chevR" className="ov-gchev" /><StatusMark f={f} /><b>{f.name}</b><span className="ov-ginfo">{info}</span>
-      </button>
-      {on && children()}
-    </section>
-  );
-}
-
-const Facts = ({ list }: { list: [string, ReactNode][] }) => <dl className="ov-facts">{list.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
-const Part = ({ title, children }: { title: string; children: ReactNode }) => <div className="ov-part"><h4>{title}</h4>{children}</div>;
-const OpenPlan = ({ f, line }: { f: string; line?: string }) => <button className="primary" onClick={() => goPlan(f, line ?? null)}><Icon name="flow" /> {t('ovOpenPlan')}</button>;
-const Empty = ({ children }: { children: ReactNode }) => <p className="muted ov-empty">{children}</p>;
-
-function Search() {
-  const q = useOverview((s) => s.q), set = useOverview((s) => s.set);
-  return <input className="ov-search" type="search" placeholder={t('search')} aria-label={t('search')} value={q} onChange={(e) => set({ q: e.target.value })} />;
-}
-function Sort<T extends string>({ value, opts, onPick }: { value: T; opts: [T, string][]; onPick: (v: T) => void }) {
-  return <select className="ov-sort" aria-label={t('ovSort')} title={t('ovSort')} value={value} onChange={(e) => onPick(e.target.value as T)}>{opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>;
-}
-function Filter<T extends string>({ value, opts, onPick }: { value: T; opts: [T, string, number][]; onPick: (v: T) => void }) {
-  return <div className="seg ov-filter">{opts.map(([v, l, n]) => <button key={v} className={value === v ? 'on' : ''} aria-pressed={value === v} onClick={() => onPick(v)}>{l} <small>{n}</small></button>)}</div>;
-}
 
 export function Overview() {
   const rev = useDocRev();
@@ -136,6 +61,8 @@ export function Overview() {
       {tab === 'items' && <Items w={w} />}
       {tab === 'issues' && <Issues w={w} />}
       {tab === 'buildings' && <Buildings w={w} />}
+      {tab === 'build' && <BuildSection w={w} />}
+      {tab === 'goals' && <GoalsSection w={w} />}
     </div>
   );
 }

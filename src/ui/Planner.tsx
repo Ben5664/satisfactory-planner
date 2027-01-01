@@ -82,7 +82,7 @@ const unitOf = (item: string) => (isPowerItem(item) ? ' MW' : '/min');
 
 export function Planner() {
   const ui = useUI();
-  const [targets, setTargets] = useState<Row[]>(() => [ui.plannerPreset || { item: '', rate: 60 }]);
+  const [targets, setTargets] = useState<Row[]>(() => (ui.plannerPreset ? [ui.plannerPreset].flat() : [{ item: '', rate: 60 }]));
   const [inputs, setInputs] = useState<Row[]>([]);
   const [objective, setObjective] = useState<'resources' | 'power' | 'buildings'>('resources');
   const [maxClock, setMaxClock] = useState(100);
@@ -107,7 +107,11 @@ export function Planner() {
   const tier = doc.settings().tier ?? MAX_TIER;
   const opts = useMemo(() => targetOptions(tier), [tier]);
   const bmax = maxBelt(tier), pmax = maxPipe(tier);
-  const close = () => ui.set({ plannerOpen: false, plannerPreset: undefined, plannerAt: undefined });
+  const close = () => {
+    const f = ui.plannerNew;
+    ui.set({ plannerOpen: false, plannerPreset: undefined, plannerAt: undefined, plannerNew: undefined });
+    if (f && !doc.nodes(f).size) { doc.deleteFactory(f); ui.setFactory(doc.factories()[0]?.id ?? null); }
+  };
 
   const anyMax = targets.some((x) => x.max && x.item);
   const nodeOpt: NodeOptions = { tier, miner: miner || undefined, clock: nodeClock / 100, beltMax: bmax, pipeMax: pmax };

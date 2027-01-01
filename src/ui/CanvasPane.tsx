@@ -32,7 +32,8 @@ export function CanvasPane() {
     setPresenceFactory(factoryId);
   }, [factoryId]);
 
-  const empty = factoryId && doc.nodes(factoryId).size === 0;
+  const placing = useUI((s) => !!s.place), status = useUI((s) => s.status);
+  const empty = factoryId && !placing && doc.nodes(factoryId).size === 0;
   // Vorhandene Höhen (Stockwerke) der Fabrik
   const heights = new Set<number>();
   if (factoryId) for (const n of doc.nodes(factoryId).values()) heights.add(Math.round((n.h || 0) * 100) / 100);
@@ -41,7 +42,7 @@ export function CanvasPane() {
   return (
     <div className="canvas-wrap">
       <canvas ref={el} tabIndex={0} />
-      {!factoryId && <div className="canvas-empty">{t(mobile ? 'noFactoryTouch' : 'noFactory')}</div>}
+      {!factoryId && <div className="canvas-empty">{t(status === 'connecting' ? 'connecting' : mobile ? 'noFactoryTouch' : 'noFactory')}</div>}
       {empty && <div className="canvas-empty">{t(mobile ? 'emptyFactoryTouch' : 'emptyFactory')}</div>}
       <SimBar />
       <TouchBar />

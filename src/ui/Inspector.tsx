@@ -26,6 +26,9 @@ import { canvasRef } from './CanvasPane';
 import { createLine, createLineFromSelection, dissolveLine } from './lineActions';
 import { LINE_COLORS } from '../game/layout';
 import type { LineEntity } from '../model/types';
+import { markBuilt } from '../game/build';
+import { SaveTemplateButton } from './Templates';
+import { goTab } from './ovParts';
 import { suggestFixes } from './fixes';
 import { TRAIN_STATION, EMPTY_PLATFORM, VEHICLES, hasMode, isPlatform, isTrainPart, modeOf } from '../game/transport';
 import { factoryDocks } from '../game/calc';
@@ -128,8 +131,8 @@ export function Inspector() {
   const edges = doc.edges(factoryId);
   const selNodes = [...sel].map((id) => nodes.get(id)).filter(Boolean) as NodeEntity[];
   const selEdges = [...sel].map((id) => edges.get(id)).filter(Boolean) as EdgeEntity[];
-  if (selNodes.length === 1 && !selEdges.length) return <aside className="inspector"><NodeEditor n={selNodes[0]} /></aside>;
-  if (selEdges.length === 1 && !selNodes.length) return <aside className="inspector"><EdgeEditor e={selEdges[0]} /></aside>;
+  if (selNodes.length === 1 && !selEdges.length) return <aside className="inspector"><NodeEditor n={selNodes[0]} /><BuiltCheck factoryId={factoryId} list={selNodes} /></aside>;
+  if (selEdges.length === 1 && !selNodes.length) return <aside className="inspector"><EdgeEditor e={selEdges[0]} /><BuiltCheck factoryId={factoryId} list={selEdges} /></aside>;
   if (selNodes.length + selEdges.length > 1) {
     const groups = groupNodes(selNodes);
     const one = groups.length === 1 ? groups[0] : undefined;
@@ -142,6 +145,7 @@ export function Inspector() {
       <aside className="inspector">
         <h3>{one ? `${selNodes.length}× ${groupName(one)}` : `${selNodes.length} ${t('buildings')}`} · {selEdges.length} {t('belts')}</h3>
         {one && <BulkEdit groups={groups} />}
+        <BuiltCheck factoryId={factoryId} list={[...selNodes, ...selEdges]} />
         {!doc.readOnly && (
           <div className="field">
             {selNodes.length > 0 && <>
@@ -157,6 +161,7 @@ export function Inspector() {
             <div className="btnrow">
               {selNodes.length > 0 && <button onClick={() => createLineFromSelection(factoryId)}>{t('newLineFromSel')}</button>}
               {selNodes.length > 0 && <button onClick={() => canvasRef.current?.duplicate()}>{tk('duplicate')}</button>}
+              {selNodes.length > 0 && <SaveTemplateButton />}
               {selNodes.length > 0 && <button title={selNodes.length > 1 ? t('rotateGroupHint') : undefined} onClick={() => canvasRef.current?.rotate()}>{tk('rotate')}</button>}
               {selNodes.length > 1 && <button title={t('rotateEachHint')} onClick={() => canvasRef.current?.rotate(1, true)}>{t('rotateEach')}</button>}
               <button title={t('straightenHint')} onClick={() => canvasRef.current?.straighten()}>{tk('straighten')}</button>
@@ -178,6 +183,19 @@ export function Inspector() {
   return <aside className="inspector"><FactoryPanel factoryId={factoryId} /></aside>;
 }
 
+/** Bau-Checkliste: Auswahl als gebaut abhaken. Steht die ganze Fabrik schon oder ist nichts Baubares gewählt, entfällt das. */
+function BuiltCheck({ factoryId, list }: { factoryId: string; list: (NodeEntity | EdgeEntity)[] }) {
+  const own = list.filter((e) => e.type === 'edge' || (e.kind !== 'source' && e.kind !== 'sink' && e.kind !== 'note'));
+  if (!own.length || doc.get<FactoryEntity>(factoryId)?.status === 'built') return null;
+  const n = own.filter((e) => e.built).length;
+  return (
+    <label className="check built-check" title={t('bdTickHint')}>
+      <input type="checkbox" disabled={doc.readOnly} checked={n === own.length} ref={(el) => { if (el) el.indeterminate = n > 0 && n < own.length; }}
+        onChange={(e) => markBuilt(doc, factoryId, own.map((x) => x.id), e.target.checked)} /> {t('bdTick')}{own.length > 1 && ` (${n}/${own.length})`}
+    </label>
+  );
+}
+
 function FactoryPanel({ factoryId }: { factoryId: string }) {
   const fac = doc.get(factoryId);
   const s = groupStats(doc, factoryId, () => true);
@@ -188,6 +206,7 @@ function FactoryPanel({ factoryId }: { factoryId: string }) {
     <>
       <h3>{fac && 'name' in fac ? fac.name : ''}</h3>
       {fac?.type === 'factory' && <div className="field-row"><label>{t('buildStatus')}</label><StatusSelect f={fac} /></div>}
+      {fac?.type === 'factory' && fac.status !== 'built' && s.nodeCount > 0 && <button className="wide" onClick={() => { useUI.getState().set({ sheet: null }); goTab('build', factoryId); useUI.getState().setView('overview'); }}><Icon name="check" /> {t('bdOpen')}</button>}
       <h4>{t('issues')} {fr.issues.length ? `(${fr.issues.length})` : ''}</h4>
       <IssueList issues={fr.issues} />
       <h4>{t('simulation')}</h4>
