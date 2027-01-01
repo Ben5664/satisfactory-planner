@@ -1,7 +1,8 @@
-import { BUILDINGS, ITEMS, BELTS, PIPES, extractorFor, extractRate, type Milestones, type Purity } from './data';
+import { BUILDINGS, FOUNDATION, ITEMS, BELTS, PIPES, extractorFor, extractRate, type Milestones, type Purity } from './data';
 import { assignNodes, type NodeUse, type ResourceNodes } from './nodes';
 import { ports, footprint, IO_SIZE, PRESSURIZER } from './geometry';
 import { straighten } from './align';
+import { packBlocks, type Block, type PackArea, type PackInfo } from './pack';
 import type { PlanResult } from './solver';
 import type { EdgeEntity, LineEntity, NodeEntity, NodeKind } from '../model/types';
 import { uid } from '../model/types';
@@ -27,7 +28,11 @@ export interface BuildOptions {
   nodes?: ResourceNodes[];
   /** Höchste Taktrate der Abbaugebäude auf diesen Vorkommen (sonst maxClock) */
   nodeClock?: number;
+  /** Platzsparend: höchstens diese Fläche und so viele Etagen */
+  area?: PackArea;
 }
+
+export interface Built { nodes: NodeEntity[]; edges: EdgeEntity[]; /** nur mit area: was das Packen ergeben hat */ pack?: PackInfo }
 
 /** Höchstens so viele Maschinen untereinander in einer Reihe. */
 const MAX_ROW = 16;
@@ -74,13 +79,59 @@ interface Unit { g: Group; row: Row; j: number }
  * Maschinenreihe genau einem Sammelband zu; die Taktrate der Reihe ist so gewählt, dass die
  * Menge exakt passt. Nur bei Nebenprodukten und Kreisläufen wird auf Verteiler zurückgegriffen.
  */
-export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeEntity[]; edges: EdgeEntity[] } {
+export function buildFromPlan(plan: PlanResult, o: BuildOptions): Built {
+  if (!o.area) {
+    const { nodes, edges } = construct(plan, o);
+    // Reste unter einem Meter (z. B. zwischen Sammelband und Reihe) gerade ziehen
+    return { nodes: pulled(nodes, edges), edges };
+  }
+  // Mehrere Zuschnitte der Reihen und zwei Reihenfolgen probieren: die wenigsten Etagen gewinnen, dann die dichteste Packung
+  const area = { ...o.area, x: o.originX, y: o.originY };
+  let best: (Built & { pack: PackInfo }) | null = null;
+  for (const part of [1, 2, 3]) for (const tall of [false, true]) {
+    const { nodes, edges, blocks } = construct(plan, o, part);
+    const pack = packBlocks(blocks, edges, area, tall);
+    if (!best || pack.floors < best.pack.floors) best = { nodes, edges, pack };
+  }
+  const { nodes, edges, pack } = best!;
+  if (!pack.fits) return best!;
+  // Gerade ziehen nur, wenn danach noch alles auf der Fläche steht
+  const straight = pulled(nodes, edges), was = new Map(nodes.map((n) => [n.id, n]));
+  const inside = (n: NodeEntity) => {
+    const q = was.get(n.id)!, [w, l] = footprint(n);
+    return (q.x === n.x && q.y === n.y) || (n.x >= pack.x && n.y >= pack.y && n.x + w <= pack.x + area.w && n.y + l <= pack.y + area.l);
+  };
+  return { nodes: straight.every(inside) ? straight : nodes, edges, pack };
+}
+
+/** Kleinste Fläche (beide Seiten um gleich viele Fundamente vergrößert), auf die der Plan mit den erlaubten Etagen passt */
+export function enoughArea(plan: PlanResult, o: BuildOptions & { area: PackArea }): PackArea | null {
+  const at = (k: number): PackArea => ({ ...o.area, w: o.area.w + k * FOUNDATION, l: o.area.l + k * FOUNDATION });
+  const fits = (k: number) => !!buildFromPlan(plan, { ...o, area: at(k) }).pack?.fits;
+  let hi = 1;
+  while (!fits(hi)) { hi *= 2; if (hi > 256) return null; }
+  for (let lo = hi >> 1; hi - lo > 1;) { const mid = (lo + hi) >> 1; if (fits(mid)) hi = mid; else lo = mid; }
+  return at(hi);
+}
+
+const pulled = (nodes: NodeEntity[], edges: EdgeEntity[]) => {
+  const fixed = new Map(straighten(new Map(nodes.map((n) => [n.id, n])), edges, () => true).nodes.map((n) => [n.id, n]));
+  return nodes.map((n) => fixed.get(n.id) ?? n);
+};
+
+/** part: Platzsparend – längste Reihe, die auf die Fläche passt, geteilt durch diese Zahl */
+function construct(plan: PlanResult, o: BuildOptions, part = 1): { nodes: NodeEntity[]; edges: EdgeEntity[]; blocks: Block[] } {
+  const gap = o.area ? 0 : MACHINE_GAP;
+  const blocks: Block[] = [];
+  let block: Block = { kind: 'row', depth: 0, nodes: [] };
+  const startBlock = (kind: Block['kind'], depth = 0, building?: string) => { blocks.push((block = { kind, depth, building, nodes: [] })); };
   const nodes: NodeEntity[] = [];
   const edges: EdgeEntity[] = [];
   const cmax = (fluid: boolean) => (fluid ? PIPES[o.pipeMax - 1] : BELTS[o.beltMax - 1]);
   const mk = (kind: NodeKind, p: Partial<NodeEntity>): NodeEntity => {
     const n: NodeEntity = { id: uid(), type: 'node', factoryId: o.factoryId, v: 0, kind, x: 0, y: 0, clock: 1, sloops: 0, lineId: o.lineId, ...p };
     nodes.push(n);
+    block.nodes.push(n);
     return n;
   };
   const link = (a: End, b: End, rate: number, fluid: boolean) => {
@@ -153,7 +204,7 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
     if (!(x > 1e-5)) return [];
     const n = Math.max(1, Math.ceil(x / o.maxClock - EPS));
     const clock = Math.round((x / n) * 1e7) / 1e7;
-    let per = MAX_ROW;
+    let per = o.area ? Math.max(1, Math.floor(Math.min(MAX_ROW, Math.floor(o.area.l / g.w)) / part)) : MAX_ROW;
     for (const it of [...g.inItems, ...g.outItems]) per = Math.min(per, Math.max(1, Math.floor(cmax(it.fluid) / (it.per * clock) + 1e-9)));
     const L = Math.ceil(n / per);
     const rows: Row[] = [];
@@ -411,7 +462,7 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
   // ---------- B) Gebäude platzieren ----------
   for (const g of groups) {
     const nIn = g.inItems.length, nOut = g.outItems.length;
-    const pitch = g.w + MACHINE_GAP;
+    const pitch = g.w + gap;
     const wIn = g.inItems.reduce((s, it) => s + laneW(it.fluid), 0), wOut = g.outItems.reduce((s, it) => s + laneW(it.fluid), 0);
     g.width = (nIn ? wIn + 2 : 0) + g.l + (nOut ? wOut + 2 : 0);
     g.height = g.rows.reduce((s, r) => s + r.m * pitch + 6, 0);
@@ -447,11 +498,12 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
     const nIn = g.inItems.length;
     const laneOff = (items: { fluid: boolean }[], j: number) => items.slice(0, j).reduce((s, it) => s + laneW(it.fluid), 0);
     const mx = g.x + (nIn ? laneOff(g.inItems, nIn) + 2 : 0);
-    const pitch = g.w + MACHINE_GAP;
+    const pitch = g.w + gap;
     let y = g.y;
     for (const row of g.rows) {
       const m = row.m;
       row.y = y;
+      startBlock('row', g.depth, g.b);
       const ms: NodeEntity[] = [];
       for (let k = 0; k < m; k++) {
         const at = { building: g.b, clock: row.clock, x: mx, y: y + k * pitch, rot: 0 };
@@ -497,6 +549,7 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
   // ---------- C) Sammelbänder je Item ----------
   let srcY = o.originY, sinkY = o.originY;
   const newSource = (item: string, label: string, rate: number): End => {
+    startBlock('src');
     const n = mk('source', { item, rate: Math.floor(rate * 1e4 + 1e-3) / 1e4, label, x: colX[0] + col0 - IO_SIZE[0], y: srcY });
     srcY += 8;
     return { node: n, port: 0 };
@@ -504,6 +557,7 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
   let wells = 0;
   const placeExtractor = (item: string, b: string, purity: Purity, clock: number): End => {
     const def = BUILDINGS[b];
+    startBlock('src');
     // Quellenextraktoren brauchen einen Quellenkompressor (bis zu 8 Satelliten je Quelle)
     if (def.well && wells++ % 8 === 0) {
       mk('pressurizer', { building: PRESSURIZER, x: colX[0] + col0 - BUILDINGS[PRESSURIZER].l, y: srcY });
@@ -548,6 +602,7 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
       if (!end) continue;
       const n = end.node;
       const [fx] = footprint(n);
+      startBlock('bus', f.u.g.depth + 0.25);
       const outsE = splitChain(end, f.parts.length, n.x + fx + 3, n.y + 2, fluid, f.rate, 0);
       f.parts.forEach((p, i) => buses[p.bus]?.ins.push({ end: outsE[i], rate: p.amt }));
     }
@@ -559,6 +614,7 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
     const cons: { end: End; rate: number; depth: number }[] = [];
     if (bus.sink) {
       const rate = bus.sinkRest ?? bus.demand;
+      startBlock('sink');
       const n = mk('sink', { item, rate: bus.sink === 'target' ? round(rate) : 0, label: bus.sink, x: colX[maxDepth + 1], y: sinkY });
       sinkY += 8;
       cons.push({ end: { node: n, port: 0 }, rate, depth: maxDepth + 1 });
@@ -574,12 +630,13 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
     const by = Math.round(Math.min(...cons.map((c) => c.end.node.y), ...bus.ins.map((i) => i.end.node.y)));
     const total = bus.ins.reduce((s, i) => s + i.rate, 0);
     if (bus.ins.length === 1 && cons.length === 1) { link(bus.ins[0].end, cons[0].end, total, fluid); return; }
+    startBlock('bus', col - 0.5);
     let trunk: End;
     let yy = by;
     if (bus.ins.length === 1) trunk = bus.ins[0].end;
     else {
       const r = mergeChain(bus.ins, bx, yy, fluid, total);
-      trunk = r.end; yy = r.y + 3;
+      trunk = r.end; yy = r.y + (fluid ? 6 : 3); // Pipeline-Kreuzungen sind 4 m lang
     }
     if (cons.length === 1) { link(trunk, cons[0].end, total, fluid); return; }
     const outsE = splitChain(trunk, cons.length, bx, yy, fluid, total, 1);
@@ -627,10 +684,7 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
     return n.y + (p ? p.t * fy : fy / 2);
   }
 
-  // Reste unter einem Meter (z. B. zwischen Sammelband und Reihe) gerade ziehen
-  const byId = new Map(nodes.map((n) => [n.id, n]));
-  const fixed = new Map(straighten(byId, edges, () => true).nodes.map((n) => [n.id, n]));
-  return { nodes: nodes.map((n) => fixed.get(n.id) ?? n), edges };
+  return { nodes, edges, blocks };
 }
 
 export function newLine(factoryId: string, name: string, color: string): LineEntity {

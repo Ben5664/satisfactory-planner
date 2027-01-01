@@ -13,12 +13,13 @@ import { recipeChoices, solvePlan, solveScaled, suggestProducts, type PlanResult
 import { assignNodes, nodeSupply, nodeYield, type NodeOptions, type NodeUse, type ResourceNodes } from '../game/nodes';
 import { factoryResult, factoryIO, worldFlow } from '../game/calc';
 import { uid, type FactoryEntity, type FactoryLinkEntity, type NodeEntity } from '../model/types';
-import { buildFromPlan, LINE_COLORS, newLine } from '../game/layout';
+import { buildFromPlan, enoughArea, LINE_COLORS, newLine, type BuildOptions } from '../game/layout';
 import { BUILDINGS, BELTS, PIPES, fmt, itemName, recipeName, buildingName, machinePower, FOUNDATION, ALL_MILESTONES, maxBelt, maxPipe, extractorFor, extractRate, buildingUnlocked, isFluid, unlockSet, PURITY_KEYS, type Purity } from '../game/data';
+import type { PackArea, PackInfo } from '../game/pack';
 import { hasProgress, worldMilestones } from '../game/progress';
 import { goUnlocks } from '../state/overview';
 import { closePlanner } from '../state/navigation';
-import { dropDraft, loadDraft, saveDraft, type DraftInput, type DraftResult, type Row } from '../state/plannerDraft';
+import { dropDraft, loadDraft, saveDraft, type DraftInput, type DraftResult, type PackInput, type Row } from '../state/plannerDraft';
 import { footprint, PRESSURIZER } from '../game/geometry';
 import { canvasRef } from './CanvasPane';
 import { STATUS_STYLE, statusLabel } from './factoryStatus';
@@ -78,6 +79,10 @@ const usedOf = (p: PlanResult, a: Avail) => (a.node ? p.mined : p.inputsUsed)[a.
 const extraOf = (p: PlanResult, a: Avail) => (a.node ? p.minedExtra : p.inputsExtra)?.[a.item] || 0;
 const unitOf = (item: string) => (isPowerItem(item) ? ' MW' : '/min');
 
+const PACK: PackInput = { on: false, w: 12, l: 12, floors: 3 };
+/** Zuletzt benutzte Fläche; ob platzsparend gebaut wird, entscheidet man jedes Mal neu */
+const loadPack = (): Partial<PackInput> => { try { return { ...JSON.parse(localStorage.getItem('sp.pack') || '{}'), on: false }; } catch { return {}; } };
+
 /** „Neu beginnen“ baut das Fenster mit leeren Feldern neu auf */
 export function Planner() {
   const [n, setN] = useState(0);
@@ -106,6 +111,8 @@ function PlannerWindow({ draftKey, restart }: { draftKey: string; restart(): voi
   const [mineSet, setMineSet] = useState<DraftResult['mineSet']>(r0?.mineSet ?? null);
   const [ideas, setIdeas] = useState<Suggestion[] | null>(r0?.ideas ?? null);
   const [asLine, setAsLine] = useState(d0?.asLine ?? true);
+  const [pack, setPackState] = useState<PackInput>(() => d0?.pack ?? { ...PACK, ...loadPack() });
+  const setPack = (p: Partial<PackInput>) => { const next = { ...pack, ...p }; setPackState(next); localStorage.setItem('sp.pack', JSON.stringify({ w: next.w, l: next.l, floors: next.floors })); };
   const [lineName, setLineName] = useState(d0?.lineName ?? '');
   const [res, setRes] = useState<PlanResult | null>(r0?.res ?? null);
   /** Von Hand gewählte Rezepte: Hauptprodukt → Rezept */
@@ -114,7 +121,7 @@ function PlannerWindow({ draftKey, restart }: { draftKey: string; restart(): voi
   const [maxReq, setMaxReq] = useState<PlanRequest | null>(r0?.maxReq ?? null);
   const [adjRate, setAdjRate] = useState<number | null>(r0?.adjRate ?? null);
   const [adj, setAdj] = useState<PlanResult | null>(r0?.adj ?? null);
-  const input: DraftInput = { targets, inputs, objective, maxClock, purity, miner, nodes, nodeClock, mineOthers, asLine, lineName, chosen };
+  const input: DraftInput = { targets, inputs, objective, maxClock, purity, miner, nodes, nodeClock, mineOthers, asLine, lineName, chosen, pack };
   const was = useRef(JSON.stringify(input));
   useEffect(() => {
     // Erst ab der ersten Änderung: Eine bloß geöffnete Vorgabe verdrängt den alten Entwurf nicht
@@ -193,12 +200,22 @@ function PlannerWindow({ draftKey, restart }: { draftKey: string; restart(): voi
   const setAdjust = (v: number | null) => adjust(maxReq, res, v);
   /** Plan, der angezeigt und gebaut wird: angepasst oder das Ergebnis */
   const plan = adj?.ok ? adj : res;
+  const buildOptions = (res: PlanResult, at: { x: number; y: number }, lineId: string | null): BuildOptions => ({
+    factoryId: ui.factoryId!, lineId, maxClock: maxClock / 100, originX: at.x, originY: at.y, targets: res.targets ?? targets, beltMax: bmax, pipeMax: pmax, ms, purity,
+    miner: mineSet ? mineSet.o.miner : miner || undefined, nodes: mineSet?.nodes, nodeClock: mineSet?.o.clock,
+    area: pack.on ? { w: pack.w * FOUNDATION, l: pack.l * FOUNDATION, floors: pack.floors } : undefined,
+  });
+  // Platzsparend: schon vor dem Bauen zeigen, ob es passt, und sonst, was nötig wäre
+  const space = useMemo(() => {
+    if (!pack.on || !plan?.ok) return null;
+    const o = buildOptions(plan, { x: 0, y: 0 }, null), info = buildFromPlan(plan, o).pack!;
+    return { info, grow: info.fits ? null : enoughArea(plan, { ...o, area: o.area! }) };
+  }, [pack, plan, maxClock, purity, miner, mineSet, bmax, pmax]); // eslint-disable-line react-hooks/exhaustive-deps
   const insert = () => {
     const res = plan;
-    if (!res?.ok || !ui.factoryId) return;
+    if (!res?.ok || !ui.factoryId || (space && !space.info.fits)) return;
     const fid = ui.factoryId;
     const name = lineName.trim() || targets.filter((x) => x.item).map((x) => targetName(x.item)).join(', ');
-    const built = res.targets ?? targets;
     const used = new Set(doc.lines().map((l) => l.color));
     const line = asLine ? newLine(fid, name, LINE_COLORS.find((c) => !used.has(c)) || LINE_COLORS[0]) : null;
     // Unterhalb der bestehenden Knoten platzieren
@@ -209,7 +226,7 @@ function PlannerWindow({ draftKey, restart }: { draftKey: string; restart(): voi
       for (const n of doc.nodes(fid).values()) { maxY = Math.max(maxY, n.y + footprint(n)[1]); minX = Math.min(minX, n.x); }
       if (isFinite(maxY)) { oy = Math.ceil((maxY + FOUNDATION * 4) / FOUNDATION) * FOUNDATION; ox = Math.floor(minX / FOUNDATION) * FOUNDATION; }
     }
-    const { nodes, edges } = buildFromPlan(res, { factoryId: fid, lineId: line?.id ?? null, maxClock: maxClock / 100, originX: ox, originY: oy, targets: built, beltMax: bmax, pipeMax: pmax, ms, purity, miner: mineSet ? mineSet.o.miner : miner || undefined, nodes: mineSet?.nodes, nodeClock: mineSet?.o.clock });
+    const { nodes, edges, pack: packed } = buildFromPlan(res, buildOptions(res, { x: ox, y: oy }, line?.id ?? null));
     // Gewählte Zulieferungen anschließen: andere Fabriken per Verbindung im Gesamtplan,
     // vorhandene feste Zulieferungen dieser Fabrik geben die genutzte Menge ab
     const left: Record<string, number> = { ...res.inputsUsed };
@@ -239,7 +256,8 @@ function PlannerWindow({ draftKey, restart }: { draftKey: string; restart(): voi
     close();
     dropDraft(draftKey);
     const ids = new Set(nodes.map((n) => n.id));
-    ui.select(ids);
+    // Mehrere Etagen liegen im Plan übereinander: mit der untersten anfangen, der Rest ist blass
+    if (packed && packed.floors > 1) ui.set({ level: 0, selection: new Set() }); else ui.select(ids);
     setTimeout(() => canvasRef.current?.fit(ids), 50);
   };
 
@@ -330,11 +348,22 @@ function PlannerWindow({ draftKey, restart }: { draftKey: string; restart(): voi
               {hasProgress(doc) ? `${ms.size} / ${ALL_MILESTONES.size} ${t('glMilestones')}` : t('prAll')} · {t('tierInfo').replace('{b}', String(bmax)).replace('{p}', String(pmax))} · {alts.length} {t('altUnlocked')} · <button className="link" onClick={() => { close(); goUnlocks('milestones'); }}>{t('change')}</button>
             </div>
             <div className="muted small">{t('planBuildHint')}</div>
+            <label className="check" title={t('packHint')}><input type="checkbox" checked={pack.on} onChange={(e) => setPack({ on: e.target.checked })} /> {t('packOn')}</label>
+            {pack.on && (
+              <div className="pack-box">
+                <div className="grid3">
+                  <div className="field"><label>{t('packW')}</label><NumberField value={pack.w} min={1} max={200} step={1} onCommit={(v) => setPack({ w: Math.round(v) })} /></div>
+                  <div className="field"><label>{t('packL')}</label><NumberField value={pack.l} min={1} max={200} step={1} onCommit={(v) => setPack({ l: Math.round(v) })} /></div>
+                  <div className="field"><label>{t('packFloors')}</label><NumberField value={pack.floors} min={1} max={50} step={1} onCommit={(v) => setPack({ floors: Math.round(v) })} /></div>
+                </div>
+                <div className="muted small">{t('packSize').replace('{w}', String(pack.w * FOUNDATION)).replace('{l}', String(pack.l * FOUNDATION))} {t('packHint')}</div>
+              </div>
+            )}
             <label className="check"><input type="checkbox" checked={asLine} onChange={(e) => setAsLine(e.target.checked)} /> {t('asLine')}</label>
             {asLine && <input placeholder={t('lineName')} value={lineName} onChange={(e) => setLineName(e.target.value)} />}
             <div className="btnrow planner-btns">
               <button className="primary" onClick={() => calc()}>{t('calculate')}</button>
-              <button className="primary" disabled={!plan?.ok || doc.readOnly || !ui.factoryId} onClick={insert}>{t('buildIt')}</button>
+              <button className="primary" disabled={!plan?.ok || doc.readOnly || !ui.factoryId || !!(space && !space.info.fits)} onClick={insert}>{t('buildIt')}</button>
             </div>
           </section>
           <section className="planner-result">
@@ -355,6 +384,7 @@ function PlannerWindow({ draftKey, restart }: { draftKey: string; restart(): voi
                   {gen > 0 && <div><small>{t('powerGen')}</small><b className="good">+{fmt(gen)} MW</b></div>}
                   {gen > 0 && <div><small>{t('balance')}</small><b className={gen >= use ? 'good' : 'bad'}>{gen >= use ? '+' : '−'}{fmt(Math.abs(gen - use))} MW</b></div>}
                 </div>
+                {space && <SpaceResult info={space.info} grow={space.grow} pack={pack} setPack={setPack} />}
                 <h4>{t('resultMachines')}</h4>
                 {res.recipes.some((r) => !isGenRecipe(r.recipe) && recipeChoices(request(targets), recipeDef(r.recipe)!.out[0][0]).length > 1) && <div className="muted small">{t('recipeChangeHint')}</div>}
                 <table className="tbl plan-recipes">
@@ -418,6 +448,25 @@ function PlannerWindow({ draftKey, restart }: { draftKey: string; restart(): voi
             ); })()}
           </section>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** Platzsparend bauen: passt es, und wenn nicht, was würde reichen? */
+function SpaceResult({ info, grow, pack, setPack }: { info: PackInfo; grow: PackArea | null; pack: PackInput; setPack(p: Partial<PackInput>): void }) {
+  const fill = (s: string, v: Record<string, string | number>) => Object.entries(v).reduce((a, [k, x]) => a.replace(`{${k}}`, String(x)), s);
+  const F = (m: number) => Math.ceil(m / FOUNDATION);
+  if (info.fits) return (
+    <div className="pack-res good"><Icon name="check" size={16} /><span>{info.floors === 1 ? t('packFits1') : fill(t('packFits'), { n: info.floors, h: (info.levels.length > 5 ? [...info.levels.slice(0, 3), '…', info.levels[info.levels.length - 1]] : info.levels).map((x) => (typeof x === 'number' ? fmt(x) : x)).join(', ') })} {fill(t('packTall'), { h: info.height })}</span></div>
+  );
+  const big = info.tooBig;
+  return (
+    <div className="pack-res bad">
+      <span>{big ? fill(t('packBig'), { b: buildingName(big.building), w: F(big.w), l: F(big.l) }) : fill(t('packNo'), { w: pack.w, l: pack.l, n: info.floors, m: pack.floors })}</span>
+      <div className="btnrow">
+        {!big && info.floors <= 50 && <button onClick={() => setPack({ floors: info.floors })}>{fill(t('packTakeFloors'), { n: info.floors })}</button>}
+        {grow && <button onClick={() => setPack({ w: F(grow.w), l: F(grow.l) })}>{fill(t('packTakeArea'), { w: F(grow.w), l: F(grow.l) })}</button>}
       </div>
     </div>
   );

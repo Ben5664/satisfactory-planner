@@ -1298,7 +1298,9 @@ export class FactoryCanvas {
       for (let i = 0; i < arr.length; i += 4) ctx.rect(arr[i], arr[i + 1], arr[i + 2], arr[i + 3]);
       ctx.fill();
     }
-    if (this.stackLevel.size) detailed.sort((a, b) => (this.stackLevel.get(a.id) || 0) - (this.stackLevel.get(b.id) || 0));
+    // Die bearbeitete Ebene liegt obenauf, sonst verdecken sie die blassen Etagen darüber
+    const over = (n: NodeEntity) => (this.stackLevel.get(n.id) || 0) + (level !== null && !dim(n) ? 1000 : 0);
+    if (this.stackLevel.size) detailed.sort((a, b) => over(a) - over(b));
     for (const n of detailed) this.drawNode(n, sim, sel.has(n.id), this.hover.node === n.id, dim(n), lines.get(n.lineId || '')?.color);
     this.drawStations(detailed, shifted);
 

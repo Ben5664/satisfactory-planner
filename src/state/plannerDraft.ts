@@ -8,10 +8,13 @@ export interface Row {
   from?: string; node?: string;
 }
 
+/** Platzsparend bauen: höchstens so viele Fundamente (8 m) breit und lang, höchstens so viele Etagen */
+export interface PackInput { on: boolean; w: number; l: number; floors: number }
+
 /** Eingaben im automatischen Planer */
 export interface DraftInput {
   targets: Row[]; inputs: Row[]; objective: 'resources' | 'power' | 'buildings'; maxClock: number; purity: Purity; miner: string;
-  nodes: ResourceNodes[]; nodeClock: number; mineOthers: boolean; asLine: boolean; lineName: string; chosen: Record<string, string>;
+  nodes: ResourceNodes[]; nodeClock: number; mineOthers: boolean; asLine: boolean; lineName: string; chosen: Record<string, string>; pack: PackInput;
 }
 /** Was damit gerechnet wurde; sig = Freischaltungen, mit denen das Ergebnis gilt */
 export interface DraftResult {

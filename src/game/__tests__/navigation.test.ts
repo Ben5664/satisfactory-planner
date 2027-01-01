@@ -46,7 +46,7 @@ describe('Entwurf im automatischen Planer', () => {
     const { loadDraft, saveDraft, dropDraft } = await import('../../state/plannerDraft');
     const input = {
       targets: [{ item: 'Desc_IronPlate_C', rate: 40 }], inputs: [{ item: 'Desc_IronIngot_C', rate: 10, from: 'weg' }, { item: 'Desc_Cement_C', rate: 5, from: 'da' }],
-      objective: 'power' as const, maxClock: 150, purity: 'pure' as const, miner: '', nodes: [], nodeClock: 100, mineOthers: false, asLine: true, lineName: 'Platten', chosen: {},
+      objective: 'power' as const, maxClock: 150, purity: 'pure' as const, miner: '', nodes: [], nodeClock: 100, mineOthers: false, asLine: true, lineName: 'Platten', chosen: {}, pack: { on: false, w: 12, l: 12, floors: 3 },
     };
     saveDraft('w:a', input, { sig: 's', res: null, ideas: null, mineSet: null, maxReq: null, adjRate: null, adj: null });
     const d = loadDraft('w:a', (id) => id === 'da')!;

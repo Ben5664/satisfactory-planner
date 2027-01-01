@@ -728,3 +728,7 @@ body.list-sorting, body.list-sorting * { cursor: grabbing !important; }
 .router-row > div:not(.seg) { display: flex; flex-direction: column; gap: 4px; }
 .router-chips { display: flex; flex-wrap: wrap; gap: 4px; } .router-chips .chip .x { padding: 0 4px; min-height: 0; }
 .router .picker-opt small { margin-left: 0; width: 100%; padding-left: 0; white-space: normal; }
+.pack-box { border-left: 2px solid var(--line2); padding-left: 10px; margin: 2px 0 8px; }
+.pack-res { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; margin: 10px 0; padding: 8px 10px; border: 1px solid var(--line); border-left: 3px solid var(--good); border-radius: var(--r); background: var(--panel2); font-size: 13px; }
+.pack-res.bad { border-left-color: var(--bad); }
+.pack-res > span { color: var(--text); flex: 1 1 200px; } .pack-res .btnrow { width: 100%; flex-wrap: wrap; }

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { Doc } from '../../model/doc';
 import type { Entity } from '../../model/types';
-import { worldOverview } from '../overview';
+import { trainPower, worldOverview } from '../overview';
 
 beforeAll(() => { (globalThis as unknown as { requestAnimationFrame: (cb: () => void) => void }).requestAnimationFrame = (cb) => setTimeout(cb, 0); });
 
@@ -36,5 +36,14 @@ describe('Übersicht', () => {
     ] as unknown as Entity[]);
     expect(Object.fromEntries(w.items.map((i) => [i.id, Math.round(i.net)]))).toEqual({ [ORE]: -30, [IRON]: 30 });
     expect(w.machines.reduce((a, m) => a + m.n, 0)).toBe(w.machineCount);
+  });
+
+  it('zählt Loks erst mit, wenn alle Halte aufgebaut sind', () => {
+    const route = (id: string, ...at: string[]) => ({ id, type: 'route', name: id, vehicle: 'train', count: 2, locos: 1, stops: at.map((factoryId) => ({ factoryId })), v: 1 });
+    const d = new Doc();
+    d.load([...pass('A', 30, 'built'), ...pass('B', 20, 'built'), ...pass('C', 10, 'concept'), route('r1', 'A', 'B'), route('r2', 'A', 'C')] as unknown as Entity[]);
+    expect(trainPower(d).get('concept')).toEqual({ min: 50, max: 220 });
+    const w = worldOverview(d);
+    expect([w.trains, w.power]).toEqual([220, 220]);
   });
 });
