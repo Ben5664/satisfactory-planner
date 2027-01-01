@@ -90,7 +90,8 @@ function Datenschutz() {
         Für Online-Welten und die gemeinsame Bearbeitung wird ein Konto benötigt. Dabei werden verarbeitet: E-Mail-Adresse, Passwort (nur als
         verschlüsselter Hash), der selbst gewählte Anzeigename, Mitgliedschaften und Rollen in Welten, Einladungscodes sowie die eingegebenen
         Planungsdaten (Fabriken, Gebäude, Routen usw.). Während eine Welt geöffnet ist, sehen die anderen Mitglieder dieser Welt den Anzeigenamen
-        und die aktuelle Position im Plan (Live-Zusammenarbeit).
+        und die aktuelle Position im Plan (Live-Zusammenarbeit). Ein Änderungsverlauf hält fest, wer wann was in der Welt geändert hat; alle
+        Mitglieder dieser Welt können ihn sehen. Er wird zusammen mit der Welt gelöscht.
       </p>
       <p>
         Zweck ist die Bereitstellung des Planers und der Zusammenarbeit; Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO (Nutzungsverhältnis).

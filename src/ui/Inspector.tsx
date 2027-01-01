@@ -29,6 +29,7 @@ import type { LineEntity } from '../model/types';
 import { markBuilt } from '../game/build';
 import { SaveTemplateButton } from './Templates';
 import { goTab } from './ovParts';
+import { FactoryHistory, PartHistory } from './History';
 import { suggestFixes } from './fixes';
 import { TRAIN_STATION, EMPTY_PLATFORM, VEHICLES, hasMode, isPlatform, isTrainPart, modeOf } from '../game/transport';
 import { factoryDocks } from '../game/calc';
@@ -131,8 +132,8 @@ export function Inspector() {
   const edges = doc.edges(factoryId);
   const selNodes = [...sel].map((id) => nodes.get(id)).filter(Boolean) as NodeEntity[];
   const selEdges = [...sel].map((id) => edges.get(id)).filter(Boolean) as EdgeEntity[];
-  if (selNodes.length === 1 && !selEdges.length) return <aside className="inspector"><NodeEditor n={selNodes[0]} /><BuiltCheck factoryId={factoryId} list={selNodes} /></aside>;
-  if (selEdges.length === 1 && !selNodes.length) return <aside className="inspector"><EdgeEditor e={selEdges[0]} /><BuiltCheck factoryId={factoryId} list={selEdges} /></aside>;
+  if (selNodes.length === 1 && !selEdges.length) return <aside className="inspector"><NodeEditor n={selNodes[0]} /><BuiltCheck factoryId={factoryId} list={selNodes} /><PartHistory key={selNodes[0].id} e={selNodes[0]} /></aside>;
+  if (selEdges.length === 1 && !selNodes.length) return <aside className="inspector"><EdgeEditor e={selEdges[0]} /><BuiltCheck factoryId={factoryId} list={selEdges} /><PartHistory key={selEdges[0].id} e={selEdges[0]} /></aside>;
   if (selNodes.length + selEdges.length > 1) {
     const groups = groupNodes(selNodes);
     const one = groups.length === 1 ? groups[0] : undefined;
@@ -179,8 +180,8 @@ export function Inspector() {
     );
   }
   const fl = focusLine ? doc.get<LineEntity>(focusLine) : undefined;
-  if (fl && fl.type === 'line' && fl.factoryId === factoryId) return <aside className="inspector"><LinePanel l={fl} factoryId={factoryId} /></aside>;
-  return <aside className="inspector"><FactoryPanel factoryId={factoryId} /></aside>;
+  if (fl && fl.type === 'line' && fl.factoryId === factoryId) return <aside className="inspector"><LinePanel l={fl} factoryId={factoryId} /><PartHistory key={fl.id} e={fl} /></aside>;
+  return <aside className="inspector"><FactoryPanel factoryId={factoryId} /><FactoryHistory key={factoryId} factoryId={factoryId} /></aside>;
 }
 
 /** Bau-Checkliste: Auswahl als gebaut abhaken. Steht die ganze Fabrik schon oder ist nichts Baubares gewählt, entfällt das. */

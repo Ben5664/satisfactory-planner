@@ -103,6 +103,8 @@ const content = (e: Entity) => JSON.stringify(e, (k, v) => (k === 'v' || k === '
 
 /** Änderungen, die die Welt auf den gesicherten Stand bringen (ein Rückgängig-Schritt) */
 export function restoreOps(d: Doc, ents: Entity[]): Op[] {
+  // Dateien aus einer Übergangszeit können Einträge des Verlaufs enthalten
+  ents = ents.filter((e) => (e.type as string) !== 'log');
   const want = new Set(ents.map((e) => e.id));
   const ops: Op[] = ents.filter((e) => { const c = d.get(e.id); return !c || content(c) !== content(e); }).map((e) => ({ t: 'put', e }));
   for (const id of d.entities.keys()) if (!want.has(id)) ops.push({ t: 'del', id, v: 0 });

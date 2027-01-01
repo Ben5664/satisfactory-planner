@@ -1,6 +1,13 @@
 import type { Doc } from '../model/doc';
 import type { Entity, Op } from '../model/types';
 import type { Backend, Ephemeral, Handlers, Peer } from './backend';
+import { matches, type LogEntry, type LogGone, type LogQuery } from '../game/changelog';
+
+/** Der Verlauf teilt sich den Browser-Speicher mit der Welt: Ältestes fällt weg (Zeichen) */
+const LOG_MAX = 400_000;
+const logKey = (worldId: string) => 'sp.log.' + worldId;
+const loadLog = (worldId: string): LogEntry[] => { try { return JSON.parse(localStorage.getItem(logKey(worldId)) || '[]'); } catch { return []; } };
+export const clearLocalLog = (worldId: string) => localStorage.removeItem(logKey(worldId));
 
 /**
  * Lokaler Modus: speichert im Browser (localStorage) und synchronisiert
@@ -25,6 +32,7 @@ export class LocalBackend implements Backend {
     this.ch.onmessage = (ev) => {
       const m = ev.data;
       if (m.k === 'ops') { doc.apply(m.ops, true); }
+      else if (m.k === 'log') h.onLog(m.e);
       else if (m.k === 'eph') h.onEphemeral(m.msg);
       else if (m.k === 'hello' || m.k === 'presence') {
         this.peers.set(m.peer.id, { ...m.peer, seen: Date.now() });
@@ -74,6 +82,18 @@ export class LocalBackend implements Backend {
     clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => this.flush(), 400);
   }
+
+  /** Neueste zuerst gespeichert */
+  sendLog(e: LogEntry | LogGone) {
+    this.ch?.postMessage({ k: 'log', e });
+    const list = loadLog(this.worldId).filter((x) => x.id !== e.id);
+    if (!('gone' in e)) list.unshift(e);
+    let size = 0;
+    const keep = list.filter((x) => (size += JSON.stringify(x).length) <= LOG_MAX);
+    try { localStorage.setItem(logKey(this.worldId), JSON.stringify(keep)); } catch { /* voll: Die Welt selbst ist wichtiger */ }
+  }
+
+  async readLog(q: LogQuery) { return loadLog(this.worldId).filter((e) => matches(e, q)).sort((a, b) => b.v - a.v).slice(0, q.limit); }
 
   sendEphemeral(msg: Ephemeral) { this.ch?.postMessage({ k: 'eph', msg }); }
 

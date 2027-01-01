@@ -5,7 +5,7 @@ import { doc } from '../model/doc';
 import { uid, type Entity, type FactoryEntity } from '../model/types';
 import { t } from '../i18n';
 import { getLang } from '../game/data';
-import { listLocalWorlds, saveLocalWorlds } from '../sync/local';
+import { clearLocalLog, listLocalWorlds, saveLocalWorlds } from '../sync/local';
 import { clearOutbox } from '../sync/outbox';
 import { deleteBackupsOf, startBackups, stopBackups } from '../sync/backup';
 import { deleteRemoteWorld, remoteFactoryCount } from '../sync/supabase';
@@ -55,6 +55,7 @@ export async function deleteWorldUI(w: WorldInfo & { created?: string }): Promis
   if (useUI.getState().world?.id === w.id) { stopBackups(false); leaveWorld(); }
   if (w.kind === 'local') {
     localStorage.removeItem('sp.world.' + w.id);
+    clearLocalLog(w.id);
     saveLocalWorlds(listLocalWorlds().filter((x) => x.id !== w.id));
   } else if (!(await deleteRemoteWorld(w.id))) {
     throw new Error(t('deleteWorldDenied'));

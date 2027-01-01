@@ -1,6 +1,7 @@
 import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
 import type { Doc } from '../model/doc';
 import type { Entity, Op } from '../model/types';
+import { matches, type LogEntry, type LogGone, type LogQuery } from '../game/changelog';
 import { SESSION_ID, type Backend, type Ephemeral, type Handlers, type Peer } from './backend';
 import { readOutbox, saveOutbox } from './outbox';
 import { useUI } from '../state/ui';
@@ -17,7 +18,9 @@ export const supabase: SupabaseClient | null = URL && KEY ? createClient(URL, KE
 export const hasSupabase = !!supabase;
 supabase?.auth.onAuthStateChange((ev) => { if (ev === 'PASSWORD_RECOVERY') useUI.getState().set({ passwordOpen: true }); });
 
-interface Row { world_id: string; id: string; type: string; data: Entity; updated_at: number; deleted: boolean }
+/** Einträge des Änderungsverlaufs liegen als Typ „log“ in derselben Tabelle, gehören aber nicht zum Dokument */
+const LOG = 'log';
+interface Row { world_id: string; id: string; type: string; data: Entity | LogEntry; updated_at: number; deleted: boolean }
 type Head = { id: string; updated_at: number; data?: Entity };
 
 const PAGE = 1000;
@@ -69,9 +72,13 @@ export class SupabaseBackend implements Backend {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'entities', filter: `world_id=eq.${worldId}` }, (p) => {
         const row = p.new as Row;
         if (!row || !row.id) return;
+        if (row.type === LOG) {
+          if (row.deleted) h.onLog({ id: row.id, v: Number(row.updated_at), gone: true }); else if (row.data) h.onLog(row.data as LogEntry);
+          return;
+        }
         // Sehr große Objekte kommen ohne Inhalt an: über den Abgleich holen
         if (!row.deleted && !row.data?.type) { void this.resync(); return; }
-        const op: Op = row.deleted ? { t: 'del', id: row.id, v: Number(row.updated_at) } : { t: 'put', e: { ...row.data, v: Number(row.updated_at) } };
+        const op: Op = row.deleted ? { t: 'del', id: row.id, v: Number(row.updated_at) } : { t: 'put', e: { ...(row.data as Entity), v: Number(row.updated_at) } };
         if (this.loaded) doc.apply([op], true); else buffered.push(op);
       })
       .on('broadcast', { event: 'eph' }, (p) => h.onEphemeral(p.payload as Ephemeral))
@@ -118,7 +125,7 @@ export class SupabaseBackend implements Backend {
     const left = readOutbox<Row>(this.worldId);
     if (!left.rows.length || !this.doc) return;
     for (const r of left.rows) if (!this.rows.has(r.id)) this.rows.set(r.id, r);
-    this.doc.apply(left.rows.map((r): Op => (r.deleted ? { t: 'del', id: r.id, v: r.updated_at } : { t: 'put', e: { ...r.data, v: r.updated_at } })), true);
+    this.doc.apply(left.rows.filter((r) => r.type !== LOG).map((r): Op => (r.deleted ? { t: 'del', id: r.id, v: r.updated_at } : { t: 'put', e: { ...(r.data as Entity), v: r.updated_at } })), true);
     left.done();
     this.store();
     void this.flush();
@@ -145,6 +152,30 @@ export class SupabaseBackend implements Backend {
         this.rows.set(op.id, { world_id: this.worldId, id: op.id, type: prev?.type || 'deleted', data: prev?.data || ({ id: op.id } as Entity), updated_at: op.v, deleted: true });
       }
     }
+    this.queued();
+  }
+
+  sendLog(e: LogEntry | LogGone) {
+    const gone = 'gone' in e;
+    this.rows.set(e.id, { world_id: this.worldId, id: e.id, type: LOG, data: gone ? ({ id: e.id, type: LOG } as LogEntry) : e, updated_at: e.v, deleted: gone });
+    this.queued();
+  }
+
+  async readLog(q: LogQuery): Promise<LogEntry[]> {
+    let s = supabase!.from('entities').select('data').eq('world_id', this.worldId).eq('type', LOG).eq('deleted', false);
+    const has: Record<string, unknown> = { ...(q.factory ? { f: q.factory } : {}), ...(q.by ? { by: q.by } : {}), ...(q.id ? { c: [{ ids: [q.id] }] } : {}) };
+    if (Object.keys(has).length) s = s.contains('data', has);
+    if (q.before) s = s.lt('updated_at', q.before);
+    // Was der Server noch nicht bestätigt hat, gilt vor dem, was er liefert
+    const own = new Map([...this.rows].filter(([, r]) => r.type === LOG));
+    const { data, error } = await s.order('updated_at', { ascending: false }).limit(q.limit);
+    if (error) throw error;
+    const list = (data as { data: LogEntry }[]).map((r) => r.data), last = list.length === q.limit ? list[list.length - 1].v : 0;
+    const open = [...own.values()].filter((r) => !r.deleted && r.updated_at >= last && matches(r.data as LogEntry, q)).map((r) => r.data as LogEntry);
+    return [...open, ...list.filter((e) => !own.has(e.id))].sort((a, b) => b.v - a.v);
+  }
+
+  private queued() {
     if (this.tries) {
       // Störung: gleich im Browser ablegen, gesendet wird beim nächsten Versuch
       if (!this.storeTimer) this.storeTimer = window.setTimeout(() => { this.storeTimer = 0; this.store(); }, 300);
@@ -194,7 +225,7 @@ export class SupabaseBackend implements Backend {
     const out: Head[] = [];
     try {
       for (let last = ''; ;) {
-        let q = supabase!.from('entities').select(cols).eq('world_id', this.worldId).eq('deleted', false).retry(false);
+        let q = supabase!.from('entities').select(cols).eq('world_id', this.worldId).eq('deleted', false).neq('type', LOG).retry(false);
         if (last) q = q.gt('id', last);
         const { data, error } = await q.order('id').limit(PAGE);
         if (error || !data) return null;
@@ -247,7 +278,9 @@ export class SupabaseBackend implements Backend {
 
   private status() {
     if (this.closed) return;
-    if (this.tries && this.rows.size) this.show('error', this.saveError.replace('{n}', String(this.rows.size)));
+    let open = 0;
+    if (this.tries) for (const r of this.rows.values()) if (r.type !== LOG) open++;
+    if (open) this.show('error', this.saveError.replace('{n}', String(open)));
     else if (!this.loaded) this.show('connecting');
     else if (this.joined) this.show('online');
     else this.show('offline', t('syncOffline'));

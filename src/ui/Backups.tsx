@@ -35,7 +35,7 @@ export function Backups({ w }: { w: WorldInfo }) {
     if (!confirm(t('bkConfirm').replace('{date}', when(b)))) return;
     const ents = await readBackup(b.id);
     await backupBefore();
-    doc.commit(restoreOps(doc, ents));
+    doc.because('restore', when(b), () => doc.commit(restoreOps(doc, ents)));
     const ui = useUI.getState();
     if (!ui.factoryId || !doc.get(ui.factoryId)) ui.setFactory(doc.factories()[0]?.id ?? null);
     return t('bkRestored').replace('{date}', when(b));
