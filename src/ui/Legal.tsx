@@ -33,7 +33,7 @@ export function LegalFooter() {
 export function LegalView({ page }: { page: LegalPage }) {
   return (
     <div className="legal-page">
-      <div className="legal-inner">
+      <div className={page === 'neuigkeiten' ? 'news-page' : 'legal-inner'}>
         <button className="link" onClick={back}>← {t('back')}</button>
         {page !== 'neuigkeiten' && legalIncomplete() && <div className="warn">Platzhalter in <code>src/legal.ts</code> sind noch nicht ausgefüllt.</div>}
         {page === 'neuigkeiten' ? <News /> : page === 'impressum' ? <Impressum /> : <Datenschutz />}

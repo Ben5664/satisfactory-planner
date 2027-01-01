@@ -690,9 +690,21 @@ body.list-sorting, body.list-sorting * { cursor: grabbing !important; }
 .pr-upto { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; } .pr-all { display: flex; gap: 16px; padding: 2px 12px 6px; }
 
 /* Neuigkeiten: Seite und Punkt für ungelesene Einträge */
+.news-page > .link { margin-left: -4px; }
+.news-page { max-width: 1080px; margin: 0 auto; padding: 20px 24px 48px; }
+.news-page h1 { font: 700 26px/1.1 var(--font-cond); letter-spacing: .02em; margin: 10px 0 18px; }
+.news-day { display: grid; grid-template-columns: 136px minmax(0, 1fr); gap: 16px; border-top: 1px solid var(--line); padding: 8px 0 10px; }
+.news-day h2 { position: sticky; top: 12px; align-self: start; margin: 0; padding-top: 5px; font: 600 14px/1.3 var(--font); letter-spacing: 0; text-transform: none; }
+.news-day h2 small { display: block; color: var(--muted); font-size: 12px; font-weight: 500; }
 .news-day ul { list-style: none; margin: 0; padding: 0; }
-.news-day li { padding: 8px 0 8px 12px; border-left: 2px solid var(--line2); margin-bottom: 6px; }
-.news-day li b { display: block; } .news-day li span { color: #b9bdc3; }
+.news-day li { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; column-gap: 12px; align-items: baseline; padding: 5px 10px; border-radius: 6px; line-height: 1.35; }
+.news-day li:hover { background: var(--panel); }
+.news-day li > time { color: var(--muted); font-size: 12.5px; }
+.news-day li b { display: block; font-size: 14px; font-weight: 600; }
+.news-day li p { margin: 1px 0 0; color: var(--muted); font-size: 13px; }
+.news-by { text-align: right; font-size: 12.5px; white-space: nowrap; }
+.news-by small { display: block; color: var(--muted); font-size: 12px; margin-top: 1px; }
+.news-more { width: 100%; padding: 9px; border-radius: 6px; color: var(--muted); }
 .news-dot { display: inline-block; width: 7px; height: 7px; margin-left: 7px; transform: rotate(45deg) translateY(-1px); background: var(--accent); vertical-align: middle; flex: none; }
 .news-link { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-weight: 600; text-decoration: none; margin: 2px 0 14px; }
 .news-link:hover { color: var(--accent2); text-decoration: underline; }

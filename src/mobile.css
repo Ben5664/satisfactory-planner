@@ -43,6 +43,13 @@
   .m-nav button { height: var(--nav); color: var(--muted); position: relative; }
   .m-nav button.on { color: var(--accent); }
   .m-nav button.on::before { content: ''; position: absolute; top: -1px; left: 18%; right: 18%; height: 2px; background: var(--accent); }
+  .news-page { padding: 14px 16px 40px; } .news-page h1 { margin: 8px 0 12px; }
+  .news-day { display: block; padding: 0 0 8px; } .news-day h2 { top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: baseline; padding: 10px 0 6px; background: var(--bg); }
+  .news-day li { grid-template-columns: auto minmax(0, 1fr); column-gap: 4px; padding: 6px 0; } .news-day li:hover { background: none; }
+  .news-day li > div { grid-column: 1 / -1; grid-row: 1; }
+  .news-day li > time, .news-by { font-size: 12px; margin-top: 1px; } .news-by { text-align: left; color: var(--muted); } .news-by::before, .news-by small::before { content: '· '; }
+  .news-by small { display: inline; margin: 0 0 0 4px; }
+  .news-more { min-height: 44px; }
   .m-nav .news-dot { position: absolute; top: 6px; left: calc(50% + 12px); margin: 0; }
   .m-nav span, .m-tools span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
