@@ -15,6 +15,8 @@ export interface BuildingDef {
   /** Freischaltstufe */
   u: number;
   gen?: number; fuel?: string[]; water?: number; rate?: number; res?: string[];
+  /** Baukosten je Stück */
+  c?: [string, number][];
   noPurity?: boolean; well?: boolean; waste?: Record<string, [string, number]>;
 }
 interface GameData {
@@ -27,6 +29,11 @@ interface GameData {
   beltUnlock: number[];
   pipeUnlock: number[];
   mam: ResearchDef[];
+  /** Kosten je Stufe für Bänder, Förderlifte und Rohre (je Kosteneinheit, siehe build.ts) */
+  buildCost: Record<'belt' | 'lift' | 'pipe', [string, number][][]>;
+  milestones: { id: string; tier: number; n: string; de: string; c: [string, number][] }[];
+  /** Abgaben je Phase des Weltraumlifts */
+  phases: [string, number][][];
 }
 /**
  * M.A.M.-Forschung, die Rezepte oder Gebäude des Planers freischaltet. tree: Forschungsbaum (Caterium, Quartz …),

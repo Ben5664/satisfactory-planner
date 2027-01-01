@@ -4,7 +4,8 @@ import type { Session } from '@supabase/supabase-js';
 import { t } from '../i18n';
 import { uid } from '../model/types';
 import { listLocalWorlds, saveLocalWorlds } from '../sync/local';
-import { hasSupabase, supabase, listRemoteWorlds, createRemoteWorld, joinRemoteWorld, type RemoteWorld } from '../sync/supabase';
+import { badAuthLink, hasSupabase, supabase, listRemoteWorlds, createRemoteWorld, joinRemoteWorld, type RemoteWorld } from '../sync/supabase';
+import { useUI } from '../state/ui';
 import { getMe, setMyName } from '../sync/session';
 import { openWorldUI, deleteWorldUI, worldDate } from './worldActions';
 import { LangSwitch } from './TopBar';
@@ -85,7 +86,7 @@ function OnlineWorlds({ name }: { name: string }) {
   const [worlds, setWorlds] = useState<RemoteWorld[]>([]);
   const [email, setEmail] = useState('');
   const [pw, setPw] = useState('');
-  const [msg, setMsg] = useState('');
+  const [msg, setMsg] = useState(badAuthLink ? t('pwLinkExpired') : '');
   const [newName, setNewName] = useState('');
   const [code, setCode] = useState('');
   const sb = supabase!;
@@ -119,13 +120,18 @@ function OnlineWorlds({ name }: { name: string }) {
             }}>{t('signUp')}</button>
           </div>
         </form>
-        {msg && <div className="warn">{msg}</div>}
+        <button type="button" className="link" onClick={async () => {
+          if (!email.trim()) { setMsg(t('pwNeedEmail')); return; }
+          const { error } = await sb.auth.resetPasswordForEmail(email.trim(), { redirectTo: location.origin + location.pathname });
+          setMsg(!error ? t('pwMailSent') : /not authorized/i.test(error.message) ? t('pwMailBlocked') : /rate limit/i.test(error.message) ? t('pwMailLimit') : error.message);
+        }}>{t('pwForgot')}</button>
+        {msg && <div className={msg === t('pwMailSent') ? 'muted' : 'warn'}>{msg}</div>}
       </section>
     );
   }
   return (
     <section className="panel">
-      <header className="row"><h2 className="grow">{t('online')}</h2><small className="muted">{session.user.email}</small><button className="link" onClick={() => sb.auth.signOut()}>{t('signOut')}</button></header>
+      <header className="row"><h2 className="grow">{t('online')}</h2><small className="muted">{session.user.email}</small><button className="link" onClick={() => useUI.getState().set({ passwordOpen: true })}>{t('pwChange')}</button><button className="link" onClick={() => sb.auth.signOut()}>{t('signOut')}</button></header>
       <ul className="list">
         {worlds.map((w) => (
           <li key={w.id} onClick={() => open(w)}>

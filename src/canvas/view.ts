@@ -1,5 +1,5 @@
 import { doc } from '../model/doc';
-import type { EdgeEntity, LineEntity, NodeEntity } from '../model/types';
+import type { EdgeEntity, FactoryEntity, LineEntity, NodeEntity, TemplateEntity } from '../model/types';
 import { uid } from '../model/types';
 import { BUILDINGS, FOUNDATION, RECIPES, extractRate, fmt, itemColor, itemName, recipeName, buildingName, getLang, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER } from '../game/data';
 import { factoryResult, factoryDocks } from '../game/calc';
@@ -8,6 +8,7 @@ import { attachGestures } from './gestures';
 import type { SimResult } from '../game/sim';
 import { Pipe, type LiveSim } from '../game/live';
 import { liveRun } from '../state/liveRun';
+import { copyInto, packBox, turned, type Pack } from '../game/template';
 import { footprint, nodeBuilding, ports, portPos, portItem, route, snap, rotOf, frontDir, isLogistic, isJunction, connectDir, polyLength, rotateGroup, type Route, type PortPos } from '../game/geometry';
 import { splitPipe, valveLimit, valveOnRoute, VALVE_MAX } from '../game/valve';
 import { useUI, remote, cameras, type Camera, type PlaceSpec } from '../state/ui';
@@ -57,7 +58,7 @@ interface Hover { node?: string; port?: { node: string; port: number }; edge?: s
 const isStore = (n: NodeEntity) => n.kind === 'storage' || n.kind === 'tank' || n.kind === 'depot';
 
 /** Zwischenablage für Kopieren/Einfügen (innerhalb dieses Browsers). */
-let clipboard: { nodes: NodeEntity[]; edges: EdgeEntity[] } | null = null;
+let clipboard: Pack | null = null;
 
 export class FactoryCanvas {
   private ctx: CanvasRenderingContext2D;
@@ -545,6 +546,11 @@ export class FactoryCanvas {
   /** Gewähltes Gebäude an dieser Stelle setzen und auswählen. */
   private placeHere(spec: PlaceSpec, w: { x: number; y: number }) {
     const ui = useUI.getState();
+    if (spec.tpl) {
+      const c = this.templateAt(spec, w.x, w.y);
+      if (c) this.addPack(copyInto(c.pack, this.factoryId!, c.x, c.y, ui.level || 0, () => ui.focusLine));
+      return;
+    }
     const g = this.ghost(spec, w.x, w.y);
     const n: NodeEntity = { ...g, id: uid(), lineId: ui.focusLine, h: ui.level || undefined };
     const pipe = n.kind === 'valve' ? this.hitPipe(w.x, w.y) : null;
@@ -1015,7 +1021,7 @@ export class FactoryCanvas {
     setTimeout(() => { const u = useUI.getState(); if (u.statusMsg === msg) u.setStatus(u.status); }, 4500);
   }
 
-  private selectionPack(): { nodes: NodeEntity[]; edges: EdgeEntity[] } | null {
+  selectionPack(): Pack | null {
     if (!this.factoryId) return null;
     const sel = useUI.getState().selection;
     const nodes = [...doc.nodes(this.factoryId).values()].filter((n) => sel.has(n.id));
@@ -1044,12 +1050,46 @@ export class FactoryCanvas {
   }
 
   private insertCopy(p: { nodes: NodeEntity[]; edges: EdgeEntity[] }, dx: number, dy: number) {
-    const map = new Map<string, string>();
-    const ops: { t: 'put'; e: NodeEntity | EdgeEntity }[] = [];
-    for (const n of p.nodes) { const id = uid(); map.set(n.id, id); ops.push({ t: 'put', e: { ...n, id, factoryId: this.factoryId!, x: n.x + dx, y: n.y + dy } }); }
-    for (const e of p.edges) ops.push({ t: 'put', e: { ...e, id: uid(), factoryId: this.factoryId!, from: map.get(e.from)!, to: map.get(e.to)! } });
-    doc.commit(ops);
-    useUI.getState().select(map.values());
+    const fid = this.factoryId!;
+    // In eine andere Fabrik kopiert: deren Linien gibt es dort nicht
+    this.addPack(copyInto(p, fid, dx, dy, 0, (n) => (n.factoryId === fid ? n.lineId : undefined)));
+  }
+  private addPack(c: Pack) {
+    doc.commit([...c.nodes, ...c.edges].map((e) => ({ t: 'put' as const, e })));
+    useUI.getState().select(c.nodes.map((n) => n.id));
+  }
+
+  /** Vorlage, wie sie mit der Mitte an dieser Stelle stünde */
+  private tplCache: { key: string; pack: Pack; w: number; h: number } | null = null;
+  private templateAt(spec: PlaceSpec, wx: number, wy: number) {
+    const tpl = doc.get<TemplateEntity>(spec.tpl!);
+    if (!tpl?.nodes.length) return null;
+    const step = this.snapStep(), key = `${tpl.id}:${tpl.v}:${spec.rot}:${step}`;
+    if (this.tplCache?.key !== key) { const pack = turned(tpl, spec.rot, step); this.tplCache = { key, pack, ...packBox(pack.nodes) }; }
+    const c = this.tplCache!;
+    return { ...c, name: tpl.name, x: snap(wx - c.w / 2, step), y: snap(wy - c.h / 2, step) };
+  }
+  private drawTemplate(spec: PlaceSpec, sim: SimResult) {
+    const g = this.templateAt(spec, this.mouse.x, this.mouse.y);
+    if (!g) return;
+    const ctx = this.ctx, at = new Map(g.pack.nodes.map((n) => [n.id, { ...n, id: '__ghost', x: n.x + g.x, y: n.y + g.y }]));
+    let overlap = false;
+    const hits = (n: NodeEntity) => { const [w, h] = footprint(n); for (const b of this.boxes.values()) if (b.x < n.x + w - 0.01 && b.x + b.w > n.x + 0.01 && b.y < n.y + h - 0.01 && b.y + b.h > n.y + 0.01) return true; return false; };
+    for (const n of at.values()) if (hits(n)) { overlap = true; break; }
+    const col = overlap ? BAD_COL : '#7ad37a';
+    ctx.globalAlpha = 0.6; ctx.strokeStyle = col; ctx.lineWidth = Math.max(1, 0.5 * this.cam.z);
+    for (const e of g.pack.edges) {
+      const a = at.get(e.from), b = at.get(e.to);
+      if (!a || !b || e.fp === undefined || e.tp === undefined) continue;
+      const pts = route(portPos(a, e.fp), portPos(b, e.tp), e.mid || 0).pts;
+      ctx.beginPath();
+      for (let i = 0; i < pts.length; i += 2) { const q = this.toScreen(pts[i], pts[i + 1]); if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); }
+      ctx.stroke();
+    }
+    for (const n of at.values()) this.drawNode(n, sim, false, false, false, undefined, col);
+    ctx.globalAlpha = 1;
+    const q = this.toScreen(g.x + g.w, g.y);
+    this.tag(q.x + 8, q.y + 8, `${g.name} · ${fmt(g.w, 0)}×${fmt(g.h, 0)} m`);
   }
 
   // ---------- Zeichnen ----------
@@ -1067,6 +1107,7 @@ export class FactoryCanvas {
     ctx.fillRect(0, 0, this.w, this.h);
     this.boxes.clear(); this.routes.clear();
     if (!this.factoryId) return;
+    this.showBuilt = doc.get<FactoryEntity>(this.factoryId)?.status !== 'built';
     this.buildOffsets();
     this.drawGrid();
     const ui = useUI.getState();
@@ -1313,7 +1354,8 @@ export class FactoryCanvas {
       }
     }
     if (d?.k === 'move' && d.moved && d.guides?.length) this.drawGuides(d.guides, (id) => { const n = doc.nodes(this.factoryId!).get(id); return n && this.shifted(n); });
-    if (ui.place && this.mouse.inside && !doc.readOnly) {
+    if (ui.place?.tpl && this.mouse.inside && !doc.readOnly) this.drawTemplate(ui.place, sim);
+    else if (ui.place && this.mouse.inside && !doc.readOnly) {
       const g = this.ghost(ui.place, this.mouse.x, this.mouse.y);
       const [gw, gh] = footprint(g);
       let overlap = false;
@@ -1591,9 +1633,19 @@ export class FactoryCanvas {
       ctx.fillStyle = '#0e1620'; ctx.fillText(label, px + 3, py + ph / 2 + 0.5);
     }
 
+    // Checkliste: steht schon im Spiel
+    if (n.built && !ghostColor && this.showBuilt && small >= 12) {
+      const d = Math.max(9, Math.min(16, small / 3)), x = s.x + sw - d - 2, y = s.y + (n.sloops ? 18 : 2);
+      ctx.fillStyle = '#2f7d3b'; rr(ctx, x, y, d, d, 2); ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(1.5, d / 8);
+      ctx.beginPath(); ctx.moveTo(x + d * 0.24, y + d * 0.52); ctx.lineTo(x + d * 0.43, y + d * 0.72); ctx.lineTo(x + d * 0.78, y + d * 0.3); ctx.stroke();
+    }
+
     this.drawPorts(n, ghostColor);
     ctx.globalAlpha = a0;
   }
+  /** Haken der Bau-Checkliste zeigen (nicht mehr, wenn die ganze Fabrik steht) */
+  private showBuilt = false;
 
   private drawPorts(n: NodeEntity, ghostColor?: string) {
     const z = this.cam.z;
@@ -1930,6 +1982,7 @@ function tintOf(n: NodeEntity) {
 }
 
 function placeName(p: PlaceSpec) {
+  if (p.tpl) return doc.get<TemplateEntity>(p.tpl)?.name || '';
   if (p.kind === 'source') return t('source');
   if (p.kind === 'sink') return t('sink');
   if (p.kind === 'note') return t('note');

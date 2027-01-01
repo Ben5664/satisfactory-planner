@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 
 /** Bereiche der Übersicht */
-export const OV_TABS = ['home', 'factories', 'lines', 'items', 'issues', 'buildings'] as const;
+export const OV_TABS = ['home', 'factories', 'lines', 'items', 'issues', 'buildings', 'build', 'goals'] as const;
 export type OvTab = (typeof OV_TABS)[number];
 export type FactorySort = 'order' | 'name' | 'power' | 'issues';
 export type LineSort = 'factory' | 'name' | 'power';

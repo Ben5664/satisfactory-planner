@@ -98,12 +98,13 @@ function Datenschutz() {
         Region: {LEGAL.supabaseRegion}. Soweit Daten in Drittländer gelangen, geschieht das auf Grundlage der EU-Standardvertragsklauseln.
         Mehr: <a href="https://supabase.com/privacy" target="_blank" rel="noreferrer">Datenschutzerklärung von Supabase</a>.
       </p>
-      <p>Die Daten werden gespeichert, solange das Konto besteht. Auf Wunsch per E-Mail an {LEGAL.email} werden Konto und Welten gelöscht.</p>
+      <p>Auf Anforderung („Passwort vergessen“) erhältst du eine E-Mail mit einem Link zum Zurücksetzen. Die Daten werden gespeichert, solange das Konto besteht. Auf Wunsch per E-Mail an {LEGAL.email} werden Konto und Welten gelöscht.</p>
 
       <h2>4. Speicherung im Browser</h2>
       <p>
         Der Planer speichert im lokalen Speicher deines Browsers (localStorage): lokale Welten, Einstellungen wie Sprache, Name und Bandstufe sowie
-        bei Anmeldung die Sitzung. Diese Daten verlassen deinen Browser nicht, außer bei Online-Welten wie oben beschrieben. Die Speicherung ist für
+        bei Anmeldung die Sitzung und noch nicht gesendete Änderungen. Automatische Sicherungen der geöffneten Welten liegen ebenfalls in deinem Browser
+        (IndexedDB) und lassen sich unter „Welt &amp; Team“ löschen. Diese Daten verlassen deinen Browser nicht, außer bei Online-Welten wie oben beschrieben. Die Speicherung ist für
         die gewünschte Funktion unbedingt erforderlich (§ 25 Abs. 2 Nr. 2 TDDDG). Es gibt keine Werbe- oder Tracking-Cookies.
       </p>
 

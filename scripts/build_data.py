@@ -219,7 +219,35 @@ limits = {"Desc_OreIron_C": 92100, "Desc_OreCopper_C": 36900, "Desc_Stone_C": 69
           "Desc_OreUranium_C": 2100, "Desc_SAM_C": 10200, "Desc_LiquidOil_C": 12600, "Desc_NitrogenGas_C": 12000,
           "Desc_Water_C": 9007199254740991}
 
+# Baukosten: Gebäude je Stück, Bänder, Lifte und Rohre je Kosteneinheit (Länge je Einheit siehe src/game/build.ts)
+COST = {p["item"]: [[i["item"], i["amount"]] for i in r["ingredients"]]
+        for r in d["recipes"].values() if r.get("forBuilding") for p in r["products"]}
+# Seit Spielversion 1.2, fehlen in data1.0.json (Kosten nach satisfactory.wiki.gg)
+COST["Desc_PipelineJunction_T_C"] = [["Desc_CopperSheet_C", 5]]
+COST["Desc_FluidTruckStation_C"] = [["Desc_ModularFrame_C", 15], ["Desc_Stator_C", 20], ["Desc_Rubber_C", 20], ["Desc_Plastic_C", 50]]
+for cls, b in buildings.items():
+    b["c"] = COST[cls]
+build_cost = {"belt": [COST["Desc_ConveyorBeltMk%d_C" % i] for i in range(1, 7)],
+              "lift": [COST["Desc_ConveyorLiftMk%d_C" % i] for i in range(1, 7)],
+              "pipe": [COST["Desc_Pipeline_C"], COST["Desc_PipelineMK2_C"]]}
+
+# Ziele: Meilensteine mit Kosten, Phasen des Weltraumlifts nach satisfactory.wiki.gg/wiki/Space_Elevator
+milestones = sorted(({"id": s["className"], "tier": s["tier"], "n": s["name"], "de": de_name(s["className"], s["name"]),
+                      "c": [[i["item"], i["amount"]] for i in s["cost"]]}
+                     for s in d["schematics"].values() if s["type"] == "EST_Milestone"),
+                    key=lambda m: [m["tier"], int(re.search(r"-(\d+)_C$", m["id"]).group(1))])
+by_name = {it["n"]: cls for cls, it in items.items()}
+PHASES = [
+    {"Smart Plating": 50},
+    {"Smart Plating": 1000, "Versatile Framework": 1000, "Automated Wiring": 100},
+    {"Versatile Framework": 2500, "Modular Engine": 500, "Adaptive Control Unit": 100},
+    {"Assembly Director System": 500, "Magnetic Field Generator": 500, "Thermal Propulsion Rocket": 250, "Nuclear Pasta": 100},
+    {"Nuclear Pasta": 1000, "Biochemical Sculptor": 1000, "AI Expansion Server": 256, "Ballistic Warp Drive": 200},
+]
+phases = [[[by_name[n], a] for n, a in p.items()] for p in PHASES]
+
 out = {"version": "1.0/1.1", "items": items, "recipes": recipes, "buildings": buildings,
-       "resources": resources, "mam": mam, "limits": limits, "beltUnlock": belts, "pipeUnlock": pipes}
+       "resources": resources, "mam": mam, "limits": limits, "beltUnlock": belts, "pipeUnlock": pipes,
+       "buildCost": build_cost, "milestones": milestones, "phases": phases}
 json.dump(out, open(out_path, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 print(len(items), "items", len(recipes), "recipes", len(buildings), "buildings")

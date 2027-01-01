@@ -1,4 +1,4 @@
-import type { EdgeEntity, Entity, FactoryEntity, FactoryLinkEntity, LineEntity, NodeEntity, Op, RailEntity, RailJointEntity, RailSignalEntity, RouteEntity, SettingsEntity } from './types';
+import type { EdgeEntity, Entity, FactoryEntity, FactoryLinkEntity, LineEntity, NodeEntity, Op, RailEntity, RailJointEntity, RailSignalEntity, RouteEntity, SettingsEntity, TemplateEntity } from './types';
 import { SETTINGS_ID } from './types';
 
 type Listener = () => void;
@@ -67,6 +67,11 @@ export class Doc {
   lines(factoryId?: string): LineEntity[] {
     const out: LineEntity[] = [];
     for (const e of this.entities.values()) if (e.type === 'line' && (!factoryId || e.factoryId === factoryId)) out.push(e);
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  }
+  templates(): TemplateEntity[] {
+    const out: TemplateEntity[] = [];
+    for (const e of this.entities.values()) if (e.type === 'template') out.push(e);
     return out.sort((a, b) => a.name.localeCompare(b.name));
   }
   flinks(): FactoryLinkEntity[] { return [...this.flinkMap.values()]; }

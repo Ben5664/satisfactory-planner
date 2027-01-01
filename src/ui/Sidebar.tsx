@@ -17,6 +17,7 @@ import { groupStats } from '../game/calc';
 import { StatusPill } from './factoryStatus';
 import { fmt } from '../game/data';
 import { LINE_COLORS } from '../game/layout';
+import { TemplateList } from './Templates';
 import { assignLine, createLine, dissolveLine, selectedNodeIds } from './lineActions';
 
 /** `part`: nur Fabriken und Linien oder nur die Gebäude (mobile Ansicht); `onPick` meldet das Öffnen einer Fabrik. */
@@ -160,6 +161,7 @@ function Palette() {
           <button key={i} disabled={i + 1 > pmax} title={`${c} m³/min`} className={Math.min(ui.pipeTier, pmax) === i + 1 ? 'on' : ''} onClick={() => setTier('pipeTier', i + 1)}>{i + 1}</button>
         ))}</div>
       </div>
+      <TemplateList />
       {CATEGORIES.map((c) => (
         <div key={c.id} className="cat">
           <button className="cat-head" onClick={() => toggle(c.id)}><Icon name={open[c.id] ? 'chevD' : 'chevR'} size={13} /> {getLang() === 'de' ? c.de : c.en}</button>
@@ -168,7 +170,7 @@ function Palette() {
               {CATALOG.filter((e) => e.category === c.id).map((e) => {
                 const needRes = !!e.spec.building && !!MAM_BUILDING[e.spec.building] && !unlockSet(doc.settings()).has(MAM_BUILDING[e.spec.building]);
                 const locked = e.u > tier || needRes;
-                const on = ui.place && ui.place.kind === e.spec.kind && ui.place.building === e.spec.building;
+                const on = ui.place && !ui.place.tpl && ui.place.kind === e.spec.kind && ui.place.building === e.spec.building;
                 return (
                   <button key={e.key} disabled={locked} className={on ? 'on' : ''} title={locked ? `${t('locked')} · ${e.u > tier ? `${t('lockedFrom')} ${e.u}` : t('needResearch')}` : e.label()}
                     onClick={() => { ui.set({ place: on ? null : { ...e.spec, rot: ui.place?.rot ?? 0 } }); ui.select([]); }}>

@@ -6,12 +6,15 @@ import { uid, type Entity, type FactoryEntity } from '../model/types';
 import { t } from '../i18n';
 import { getLang } from '../game/data';
 import { listLocalWorlds, saveLocalWorlds } from '../sync/local';
+import { clearOutbox } from '../sync/outbox';
+import { deleteBackupsOf, startBackups, stopBackups } from '../sync/backup';
 import { deleteRemoteWorld, remoteFactoryCount } from '../sync/supabase';
 
 export async function openWorldUI(w: WorldInfo, userId?: string) {
   useUI.getState().set({ world: w, view: 'plan', focusLine: null });
   localStorage.setItem('sp.last', JSON.stringify({ ...w, userId }));
-  await openWorld(w.kind, w.id, { userId, name: getMe().name, readOnly: w.role === 'viewer' });
+  if (!(await openWorld(w.kind, w.id, { userId, name: getMe().name, readOnly: w.role === 'viewer' }))) return;
+  startBackups(w);
   if (!doc.factories().length && !doc.readOnly) {
     const f: FactoryEntity = { id: uid(), type: 'factory', name: `${t('factory')} 1`, order: Date.now(), v: 0 };
     doc.put(f);
@@ -20,6 +23,7 @@ export async function openWorldUI(w: WorldInfo, userId?: string) {
 }
 
 export function leaveWorld() {
+  stopBackups();
   closeWorld();
   resetOverview();
   localStorage.removeItem('sp.last');
@@ -48,13 +52,15 @@ export async function deleteWorldUI(w: WorldInfo & { created?: string }): Promis
   const msg = t('deleteWorldConfirm').replace('{name}', w.name).replace('{info}', info);
   if (!confirm(msg)) return false;
   // Erst schließen, damit der lokale Speicher die Welt nicht wieder zurückschreibt
-  if (useUI.getState().world?.id === w.id) leaveWorld();
+  if (useUI.getState().world?.id === w.id) { stopBackups(false); leaveWorld(); }
   if (w.kind === 'local') {
     localStorage.removeItem('sp.world.' + w.id);
     saveLocalWorlds(listLocalWorlds().filter((x) => x.id !== w.id));
   } else if (!(await deleteRemoteWorld(w.id))) {
     throw new Error(t('deleteWorldDenied'));
   }
+  clearOutbox(w.id);
+  await deleteBackupsOf(w).catch(() => {});
   try { if (JSON.parse(localStorage.getItem('sp.last') || 'null')?.id === w.id) localStorage.removeItem('sp.last'); } catch { /* egal */ }
   return true;
 }

@@ -68,6 +68,8 @@ export interface NodeEntity extends Base {
   /** Höhe über dem Boden in Metern (Stockwerke, übereinander gestapelte Splitter) */
   h?: number;
   lineId?: string | null;
+  /** Checkliste: steht schon im Spiel (ist die ganze Fabrik „Aufgebaut“, zählt das nicht mehr) */
+  built?: boolean;
   label?: string;
   /** Station/Plattform: beladen oder entladen (Drohnenlandeplatz macht beides) */
   mode?: 'load' | 'unload';
@@ -101,6 +103,8 @@ export interface EdgeEntity extends Base {
   tier?: number;
   /** Verschiebung des mittleren Abschnitts in Metern */
   mid?: number;
+  /** Checkliste: steht schon im Spiel */
+  built?: boolean;
   /** Veraltet */
   item?: string;
 }
@@ -188,8 +192,14 @@ export interface SettingsEntity extends Base {
   worldName?: string;
 }
 
+/** Eigene Vorlage: Gebäude und Bänder zum Wiedereinsetzen in jeder Fabrik der Welt (links oben bei 0/0) */
+export interface TemplateEntity extends Base { type: 'template'; name: string; icon?: string; nodes: NodeEntity[]; edges: EdgeEntity[] }
+
+/** Fortschritt eines Ziels (Phase des Weltraumlifts oder Meilenstein, siehe game/goals.ts) */
+export interface GoalEntity extends Base { type: 'goal'; goal: string; done?: boolean; /** schon abgegeben oder vorrätig, je Ware */ have?: Record<string, number> }
+
 export type Entity = FactoryEntity | NodeEntity | EdgeEntity | LineEntity | SettingsEntity | FactoryLinkEntity | RouteEntity
-  | RailJointEntity | RailEntity | RailSignalEntity;
+  | RailJointEntity | RailEntity | RailSignalEntity | TemplateEntity | GoalEntity;
 export type EntityType = Entity['type'];
 
 export type Op = { t: 'put'; e: Entity } | { t: 'del'; id: string; v: number };

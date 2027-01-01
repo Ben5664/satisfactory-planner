@@ -15,7 +15,7 @@ export const LEGAL = {
   /** Region des Supabase-Projekts (Supabase → Project Settings → General → Region) */
   supabaseRegion: 'Central EU (Frankfurt)',
   /** Stand der Datenschutzerklärung */
-  updated: '20.12.2026',
+  updated: '01.01.2027',
 };
 
 export const legalIncomplete = () => Object.values(LEGAL).some((v) => v.includes('['));

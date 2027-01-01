@@ -3,7 +3,7 @@ import type { Peer, Ephemeral } from '../sync/backend';
 import type { NodeKind } from '../model/types';
 
 /** Gebäude, das gerade platziert wird (wie die Baupistole im Spiel). */
-export interface PlaceSpec { kind: NodeKind; building?: string; recipe?: string; item?: string; rate?: number; label?: string; rot: number; mode?: 'load' | 'unload' }
+export interface PlaceSpec { kind: NodeKind; building?: string; recipe?: string; item?: string; rate?: number; label?: string; rot: number; mode?: 'load' | 'unload'; /** eigene Vorlage statt eines einzelnen Gebäudes */ tpl?: string }
 
 export type View = 'plan' | 'global' | 'rail' | 'overview' | 'recipes' | 'world';
 
@@ -26,11 +26,15 @@ interface UIState {
   plannerOpen: boolean;
   /** Dialog „Zentrallager anlegen“ */
   hubOpen: boolean;
+  /** Dialog „Neues Passwort“ (nach dem Link aus der Mail oder von Hand geöffnet) */
+  passwordOpen: boolean;
   /** Import aus satisfactorytools.com */
   sftOpen: boolean;
   /** Dialog „Bahnanbindung planen“ */
   trainLink: { factoryId: string; item: string; dir: 'load' | 'unload' } | null;
-  plannerPreset?: { item: string; rate: number };
+  plannerPreset?: { item: string; rate: number } | { item: string; rate: number }[];
+  /** Für den Planer neu angelegte Fabrik: verschwindet wieder, wenn man ohne Plan abbricht */
+  plannerNew?: string;
   plannerAt?: { x: number; y: number };
   focusLine: string | null;
   /** Nur diese Höhe bearbeiten (andere Ebenen blass); null = alle */
@@ -73,6 +77,7 @@ export const useUI = create<UIState>((set) => ({
   snap8: false,
   plannerOpen: false,
   hubOpen: false,
+  passwordOpen: false,
   sftOpen: false,
   trainLink: null,
   focusLine: null,

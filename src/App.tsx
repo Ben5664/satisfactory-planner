@@ -19,6 +19,7 @@ import { openWorldUI } from './ui/worldActions';
 import { supabase } from './sync/supabase';
 import { MobileChrome, MobileTop } from './ui/MobileShell';
 import { useMobile, useVisibleHeight } from './ui/useMobile';
+import { PasswordDialog } from './ui/PasswordDialog';
 import { LegalView, useLegalPage } from './ui/Legal';
 
 export default function App() {
@@ -26,6 +27,7 @@ export default function App() {
   const view = useUI((s) => s.view);
   const plannerOpen = useUI((s) => s.plannerOpen);
   const hubOpen = useUI((s) => s.hubOpen);
+  const passwordOpen = useUI((s) => s.passwordOpen);
   const sftOpen = useUI((s) => s.sftOpen);
   const trainLink = useUI((s) => s.trainLink);
   const planMode = useUI((s) => s.planMode);
@@ -43,7 +45,7 @@ export default function App() {
   }, []);
 
   if (legal) return <LegalView page={legal} />;
-  if (!world) return <StartScreen />;
+  if (!world) return <><StartScreen />{passwordOpen && <PasswordDialog />}</>;
   return (
     <div className="app">
       {mobile ? <MobileTop /> : <TopBar />}
@@ -63,6 +65,7 @@ export default function App() {
       {hubOpen && <HubDialog />}
       {sftOpen && <SftImportDialog />}
       {trainLink && <TrainLinkDialog />}
+      {passwordOpen && <PasswordDialog />}
     </div>
   );
 }

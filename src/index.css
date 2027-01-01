@@ -106,7 +106,8 @@ a { color: var(--accent); }
 .status { font-family: var(--font-cond); font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
 .status::before { content: ''; width: 7px; height: 7px; background: currentColor; transform: rotate(45deg); }
 .status.online { color: var(--good); } .status.error { color: var(--bad); }
-.status-msg { font-size: 12px; color: #ffb0a6; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.status-msg.error { color: #ffb0a6; }
+.status-msg { font-size: 12px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .seg { display: inline-flex; border: 1px solid var(--line2); border-radius: var(--r); overflow: hidden; background: #0b0d0f; }
 .seg button { border: none; border-radius: 0; background: none; box-shadow: none; padding: 4px 10px; color: var(--muted); }
 .seg button + button { border-left: 1px solid var(--line); }
@@ -660,3 +661,19 @@ body.list-sorting, body.list-sorting * { cursor: grabbing !important; }
 .ov-same { margin: 4px 0; } .ov-same summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; } .ov-same summary::-webkit-details-marker { display: none; }
 .ov-same summary .issue { flex: 1; margin: 0; } .ov-same[open] > .issues { margin: 4px 0 8px 14px; } .ov-same summary .ico-svg { color: var(--muted); margin: 0 8px; } .ov-same[open] summary .ico-svg { transform: rotate(180deg); }
 @media (max-width: 1080px) { .ov-tiles { grid-template-columns: 1fr 1fr; } }
+
+/* Bauen und Ziele in der Übersicht, Sicherungen, Vorlagen */
+.c-build { grid-template-columns: 20px minmax(0, 1fr) minmax(80px, 220px) 110px 16px; }
+.c-goal { grid-template-columns: 24px minmax(0, 1fr) minmax(80px, 220px) 110px 16px; }
+.ov-bar { display: block; height: 8px; background: var(--panel3); border-radius: var(--r); overflow: hidden; } .ov-bar i { display: block; height: 100%; background: var(--good); }
+.bd-mat { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 2px 20px; }
+.bd-mat > div { display: flex; align-items: center; gap: 8px; min-height: 30px; border-bottom: 1px solid rgba(255,255,255,.045); } .bd-mat b { font-variant-numeric: tabular-nums; } .bd-mat small { min-width: 120px; text-align: right; }
+.bd-list, .gl-items { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; } .bd-line, .gl-item { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 8px; background: var(--panel2); }
+.bd-line.full .bd-name { opacity: .55; } .bd-line input { width: 18px; height: 18px; flex: none; }
+.bd-name { flex: 1; min-width: 0; } .bd-name b, .bd-name small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .bd-name b { font-weight: 600; } .bd-name small { color: var(--muted); }
+.bd-step { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; } .bd-step > span { min-width: 62px; text-align: center; } .bd-step button { font-size: 17px; }
+.gl-have { display: inline-flex; align-items: center; gap: 6px; } .gl-have .numfield { width: 84px; } .gl-have > small { min-width: 54px; color: var(--muted); font-size: 14px; }
+.gl-plan { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; } .gl-plan label { display: inline-flex; align-items: center; gap: 8px; } .gl-plan .numfield { width: 90px; } .gl-all { margin: 4px 0 10px; }
+.bk-list { list-style: none; margin: 10px 0 0; padding: 0; } .bk-list li { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 0; border-top: 1px solid var(--line); } .bk-list .grow { min-width: 0; } .bk-list select { width: auto; } .bk-list code { overflow-wrap: anywhere; }
+.tp-list li { padding: 0 4px 0 0; } .tp-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: none; border: none; box-shadow: none; text-align: left; font-weight: 500; } .tp-pick .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tp-empty { margin: 4px 8px 8px; }
+.built-check { margin: 12px 0; } .pw-dialog { max-width: 420px; }

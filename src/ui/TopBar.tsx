@@ -49,7 +49,7 @@ export function TopBar() {
       )}
       <div className="grow" />
       {doc.readOnly && <span className="pill">{t('readOnly')}</span>}
-      {ui.statusMsg && <span className="status-msg" title={ui.statusMsg} onClick={() => ui.setStatus(ui.status)}>{ui.statusMsg}</span>}
+      {ui.statusMsg && <span className={'status-msg ' + ui.status} title={ui.statusMsg} onClick={() => ui.setStatus(ui.status)}>{ui.statusMsg}</span>}
       <div className="peers">
         {ui.peers.map((p, i) => (
           <span key={p.id} className="peer" style={{ background: p.color }} title={p.name + (i === 0 ? ` (${t('you')})` : '')}>{p.name.slice(0, 2).toUpperCase()}</span>
