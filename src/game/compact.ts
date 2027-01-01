@@ -1,4 +1,4 @@
-import type { NodeEntity } from '../model/types';
+import type { EdgeEntity, NodeEntity } from '../model/types';
 import type { Doc } from '../model/doc';
 import type { Rates, SimResult } from './sim';
 import { nodeBuilding } from './geometry';
@@ -7,12 +7,12 @@ import { isPowerItem } from './power';
 
 /**
  * Kompaktansicht einer Fabrik: gleiche Maschinen (Rezept + Gebäude) werden zu einem Kasten
- * zusammengefasst, Abbaugebäude je Rohstoff, Zulieferungen/Ausgänge je Item. Splitter, Merger,
- * Rohrkreuzungen und Lager sind nur Durchgang – die Flüsse dazwischen werden anteilig
- * bis zur nächsten echten Maschine verfolgt und je Item summiert.
+ * zusammengefasst, Abbaugebäude je Rohstoff, Zulieferungen/Ausgänge je Item, Lager je Inhalt.
+ * Splitter, Merger und Rohrkreuzungen sind nur Durchgang – die Flüsse dazwischen werden anteilig
+ * bis zum nächsten echten Gebäude verfolgt und je Item summiert.
  */
 
-export type GroupKind = 'machine' | 'extractor' | 'generator' | 'source' | 'sink' | 'byproduct' | 'awesome' | 'depot' | 'station' | 'other';
+export type GroupKind = 'machine' | 'extractor' | 'generator' | 'source' | 'sink' | 'byproduct' | 'awesome' | 'depot' | 'storage' | 'station' | 'other';
 
 export interface CGroup {
   key: string;
@@ -44,7 +44,26 @@ export interface CLink {
 }
 export interface CGraph { groups: CGroup[]; links: CLink[]; w: number; h: number }
 
-const PASS = new Set(['splitter', 'merger', 'pjunc', 'psplit', 'pmerge', 'valve', 'storage', 'tank']);
+const PASS = new Set(['splitter', 'merger', 'pjunc', 'psplit', 'pmerge', 'valve']);
+const isStore = (n: NodeEntity) => n.kind === 'storage' || n.kind === 'tank';
+
+/** Lager, aus denen es noch weitergeht (auch über eine Kette von Lagern); die übrigen sind Endlager */
+function throughStores(nodes: ReadonlyMap<string, NodeEntity>, edges: EdgeEntity[]): Set<string> {
+  const through = new Set<string>(), before = new Map<string, string[]>(), todo: string[] = [];
+  for (const e of edges) {
+    const a = nodes.get(e.from), b = nodes.get(e.to);
+    if (!a || !b) continue;
+    if (isStore(b)) (before.get(b.id) || before.set(b.id, []).get(b.id)!).push(a.id);
+    if (isStore(a) && !isStore(b)) todo.push(a.id);
+  }
+  while (todo.length) {
+    const id = todo.pop()!;
+    if (through.has(id)) continue;
+    through.add(id);
+    for (const p of before.get(id) || []) if (isStore(nodes.get(p)!)) todo.push(p);
+  }
+  return through;
+}
 
 export function groupKey(n: NodeEntity): { key: string; kind: GroupKind } {
   const b = nodeBuilding(n) || '';
@@ -72,20 +91,28 @@ export const boxHeight = (g: Pick<CGroup, 'clocks' | 'kind'>) =>
 export function compactGraph(d: Doc, factoryId: string, res: SimResult, filter?: (n: NodeEntity) => boolean): CGraph {
   const nodes = d.nodes(factoryId);
   const edges = [...d.edges(factoryId).values()];
-  const inSel = (n: NodeEntity | undefined) => !!n && n.kind !== 'note' && (!filter || filter(n) || PASS.has(n.kind));
+  const through = throughStores(nodes, edges);
   const groups = new Map<string, CGroup>();
   const gOf = new Map<string, string>();
   const clockMaps = new Map<string, Map<number, number>>();
   for (const n of nodes.values()) {
-    if (!inSel(n) || PASS.has(n.kind)) continue;
-    const { key, kind } = groupKey(n);
+    if (n.kind === 'note' || PASS.has(n.kind) || (filter && !filter(n))) continue;
+    const r = res.nodes.get(n.id);
+    let { key, kind } = groupKey(n);
+    let item = n.item;
+    if (isStore(n)) {
+      // Lager mit gleichem Inhalt und gleichem Schild zusammenfassen, Zwischen- und Endlager getrennt
+      const items = Object.keys(r?.in || {}).filter((k) => r!.in[k] > 1e-6).sort();
+      key = `c:${nodeBuilding(n) || ''}:${through.has(n.id) ? 1 : 0}:${items.join(',')}:${n.label || ''}`;
+      kind = 'storage';
+      item = items.length === 1 ? items[0] : undefined;
+    }
     let g = groups.get(key);
     if (!g) {
-      g = { key, kind, nodes: [], recipe: n.recipe, building: nodeBuilding(n), item: n.item, label: n.label, clocks: [], count: 0, eff: 0, issues: 0, in: {}, out: {}, col: 0, x: 0, y: 0, h: 50 };
+      g = { key, kind, nodes: [], recipe: n.recipe, building: nodeBuilding(n), item, label: n.label, clocks: [], count: 0, eff: 0, issues: 0, in: {}, out: {}, col: 0, x: 0, y: 0, h: 50 };
       groups.set(key, g);
       clockMaps.set(key, new Map());
     }
-    const r = res.nodes.get(n.id);
     const cnt = Math.max(1, n.count || 1);
     g.nodes.push(n.id);
     g.count += cnt;
@@ -116,7 +143,13 @@ export function compactGraph(d: Doc, factoryId: string, res: SimResult, filter?:
   }
   const linkMap = new Map<string, CLink>();
   const push = (from: string, to: string, item: string, v: number) => {
-    if (from === to || v <= 1e-9) return;
+    if (v <= 1e-9) return;
+    if (from === to) {
+      // Lager hintereinander: was im Kasten bleibt, nicht doppelt zählen
+      const g = groups.get(from)!;
+      if (g.kind === 'storage') for (const r of [g.in, g.out]) { r[item] = (r[item] || 0) - v; if (r[item] < 1e-6) delete r[item]; }
+      return;
+    }
     const k = `${from}|${to}|${item}`;
     const l = linkMap.get(k);
     if (l) l.rate += v; else linkMap.set(k, { from, to, item, rate: v, y1: 0, y2: 0, way: [], label: { x: 0, y: 0, w: 0 } });
@@ -125,7 +158,7 @@ export function compactGraph(d: Doc, factoryId: string, res: SimResult, filter?:
     const g = gOf.get(at);
     if (g) { push(src, g, item, v); return; }
     const n = nodes.get(at);
-    if (!n || !PASS.has(n.kind) || depth > 80) return;
+    if (!n || !(PASS.has(n.kind) || isStore(n)) || depth > 80) return;
     const os = (outs.get(at) || []).filter((o) => (o.items[item] || 0) > 1e-9);
     const tot = os.reduce((s, o) => s + o.items[item], 0);
     for (const o of os) follow(src, o.to, item, (v * o.items[item]) / tot, depth + 1);
@@ -187,7 +220,7 @@ function layout(groups: CGroup[], links: CLink[]): { w: number; h: number } {
   }
   // Ausgänge ganz nach rechts, Quellen direkt vor ihren ersten Abnehmer
   const maxC = Math.max(0, ...col.values());
-  for (const g of groups) if ((g.kind === 'sink' || g.kind === 'byproduct' || g.kind === 'awesome' || g.kind === 'depot') && !(succ.get(g.key) || []).length) col.set(g.key, maxC);
+  for (const g of groups) if ((g.kind === 'sink' || g.kind === 'byproduct' || g.kind === 'awesome' || g.kind === 'depot' || g.kind === 'storage') && !(succ.get(g.key) || []).length) col.set(g.key, maxC);
   for (const g of groups) {
     if ((pred.get(g.key) || []).length) continue;
     const ss = (succ.get(g.key) || []).map((s) => col.get(s)!);
@@ -322,4 +355,4 @@ function layout(groups: CGroup[], links: CLink[]): { w: number; h: number } {
   return { w: colX(maxC) + BOX_W, h: H };
 }
 
-const rank = (g: CGroup) => ({ source: 0, extractor: 1, station: 2, other: 3, generator: 4, machine: 5, awesome: 6, depot: 7, byproduct: 8, sink: 9 } as Record<GroupKind, number>)[g.kind];
+const rank = (g: CGroup) => ({ source: 0, extractor: 1, station: 2, other: 3, generator: 4, machine: 5, awesome: 6, storage: 7, depot: 8, byproduct: 9, sink: 10 } as Record<GroupKind, number>)[g.kind];
