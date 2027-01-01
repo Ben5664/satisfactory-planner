@@ -12,13 +12,16 @@ let s: Storage;
 beforeEach(() => { s = new Store() as unknown as Storage; });
 
 describe('Neuigkeiten', () => {
-  it('Tage absteigend, gültig und ohne Doppelte; Texte in beiden Sprachen', () => {
+  it('Tage und Uhrzeiten absteigend, gültig und ohne Doppelte; Texte in beiden Sprachen', () => {
     const dates = NEWS.map((d) => d.date);
     expect(dates).toEqual([...new Set(dates)].sort().reverse());
     for (const d of NEWS) {
       expect(new Date(d.date + 'T12:00Z').toISOString().slice(0, 10)).toBe(d.date);
       expect(d.items.length).toBeGreaterThan(0);
       expect(new Set(d.items.map((i) => i.de[0])).size).toBe(d.items.length);
+      const times = d.items.map((i) => i.at);
+      expect(times).toEqual([...times].sort().reverse());
+      for (const i of d.items) { expect(i.at).toMatch(/^([01]\d|2[0-3]):[0-5]\d$/); expect(i.by.trim()).not.toBe(''); }
       for (const i of d.items) for (const x of [...i.de, ...i.en]) expect(x.trim()).not.toBe('');
     }
   });
