@@ -1,4 +1,4 @@
-import { BUILDINGS, ITEMS, RECIPES, GENERATORS, CRAFTABLE_ITEMS, buildingName, itemName, recipeName, buildingUnlocked, getLang, type RecipeDef } from './data';
+import { BUILDINGS, ITEMS, RECIPES, GENERATORS, CRAFTABLE_ITEMS, buildingName, itemName, recipeName, buildingUnlocked, getLang, ALL_MILESTONES, type Milestones, type RecipeDef } from './data';
 
 /**
  * Strom als Planungsziel: Jede Kombination aus Generator und Brennstoff wird für den Planer zu einem
@@ -60,11 +60,11 @@ export function targetName(id: string): string {
   return `${getLang() === 'de' ? 'Strom' : 'Power'} · ${buildingName(building)} (${itemName(fuel)})`;
 }
 
-/** Alle Generator/Brennstoff-Kombinationen, die bei dieser Stufe gebaut werden können. */
-export function powerTargets(tier = 9): { id: string; building: string; fuel: string; recipe: RecipeDef }[] {
+/** Alle Generator/Brennstoff-Kombinationen, die mit diesen Meilensteinen gebaut werden können. */
+export function powerTargets(ms: Milestones = ALL_MILESTONES): { id: string; building: string; fuel: string; recipe: RecipeDef }[] {
   const res: { id: string; building: string; fuel: string; recipe: RecipeDef }[] = [];
   for (const b of GENERATORS) {
-    if (!buildingUnlocked(b, tier)) continue;
+    if (!buildingUnlocked(b, ms)) continue;
     for (const fuel of BUILDINGS[b].fuel || []) {
       if (!CRAFTABLE_ITEMS.includes(fuel)) continue; // z. B. Blätter und Holz: nur von Hand sammelbar
       const recipe = genRecipe(genRecipeId(b, fuel));

@@ -8,7 +8,8 @@ import { t } from '../i18n';
 import { parseSft, type SftPlan } from '../game/sftImport';
 import { buildFromPlan, LINE_COLORS, newLine } from '../game/layout';
 import { belowExisting } from '../game/hub';
-import { fmt, itemName, recipeUnlocked, unlockSet, maxBelt, maxPipe, MAX_TIER, RECIPES } from '../game/data';
+import { fmt, itemName, recipeUnlocked, unlockSet, maxBelt, maxPipe, RECIPES } from '../game/data';
+import { worldMilestones } from '../game/progress';
 import { STATUSES, STATUS_STYLE, statusLabel } from './factoryStatus';
 import { canvasRef } from './CanvasPane';
 
@@ -24,7 +25,7 @@ export function SftImportDialog() {
   const [takeAlts, setTakeAlts] = useState(true);
   const [asLine, setAsLine] = useState(true);
   const set = doc.settings();
-  const tier = set.tier ?? MAX_TIER;
+  const ms = worldMilestones(doc);
 
   const load = async (f: File) => {
     setErr(''); setPlans(null);
@@ -38,7 +39,7 @@ export function SftImportDialog() {
   const chosen = plans ? [...sel].sort((a, b) => a - b).map((i) => plans[i]).filter((p) => p.plan.ok) : [];
   // Rezepte, die in dieser Welt (noch) nicht freigeschaltet sind – mit übernommenen Alternativen
   const unlocked = unlockSet({ ...set, alts: takeAlts ? [...new Set([...set.alts, ...chosen.flatMap((p) => p.recipes.filter((r) => RECIPES[r]?.alt))])] : set.alts });
-  const locked = (p: SftPlan) => p.recipes.filter((r) => !recipeUnlocked(r, tier, unlocked));
+  const locked = (p: SftPlan) => p.recipes.filter((r) => !recipeUnlocked(r, ms, unlocked));
 
   const run = () => {
     if (!chosen.length || doc.readOnly) return;
@@ -65,7 +66,7 @@ export function SftImportDialog() {
         const at = belowExisting(doc, fid!);
         const { nodes, edges } = buildFromPlan(p.plan, {
           factoryId: fid!, lineId: line?.id ?? null, maxClock: p.maxClock, originX: at.x, originY: at.y,
-          targets: p.targets, beltMax: maxBelt(tier), pipeMax: maxPipe(tier), tier,
+          targets: p.targets, beltMax: maxBelt(ms), pipeMax: maxPipe(ms), ms,
         });
         doc.commit([...nodes, ...edges].map((e) => ({ t: 'put' as const, e })));
         ids.push(...nodes.map((n) => n.id));

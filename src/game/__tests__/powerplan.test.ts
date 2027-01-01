@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { milestonesUpTo } from '../data';
 import { solvePlan } from '../solver';
 import { buildFromPlan } from '../layout';
 import { simulate } from '../sim';
@@ -7,9 +8,9 @@ import { powerItem, powerTargets, genRecipe, genRecipeId } from '../power';
 const ALL = new Set<string>();
 
 function run(item: string, mw: number, opts: { beltMax?: number; pipeMax?: number; tier?: number; alts?: Set<string> } = {}) {
-  const plan = solvePlan({ targets: [{ item, rate: mw }], inputs: [], alts: opts.alts ?? ALL, objective: 'resources', tier: opts.tier });
+  const plan = solvePlan({ targets: [{ item, rate: mw }], inputs: [], alts: opts.alts ?? ALL, objective: 'resources', ms: opts.tier === undefined ? undefined : milestonesUpTo(opts.tier) });
   expect(plan.ok, plan.message).toBe(true);
-  const { nodes, edges } = buildFromPlan(plan, { factoryId: 'f', lineId: null, maxClock: 1, originX: 0, originY: 0, targets: [{ item, rate: mw }], beltMax: opts.beltMax ?? 6, pipeMax: opts.pipeMax ?? 2, tier: opts.tier });
+  const { nodes, edges } = buildFromPlan(plan, { factoryId: 'f', lineId: null, maxClock: 1, originX: 0, originY: 0, targets: [{ item, rate: mw }], beltMax: opts.beltMax ?? 6, pipeMax: opts.pipeMax ?? 2, ms: opts.tier === undefined ? undefined : milestonesUpTo(opts.tier) });
   const r = simulate(new Map(nodes.map((n) => [n.id, n])), new Map(edges.map((e) => [e.id, e])), { blockOut: true, extIn: false });
   return { plan, nodes, edges, r };
 }
@@ -30,7 +31,7 @@ describe('Strom als Planungsziel', () => {
     const ids = powerTargets().map((p) => p.fuel);
     expect(ids).toContain('Desc_CompactedCoal_C');
     expect(ids).not.toContain('Desc_Leaves_C');
-    expect(powerTargets(2).length).toBeLessThan(powerTargets(9).length);
+    expect(powerTargets(milestonesUpTo(2)).length).toBeLessThan(powerTargets(milestonesUpTo(9)).length);
   });
 
   it('600 MW aus Kohle: 8 Kohlegeneratoren, 120 Kohle, 360 Wasser, läuft zu 100 %', () => {
@@ -69,7 +70,7 @@ describe('Strom als Planungsziel', () => {
   });
 
   it('gesperrter Generator wird gemeldet', () => {
-    const plan = solvePlan({ targets: [{ item: powerItem('Desc_GeneratorNuclear_C', 'Desc_NuclearFuelRod_C'), rate: 2500 }], inputs: [], alts: ALL, objective: 'resources', tier: 3 });
+    const plan = solvePlan({ targets: [{ item: powerItem('Desc_GeneratorNuclear_C', 'Desc_NuclearFuelRod_C'), rate: 2500 }], inputs: [], alts: ALL, objective: 'resources', ms: milestonesUpTo(3) });
     expect(plan.ok).toBe(false);
   });
 });

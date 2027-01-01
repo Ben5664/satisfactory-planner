@@ -1,7 +1,8 @@
 import { doc } from '../model/doc';
 import type { EdgeEntity, FactoryEntity, LineEntity, NodeEntity, TemplateEntity } from '../model/types';
 import { uid } from '../model/types';
-import { BUILDINGS, FOUNDATION, RECIPES, extractRate, fmt, itemColor, itemName, recipeName, buildingName, getLang, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER } from '../game/data';
+import { BUILDINGS, FOUNDATION, RECIPES, extractRate, fmt, itemColor, itemName, recipeName, buildingName, getLang, BELTS, PIPES, maxBelt, maxPipe } from '../game/data';
+import { worldMilestones } from '../game/progress';
 import { factoryResult, factoryDocks } from '../game/calc';
 import { stopsAt } from '../ui/trainActions';
 import { attachGestures } from './gestures';
@@ -897,7 +898,7 @@ export class FactoryCanvas {
   }
 
   private clampTier(tier: number, fluid: boolean) {
-    const max = fluid ? maxPipe(doc.settings().tier ?? MAX_TIER) : maxBelt(doc.settings().tier ?? MAX_TIER);
+    const max = fluid ? maxPipe(worldMilestones(doc)) : maxBelt(worldMilestones(doc));
     return Math.max(1, Math.min(tier, max));
   }
 

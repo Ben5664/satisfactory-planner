@@ -4,16 +4,16 @@ export interface ItemDef { n: string; de: string; liq: boolean; sink: number; e:
 export interface RecipeDef {
   n: string; de: string; alt: boolean; t: number;
   in: [string, number][]; out: [string, number][]; b: string; vp?: [number, number];
-  /** Freischaltstufe (Meilenstein) bei Standardrezepten */
-  u?: number;
+  /** Freischaltstufe bei Standardrezepten und der Meilenstein dazu (fehlt bei Stufe 0) */
+  u?: number; m?: string;
 }
 export interface BuildingDef {
   n: string; de: string; p: number; w: number; l: number;
   k: 'machine' | 'extractor' | 'generator' | 'sink' | 'logistic' | 'pressurizer' | 'transport'; sl: number;
   /** Anschlüsse: Band rein, Rohr rein, Band raus, Rohr raus */
   io: [number, number, number, number];
-  /** Freischaltstufe */
-  u: number;
+  /** Freischaltstufe und der Meilenstein dazu (fehlt bei Stufe 0) */
+  u: number; m?: string;
   gen?: number; fuel?: string[]; water?: number; rate?: number; res?: string[];
   /** Baukosten je Stück */
   c?: [string, number][];
@@ -26,8 +26,9 @@ interface GameData {
   buildings: Record<string, BuildingDef>;
   resources: string[];
   limits: Record<string, number>;
-  beltUnlock: number[];
-  pipeUnlock: number[];
+  /** Meilenstein je Band- und Rohrstufe (null = von Anfang an) */
+  beltUnlock: (string | null)[];
+  pipeUnlock: (string | null)[];
   mam: ResearchDef[];
   /** Kosten je Stufe für Bänder, Förderlifte und Rohre (je Kosteneinheit, siehe build.ts) */
   buildCost: Record<'belt' | 'lift' | 'pipe', [string, number][][]>;
@@ -37,10 +38,10 @@ interface GameData {
 }
 /**
  * M.A.M.-Forschung, die Rezepte oder Gebäude des Planers freischaltet. tree: Forschungsbaum (Caterium, Quartz …),
- * r: Rezepte, b: Gebäude, mt: Rezepte, die zusätzlich ein Meilenstein ab dieser Stufe freischaltet.
+ * r: Rezepte, b: Gebäude, mt: Rezepte, die zusätzlich dieser Meilenstein freischaltet.
  */
 export interface ResearchDef {
-  id: string; tree: string; n: string; r: string[]; b: string[]; mt?: Record<string, number>;
+  id: string; tree: string; n: string; r: string[]; b: string[]; mt?: Record<string, string>;
   /** Ausbau des Dimensionalen Depots (schaltet nichts frei): Hochladen je Minute bzw. Stapel je Item, mit deutschem Namen */
   depot?: { rate?: number; stacks?: number }; de?: string;
 }
@@ -90,10 +91,19 @@ export const BELTS = [60, 120, 270, 480, 780, 1200];
 export const PIPES = [300, 600];
 export const MAX_TIER = 9;
 
-/** Höchste freigeschaltete Band-/Rohrstufe (1-basiert) bei einer Meilensteinstufe. */
-export const maxBelt = (tier: number) => Math.max(1, GAME.beltUnlock.filter((u) => u <= tier).length);
-export const maxPipe = (tier: number) => Math.max(1, GAME.pipeUnlock.filter((u) => u <= tier).length);
-export const buildingUnlocked = (id: string, tier: number) => (BUILDINGS[id]?.u ?? 0) <= tier;
+/** Erledigte Meilensteine (Kennungen). Der Stand einer Welt kommt aus game/progress.ts. */
+export type Milestones = ReadonlySet<string>;
+export const MILESTONE: Record<string, GameData['milestones'][number]> = Object.fromEntries(GAME.milestones.map((m) => [m.id, m]));
+/** Alle Meilensteine bis zu dieser Stufe */
+export const milestonesUpTo = (tier: number): Milestones => new Set(GAME.milestones.filter((m) => m.tier <= tier).map((m) => m.id));
+export const ALL_MILESTONES = milestonesUpTo(MAX_TIER);
+export const milestoneName = (id: string) => { const m = MILESTONE[id]; return m ? (lang === 'de' ? m.de : m.n) : id; };
+
+/** Höchste freigeschaltete Band-/Rohrstufe (1-basiert) */
+const highest = (by: (string | null)[], ms: Milestones) => by.reduce((a, m, i) => (!m || ms.has(m) ? i + 1 : a), 1);
+export const maxBelt = (ms: Milestones) => highest(GAME.beltUnlock, ms);
+export const maxPipe = (ms: Milestones) => highest(GAME.pipeUnlock, ms);
+export const buildingUnlocked = (id: string, ms: Milestones) => { const m = BUILDINGS[id]?.m; return !m || ms.has(m); };
 
 /**
  * M.A.M.-Forschung: im Spiel nicht an einen Meilenstein gebunden, sondern einzeln erforscht. Rezepte und Gebäude
@@ -113,19 +123,21 @@ export function unlockSet(s: { alts: string[]; research?: string[] }): Set<strin
   for (const x of s.research || []) if (MAM_BUILDING[x]) set.add(MAM_BUILDING[x]);
   return set;
 }
-/** Gebäude in dieser Welt baubar? Stufe reicht und – bei M.A.M.-Gebäuden – erforscht. */
-export const buildingAvailable = (id: string, tier: number, unlocked: Set<string>) =>
-  buildingUnlocked(id, tier) && (!MAM_BUILDING[id] || unlocked.has(MAM_BUILDING[id]));
+/** Gebäude in dieser Welt baubar? Meilenstein erledigt und – bei M.A.M.-Gebäuden – erforscht. */
+export const buildingAvailable = (id: string, ms: Milestones, unlocked: Set<string>) =>
+  buildingUnlocked(id, ms) && (!MAM_BUILDING[id] || unlocked.has(MAM_BUILDING[id]));
 /** unlocked: Alternativrezepte und Forschungen der Welt (unlockSet) */
-export function recipeUnlocked(id: string, tier: number, unlocked: Set<string>): boolean {
+export function recipeUnlocked(id: string, ms: Milestones, unlocked: Set<string>): boolean {
   const r = RECIPES[id];
   if (!r) return false;
+  if (!buildingUnlocked(r.b, ms)) return false;
   const rid = MAM_RECIPE[id];
   if (rid) {
     const mt = MAM.find((m) => m.id === rid)?.mt?.[id];
-    if (!unlocked.has(rid) && !unlocked.has(id) && !(mt !== undefined && tier >= mt)) return false;
+    if (mt && ms.has(mt)) return true;
+    if (!unlocked.has(rid) && !unlocked.has(id)) return false;
   } else if (r.alt && !unlocked.has(id)) return false;
-  return (r.u ?? 0) <= tier && buildingUnlocked(r.b, tier);
+  return !r.m || ms.has(r.m);
 }
 export const isFluid = (item?: string) => !!(item && ITEMS[item]?.liq);
 
@@ -134,11 +146,11 @@ export const isFluid = (item?: string) => !!(item && ITEMS[item]?.liq);
  * Feste Stoffe: höchster freigeschalteter Miner (oder `prefer`), Wasser: Wasserextraktor,
  * Öl: Ölpumpe, Stickstoff: Quellenextraktor.
  */
-export function extractorFor(item: string, tier = MAX_TIER, prefer?: string): string | undefined {
+export function extractorFor(item: string, ms: Milestones = ALL_MILESTONES, prefer?: string): string | undefined {
   const ok = EXTRACTORS.filter((b) => BUILDINGS[b].res?.includes(item));
   if (!ok.length) return undefined;
   if (prefer && ok.includes(prefer)) return prefer;
-  const unlocked = ok.filter((b) => buildingUnlocked(b, tier));
+  const unlocked = ok.filter((b) => buildingUnlocked(b, ms));
   const pool = unlocked.length ? unlocked : ok;
   const nonWell = pool.filter((b) => !BUILDINGS[b].well);
   const cand = nonWell.length ? nonWell : pool;

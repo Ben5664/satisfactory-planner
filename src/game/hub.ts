@@ -1,4 +1,4 @@
-import { ITEMS, isFluid, itemName, maxBelt, FOUNDATION } from './data';
+import { ITEMS, isFluid, itemName, maxBelt, buildingUnlocked, FOUNDATION, type Milestones } from './data';
 import { footprint, SMART_SPLITTER, AWESOME, MERGER } from './geometry';
 import { uid, type EdgeEntity, type FactoryEntity, type FactoryLinkEntity, type NodeEntity } from '../model/types';
 import type { SimResult } from './sim';
@@ -36,13 +36,13 @@ export const hubMode = (f?: { hub?: boolean; hubMode?: HubMode }): HubMode => f?
 export const CONTAINER_SLOTS: Record<string, number> = { Desc_StorageContainerMk1_C: 24, Desc_StorageContainerMk2_C: 48 };
 /** Höchstens so viele Container in einer Reihe */
 export const MAX_CHAIN = 20;
-export const hubContainer = (tier: number) => (tier >= 4 ? 'Desc_StorageContainerMk2_C' : 'Desc_StorageContainerMk1_C');
+export const hubContainer = (ms: Milestones) => (buildingUnlocked('Desc_StorageContainerMk2_C', ms) ? 'Desc_StorageContainerMk2_C' : 'Desc_StorageContainerMk1_C');
 /** Fassungsvermögen eines Containers in Stück für ein Item */
 export const containerCap = (building: string, item: string) => (CONTAINER_SLOTS[building] ?? 24) * (ITEMS[item]?.st || 100);
 /** Container für eine gewünschte Laufzeit (Stunden) bei rate/min, mindestens 1, höchstens MAX_CHAIN */
-export function containersFor(item: string, rate: number, hours: number, tier: number): number {
+export function containersFor(item: string, rate: number, hours: number, ms: Milestones): number {
   if (!(rate > 0) || !(hours > 0)) return 1;
-  return Math.max(1, Math.min(MAX_CHAIN, Math.ceil((rate * 60 * hours) / containerCap(hubContainer(tier), item) - 1e-9)));
+  return Math.max(1, Math.min(MAX_CHAIN, Math.ceil((rate * 60 * hours) / containerCap(hubContainer(ms), item) - 1e-9)));
 }
 
 export interface HubOptions {
@@ -52,9 +52,9 @@ export interface HubOptions {
   /** Endlager: Container je Item (fehlt = 1) */
   boxes?: Record<string, number>;
   items: string[];
-  /** Freischaltstufe der Welt */
-  tier: number;
-  /** Überschuss in den AWESOME-Schredder (braucht Stufe 2 und den Intelligenten Splitter) */
+  /** Erledigte Meilensteine der Welt */
+  ms: Milestones;
+  /** Überschuss in den AWESOME-Schredder (braucht dessen Meilenstein und den Intelligenten Splitter) */
   overflow: boolean;
   /** Intelligenter Splitter erforscht (M.A.M.); ohne ihn gibt es keinen Überlauf, das Lager puffert nur */
   smart?: boolean;
@@ -69,12 +69,12 @@ export const sinkable = (it: string) => (ITEMS[it]?.sink ?? 0) > 0;
 export function buildHub(o: HubOptions): { nodes: NodeEntity[]; edges: EdgeEntity[] } {
   const nodes: NodeEntity[] = [];
   const edges: EdgeEntity[] = [];
-  const tier = Math.max(1, maxBelt(o.tier));
+  const tier = Math.max(1, maxBelt(o.ms));
   const x0 = o.originX ?? 0;
   let y = o.originY ?? 0;
-  const container = hubContainer(o.tier);
+  const container = hubContainer(o.ms);
   const store = (o.mode ?? 'store') === 'store';
-  const overflowOk = o.overflow && o.tier >= 2 && o.smart !== false;
+  const overflowOk = o.overflow && buildingUnlocked(AWESOME, o.ms) && o.smart !== false;
   const mk = (q: Partial<NodeEntity> & Pick<NodeEntity, 'kind'>): NodeEntity => {
     const n: NodeEntity = { id: uid(), type: 'node', factoryId: o.factoryId, v: 0, clock: 1, sloops: 0, x: 0, y: 0, ...q };
     nodes.push(n);

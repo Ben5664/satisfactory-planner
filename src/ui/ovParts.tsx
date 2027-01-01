@@ -44,17 +44,17 @@ export const StatusMark = ({ f }: { f: FactoryEntity }) => f.status
   ? <i className="ov-mark" style={{ color: STATUS_STYLE[f.status].col, background: STATUS_STYLE[f.status].bg }} title={`${statusLabel(f.status)}: ${statusHint(f.status)}`}>{STATUS_STYLE[f.status].icon}</i>
   : <i className="ov-mark" title={t('stNone')}>–</i>;
 
-/** Zeile, die sich aufklappen lässt. `cls` bestimmt die Spalten. */
-export function Row({ id, cls, dim, head, children }: { id: string; cls: string; dim?: boolean; head: ReactNode; children: () => ReactNode }) {
+/** Zeile, die sich aufklappen lässt. `cls` bestimmt die Spalten, `side` steht links neben der Zeile (eigener Haken). */
+export function Row({ id, cls, dim, side, head, children }: { id: string; cls: string; dim?: boolean; side?: ReactNode; head: ReactNode; children: () => ReactNode }) {
   const open = useOverview((s) => s.open === id);
   const ref = useRef<HTMLDivElement>(null);
   // Von einer Kachel oder aus einem anderen Bereich hierher gesprungen: Zeile ins Bild holen
   useEffect(() => { if (useOverview.getState().open === id) ref.current?.scrollIntoView({ block: 'nearest' }); }, [id]);
   return (
     <div ref={ref} className={'ov-row' + (open ? ' open' : '')}>
-      <button className={'ov-sum ' + cls + (dim ? ' dim' : '')} title={dim ? t('notCounted') : undefined} aria-expanded={open} onClick={() => useOverview.getState().set({ open: open ? null : id })}>
+      <div className={side ? 'ov-side' : undefined}>{side}<button className={'ov-sum ' + cls + (dim ? ' dim' : '')} title={dim ? t('notCounted') : undefined} aria-expanded={open} onClick={() => useOverview.getState().set({ open: open ? null : id })}>
         {head}<Icon name="chevD" className="ov-chev" />
-      </button>
+      </button></div>
       {open && <div className="ov-det">{children()}</div>}
     </div>
   );

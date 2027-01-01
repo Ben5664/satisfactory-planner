@@ -13,14 +13,13 @@ import { fmt, itemName, buildingName } from '../game/data';
 import { IssueList } from './Inspector';
 import { Chips, Empty, Facts, Filter, Group, OpenPlan, Part, Row, Search, Sort, StatusMark, byRate, goTab } from './ovParts';
 import { BuildSection } from './BuildSection';
-import { GoalsSection } from './GoalsSection';
 
 /**
  * Übersicht: Die Startseite zeigt je Thema eine Kachel, die Einzelheiten stehen in eigenen Bereichen. Listen zeigen eine
  * Zeile je Eintrag, alles Weitere klappt beim Antippen auf.
  */
 
-const TAB_LABEL: Record<OvTab, TKey> = { home: 'ovHome', factories: 'factories', lines: 'ovLines', items: 'ovItems', issues: 'issues', buildings: 'machineList', build: 'ovBuild', goals: 'ovGoals' };
+const TAB_LABEL: Record<OvTab, TKey> = { home: 'ovHome', factories: 'factories', lines: 'ovLines', items: 'ovItems', issues: 'issues', buildings: 'machineList', build: 'ovBuild' };
 const mw = (v: number) => `${fmt(v)} MW`;
 const signed = (v: number) => (v > 0 ? '+' : v < 0 ? '−' : '±') + fmt(Math.abs(v));
 const allInputs = (s: GroupStats) => mergeRates({ ...s.inputs }, s.raw);
@@ -62,7 +61,6 @@ export function Overview() {
       {tab === 'issues' && <Issues w={w} />}
       {tab === 'buildings' && <Buildings w={w} />}
       {tab === 'build' && <BuildSection w={w} />}
-      {tab === 'goals' && <GoalsSection w={w} />}
     </div>
   );
 }

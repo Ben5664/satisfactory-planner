@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { simulate } from '../sim';
 import { LiveSim } from '../live';
 import { ports, footprint } from '../geometry';
-import { BUILDINGS, buildingAvailable, unlockSet } from '../data';
+import { BUILDINGS, buildingAvailable, unlockSet, milestonesUpTo } from '../data';
 import { depotCap, depotSpec } from '../depot';
 import type { EdgeEntity, NodeEntity } from '../../model/types';
 
@@ -22,8 +22,8 @@ describe('Hochlader für das Dimensionale Depot', () => {
   });
 
   it('erst nach der M.A.M.-Forschung verfügbar', () => {
-    expect(buildingAvailable(B, 9, unlockSet({ alts: [] }))).toBe(false);
-    expect(buildingAvailable(B, 9, unlockSet({ alts: [], research: [R('Storage')] }))).toBe(true);
+    expect(buildingAvailable(B, milestonesUpTo(9), unlockSet({ alts: [] }))).toBe(false);
+    expect(buildingAvailable(B, milestonesUpTo(9), unlockSet({ alts: [], research: [R('Storage')] }))).toBe(true);
   });
 
   it('Ausbau-Forschungen bestimmen Tempo und Platz', () => {

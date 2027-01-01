@@ -2,11 +2,11 @@ import { describe, it, expect } from 'vitest';
 import { solvePlan, recipeChoices, type PlanRequest } from '../solver';
 import { buildFromPlan } from '../layout';
 import { simulate } from '../sim';
-import { RECIPES } from '../data';
+import { RECIPES, milestonesUpTo } from '../data';
 
 const INGOT = 'Desc_IronIngot_C', SCREW = 'Desc_IronScrew_C', RIP = 'Desc_IronPlateReinforced_C', WATER = 'Desc_Water_C';
 const ALL_ALTS = new Set(Object.keys(RECIPES).filter((r) => RECIPES[r].alt));
-const req = (p: Partial<PlanRequest> = {}): PlanRequest => ({ targets: [{ item: RIP, rate: 10 }], inputs: [], alts: ALL_ALTS, objective: 'resources', tier: 9, ...p });
+const req = (p: Partial<PlanRequest> = {}): PlanRequest => ({ targets: [{ item: RIP, rate: 10 }], inputs: [], alts: ALL_ALTS, objective: 'resources', ms: milestonesUpTo(9), ...p });
 const standard = (r: PlanRequest, item: string) => recipeChoices(r, item).find((id) => !RECIPES[id].alt)!;
 /** Rezepte im Plan mit diesem Hauptprodukt */
 const making = (r: ReturnType<typeof solvePlan>, item: string) => r.recipes.map((x) => x.recipe).filter((id) => RECIPES[id].out[0][0] === item);
@@ -63,7 +63,7 @@ describe('Planer: Rezept von Hand wählen', () => {
   });
   it('gebaut wie gerechnet', () => {
     const plan = solvePlan(req({ chosen: { [INGOT]: standard(req(), INGOT), [SCREW]: standard(req(), SCREW) } }));
-    const { nodes, edges } = buildFromPlan(plan, { factoryId: 'f', lineId: null, maxClock: 1, originX: 0, originY: 0, targets: plan.targets!, beltMax: 6, pipeMax: 2, tier: 9 });
+    const { nodes, edges } = buildFromPlan(plan, { factoryId: 'f', lineId: null, maxClock: 1, originX: 0, originY: 0, targets: plan.targets!, beltMax: 6, pipeMax: 2, ms: milestonesUpTo(9) });
     const r = simulate(new Map(nodes.map((n) => [n.id, n])), new Map(edges.map((e) => [e.id, e])), { blockOut: true, extIn: false });
     const got = nodes.filter((n) => n.kind === 'sink' && n.item === RIP && n.label === 'target').reduce((s, n) => s + (r.nodes.get(n.id)!.in[RIP] || 0), 0);
     expect(got).toBeCloseTo(10, 1);

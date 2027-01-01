@@ -1,5 +1,5 @@
 import solver from 'javascript-lp-solver';
-import { GAME, ITEMS, RECIPES, PRODUCERS, RESOURCES, MAM_RECIPE, recipeUnlocked, buildingUnlocked, itemName, fmt, type RecipeDef } from './data';
+import { GAME, ITEMS, RECIPES, PRODUCERS, RESOURCES, MAM_RECIPE, recipeUnlocked, buildingUnlocked, itemName, fmt, type Milestones, type RecipeDef } from './data';
 import { isPowerItem, genRecipe, genRecipeFor, parsePowerItem, targetName, WATER } from './power';
 
 export interface PlanTarget {
@@ -34,8 +34,8 @@ export interface PlanRequest {
   objective: 'resources' | 'power' | 'buildings';
   /** Rohstoffe, die nicht abgebaut werden dürfen (nur über inputs) */
   noMining?: Set<string>;
-  /** Höchste freigeschaltete Meilensteinstufe (Gebäude und Standardrezepte darüber sind gesperrt) */
-  tier?: number;
+  /** Erledigte Meilensteine (was andere freischalten, ist gesperrt); fehlt = alles erlaubt */
+  ms?: Milestones;
   /**
    * Inputs sind knapp: möglichst wenig davon verbrauchen (statt sie bevorzugt zu nutzen).
    * Mit soft darf die angegebene Menge überschritten werden; das Zuviel steht in inputsExtra.
@@ -89,7 +89,7 @@ function recipeAllowed(req: PlanRequest, id: string): boolean {
   const r = RECIPES[id];
   if (!r || (r.alt && !MAM_RECIPE[id] && !req.alts.has(id))) return false;
   if (req.blocked?.has(id)) return false;
-  if (req.tier !== undefined && !recipeUnlocked(id, req.tier, req.alts)) return false;
+  if (req.ms && !recipeUnlocked(id, req.ms, req.alts)) return false;
   // Angegebene Vorkommen sind die Grenze: nicht über den Konverter aus beliebig viel anderem Rohstoff umgehen
   return !(req.nodes && req.mineOthers && req.nodes[r.out[0][0]]);
 }
@@ -150,7 +150,7 @@ function buildModel(req: Step, targetMap: Record<string, number>): Model | PlanR
     const id = genRecipeFor(it);
     const r = genRecipe(id);
     if (!r) return fail('Unbekannter Generator oder Brennstoff');
-    if (req.tier !== undefined && !buildingUnlocked(r.b, req.tier)) return fail('Dieser Generator ist auf der gewählten Meilensteinstufe noch nicht freigeschaltet.');
+    if (req.ms && !buildingUnlocked(r.b, req.ms)) return fail('Dieser Generator ist noch nicht freigeschaltet: Sein Meilenstein ist nicht abgehakt.');
     addRecipe(id, r);
   }
   for (const res of RESOURCES) {

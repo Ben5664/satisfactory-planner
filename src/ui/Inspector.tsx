@@ -12,7 +12,8 @@ import { tk } from './useMobile';
 import { t, issueText, fmtDuration } from '../i18n';
 import { storageFill } from '../game/hub';
 import { depotCap, depotSpec } from '../game/depot';
-import { BUILDINGS, RECIPES, RESOURCES, fmt, itemName, buildingName, shardsFor, recipeName, BELTS, PIPES, maxBelt, maxPipe, MAX_TIER, extractorFor, extractRate, unlockSet } from '../game/data';
+import { BUILDINGS, RECIPES, RESOURCES, fmt, itemName, buildingName, shardsFor, recipeName, BELTS, PIPES, maxBelt, maxPipe, extractorFor, extractRate, unlockSet } from '../game/data';
+import { worldMilestones } from '../game/progress';
 import { factoryResult, groupStats, worldFlow, type GroupStats, type Rates } from '../game/calc';
 import type { Issue } from '../game/sim';
 import { nodeBuilding, ports, SMART_SPLITTER } from '../game/geometry';
@@ -310,8 +311,8 @@ function LinePanel({ l, factoryId }: { l: LineEntity; factoryId: string }) {
 }
 
 function TierButtons({ current, fluid, onPick }: { current: number | undefined; fluid: boolean; onPick(t: number): void }) {
-  const tier = doc.settings().tier ?? MAX_TIER;
-  const max = fluid ? maxPipe(tier) : maxBelt(tier);
+  const ms = worldMilestones(doc);
+  const max = fluid ? maxPipe(ms) : maxBelt(ms);
   const caps = fluid ? PIPES : BELTS;
   return (
     <div className="seg tiers">
@@ -380,7 +381,7 @@ function FactoryLinks({ n }: { n: NodeEntity }) {
 
 /** Rohstoff-Quelle (alte Pläne) in ein echtes Abbaugebäude auf einem normalen Vorkommen umwandeln. */
 function replaceByExtractor(n: NodeEntity) {
-  const b = extractorFor(n.item!, doc.settings().tier ?? MAX_TIER);
+  const b = extractorFor(n.item!, worldMilestones(doc));
   if (!b) return;
   const def = BUILDINGS[b];
   const per = extractRate(b, 'normal');
@@ -473,14 +474,14 @@ function NodeEditor({ n }: { n: NodeEntity }) {
       {n.kind === 'machine' && (
         <div className="field"><label>{t('recipe')}</label>
           <Picker key={n.id} disabled={ro} value={n.recipe} placeholder={t('chooseRecipe')} autoFocus={!n.recipe && !ro && !useUI.getState().place}
-            options={buildingRecipeOptions(n.building || b || '', alts, set.tier ?? MAX_TIER, n.recipe)} onChange={(recipe) => p({ recipe })} />
+            options={buildingRecipeOptions(n.building || b || '', alts, worldMilestones(doc), n.recipe)} onChange={(recipe) => p({ recipe })} />
           {n.recipe && <RecipeLine id={n.recipe} clock={n.clock ?? 1} />}
         </div>
       )}
       {n.kind === 'extractor' && (
         <>
           <div className="field"><label>{t('building')}</label>
-            <Picker disabled={ro} value={n.building} options={extractorOptions(set.tier ?? MAX_TIER)} onChange={(building) => p(withExtractor(building)(n))} />
+            <Picker disabled={ro} value={n.building} options={extractorOptions(worldMilestones(doc))} onChange={(building) => p(withExtractor(building)(n))} />
           </div>
           <div className="field"><label>{t('node')}</label>
             <Picker disabled={ro} value={n.item} options={resourceOptions(n.building!)} onChange={(item) => p({ item })} />

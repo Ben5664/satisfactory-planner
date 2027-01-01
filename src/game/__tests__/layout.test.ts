@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { solvePlan } from '../solver';
 import { buildFromPlan } from '../layout';
 import { simulate } from '../sim';
-import { RECIPES } from '../data';
+import { RECIPES, milestonesUpTo } from '../data';
 
 const ALL_ALTS = new Set(Object.keys(RECIPES).filter((r) => RECIPES[r].alt));
 
@@ -55,7 +55,7 @@ describe('Auto-Bau', () => {
   });
   it('setzt Miner auf Vorkommen mit gewählter Reinheit', () => {
     const plan = solvePlan({ targets: [{ item: 'Desc_IronPlate_C', rate: 300 }], inputs: [], alts: new Set(), objective: 'resources' });
-    const { nodes } = buildFromPlan(plan, { factoryId: 'f', lineId: null, maxClock: 1, originX: 0, originY: 0, targets: [{ item: 'Desc_IronPlate_C', rate: 300 }], beltMax: 6, pipeMax: 2, tier: 4, purity: 'pure' });
+    const { nodes } = buildFromPlan(plan, { factoryId: 'f', lineId: null, maxClock: 1, originX: 0, originY: 0, targets: [{ item: 'Desc_IronPlate_C', rate: 300 }], beltMax: 6, pipeMax: 2, ms: milestonesUpTo(4), purity: 'pure' });
     const ex = nodes.filter((n) => n.kind === 'extractor');
     // 450 Eisenerz/min, Miner Mk.2 auf reinem Vorkommen = 240/min → 2 Miner
     expect(ex.length).toBe(2);
