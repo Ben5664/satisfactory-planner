@@ -26,6 +26,8 @@ const n = (at: string, by: string, ai: string | null, de: NewsText, en: NewsText
 
 export const NEWS: NewsDay[] = [
   { date: '2027-01-01', items: [
+    n('21:17', 'Ben', OPUS_5_6, ['Lager in der Kompaktansicht', 'Lagercontainer und Flüssigkeitsspeicher erscheinen jetzt als eigener Kasten, zusammengefasst nach Inhalt.'],
+      ['Storage in the compact view', 'Storage containers and fluid buffers now have their own box, grouped by content.']),
     n('21:07', 'Ben', OPUS_5_6, ['Neuigkeiten kompakter', 'Die Seite ist übersichtlicher und zeigt zu jedem Eintrag Uhrzeit, Person und Co-Autor.'],
       ['Compact news', 'This page is tidier and shows time, person and co-author for every entry.']),
     n('21:00', 'Ben', OPUS_5_6, ['Neuigkeiten', 'Diese Seite zeigt, was sich am Planer geändert hat. Ein Punkt an „Welt & Team“ meldet neue Einträge.'],
