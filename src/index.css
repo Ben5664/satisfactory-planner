@@ -732,3 +732,9 @@ body.list-sorting, body.list-sorting * { cursor: grabbing !important; }
 .pack-res { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; margin: 10px 0; padding: 8px 10px; border: 1px solid var(--line); border-left: 3px solid var(--good); border-radius: var(--r); background: var(--panel2); font-size: 13px; }
 .pack-res.bad { border-left-color: var(--bad); }
 .pack-res > span { color: var(--text); flex: 1 1 200px; } .pack-res .btnrow { width: 100%; flex-wrap: wrap; }
+
+/* Rückfrage (AskDialog) */
+.ask { margin: auto; padding: 0; width: min(400px, calc(100vw - 32px)); color: var(--text); background: var(--panel); border: 1px solid var(--line2); border-top: 2px solid var(--accent); border-radius: var(--r); box-shadow: 0 20px 60px rgba(0,0,0,.6); }
+.ask::backdrop { background: rgba(5,6,8,.72); }
+.ask form { padding: 16px; } .ask p { margin: 0 0 14px; white-space: pre-line; overflow-wrap: anywhere; line-height: 1.45; } .ask input { width: 100%; margin-bottom: 12px; }
+.ask .btnrow { margin: 0; gap: 8px; } .ask .btnrow button { flex: 1; min-height: 40px; }

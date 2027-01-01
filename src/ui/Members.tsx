@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { askConfirm } from '../state/ask';
 import { Icon } from './Icon';
 import type { WorldInfo } from '../state/ui';
 import { t } from '../i18n';
@@ -31,7 +32,7 @@ export function Members({ w }: { w: WorldInfo }) {
               <select value={m.role} aria-label={t('role')} onChange={(e) => void run(() => setMemberRole(w.id, m.user_id, e.target.value))}>
                 <option value="editor">{t('editor')}</option><option value="viewer">{t('viewer')}</option>
               </select>
-              <button className="icon" title={t('memberRemove')} aria-label={`${t('memberRemove')}: ${nameOf(m)}`} onClick={() => { if (confirm(t('memberRemoveConfirm').replace('{name}', nameOf(m)))) void run(() => removeMember(w.id, m.user_id)); }}><Icon name="trash" /></button>
+              <button className="icon" title={t('memberRemove')} aria-label={`${t('memberRemove')}: ${nameOf(m)}`} onClick={async () => { if (await askConfirm(t('memberRemoveConfirm').replace('{name}', nameOf(m)), t('memberRemove'))) void run(() => removeMember(w.id, m.user_id)); }}><Icon name="trash" /></button>
             </> : <span className="muted">{t(m.role as 'owner')}</span>}
           </li>
         ))}
@@ -48,7 +49,7 @@ export function Members({ w }: { w: WorldInfo }) {
             <li key={c.code}>
               <span className="grow"><code>{c.code}</code><small className="muted block">{t(c.role)} · {worldDate(c.created_at)}</small></span>
               <button onClick={() => void navigator.clipboard.writeText(c.code)}><Icon name="copy" /> {t('copy').split(' (')[0]}</button>
-              <button className="icon" title={t('inviteRevoke')} aria-label={`${t('inviteRevoke')}: ${c.code}`} onClick={() => { if (confirm(t('inviteRevokeConfirm').replace('{code}', c.code))) void run(() => revokeInvite(c.code)); }}><Icon name="trash" /></button>
+              <button className="icon" title={t('inviteRevoke')} aria-label={`${t('inviteRevoke')}: ${c.code}`} onClick={async () => { if (await askConfirm(t('inviteRevokeConfirm').replace('{code}', c.code), t('inviteRevoke'))) void run(() => revokeInvite(c.code)); }}><Icon name="trash" /></button>
             </li>
           ))}
         </ul>

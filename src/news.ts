@@ -26,6 +26,8 @@ const n = (at: string, by: string, ai: string | null, de: NewsText, en: NewsText
 
 export const NEWS: NewsDay[] = [
   { date: '2027-01-01', items: [
+    n('23:25', 'Ben', OPUS_5_6, ['Löschen klappt am Handy', 'Die Rückfrage vor dem Löschen erscheint jetzt direkt in der App, auch wenn der Browser eigene Meldungen unterdrückt.'],
+      ['Deleting works on phones', 'The question before deleting now appears in the app itself, even if the browser suppresses its own messages.']),
     n('23:06', 'Ben', OPUS_5_6, ['Platzsparend planen', 'Die automatische Planung baut auf Wunsch kompakt: Du gibst Breite, Länge und die Zahl der Etagen vor.'],
       ['Compact planning', 'Auto planning can now build compactly if you like: you set the width, length and number of floors.']),
     n('23:06', 'Ben', OPUS_5_6, ['Mehr Splitter und Fusionatoren', 'Neu sind Prioritätsfusion und Programmierbarer Splitter. Intelligente Splitter sortieren jetzt auch nach Item.'],

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { askConfirm } from '../state/ask';
 import { Icon } from './Icon';
 import { ItemIcon } from './ItemIcon';
 import { LiveNodeInfo, useShownResult } from './SimBar';
@@ -291,7 +292,7 @@ function LinePanel({ l, factoryId }: { l: LineEntity; factoryId: string }) {
           onBlur={(e) => { if (e.target.value !== (l.notes || '')) doc.patch(l.id, { notes: e.target.value || undefined }); }} />
         <div className="btnrow">
           {members.length > 0 && <button onClick={() => show(members.map((n) => n.id))}>{t('selectLine')}</button>}
-          {!ro && <button className="danger" title={t('dissolveHint')} onClick={() => { if (confirm(`${l.name}: ${t('dissolveConfirm')}`)) dissolveLine(factoryId, l.id); }}>{t('dissolveLine')}</button>}
+          {!ro && <button className="danger" title={t('dissolveHint')} onClick={async () => { if (await askConfirm(`${l.name}: ${t('dissolveConfirm')}`, t('dissolveLine'))) dissolveLine(factoryId, l.id); }}>{t('dissolveLine')}</button>}
         </div>
       </div>
       <h4>{t('lineMembers')} ({members.length})</h4>

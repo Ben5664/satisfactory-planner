@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { askConfirm } from '../state/ask';
 import { Icon } from './Icon';
 import { doc } from '../model/doc';
 import type { Entity } from '../model/types';
@@ -32,7 +33,7 @@ export function Backups({ w }: { w: WorldInfo }) {
   };
   const when = (b: BackupMeta) => worldDate(new Date(b.at).toISOString());
   const restore = (b: BackupMeta) => run(async () => {
-    if (!confirm(t('bkConfirm').replace('{date}', when(b)))) return;
+    if (!(await askConfirm(t('bkConfirm').replace('{date}', when(b)), t('bkRestore'), false))) return;
     const ents = await readBackup(b.id);
     await backupBefore();
     doc.because('restore', when(b), () => doc.commit(restoreOps(doc, ents)));
@@ -52,7 +53,7 @@ export function Backups({ w }: { w: WorldInfo }) {
             <span className="grow"><b>{when(b)}</b><small className="muted block">{t(b.kind === 'manual' ? 'bkManual' : b.kind === 'before' ? 'bkBefore' : 'bkAuto')} · {b.factories} {t(b.factories === 1 ? 'factory' : 'factories')} · {b.buildings} {t('buildings')}</small></span>
             {!doc.readOnly && <button onClick={restore(b)}><Icon name="undo" /> {t('bkRestore')}</button>}
             <button className="icon" title={t('exportJson')} aria-label={t('exportJson')} onClick={run(async () => downloadWorld(w.name, await readBackup(b.id)))}><Icon name="export" /></button>
-            <button className="icon" title={t('delete')} aria-label={t('delete')} onClick={run(async () => { if (confirm(t('bkDelete').replace('{date}', when(b)))) await deleteBackup(b.id); })}><Icon name="trash" /></button>
+            <button className="icon" title={t('delete')} aria-label={t('delete')} onClick={run(async () => { if (await askConfirm(t('bkDelete').replace('{date}', when(b)), t('delete'))) await deleteBackup(b.id); })}><Icon name="trash" /></button>
           </li>
         ))}
       </ul>

@@ -9,6 +9,7 @@ import { clearLocalLog, listLocalWorlds, saveLocalWorlds } from '../sync/local';
 import { clearOutbox } from '../sync/outbox';
 import { deleteBackupsOf, startBackups, stopBackups } from '../sync/backup';
 import { deleteRemoteWorld, remoteFactoryCount, supabase } from '../sync/supabase';
+import { askConfirm } from '../state/ask';
 import { forgetPlace, pausePlaces, restorePlace } from '../state/navigation';
 
 export async function openWorldUI(w: WorldInfo, userId?: string) {
@@ -60,7 +61,7 @@ export async function deleteWorldUI(w: WorldInfo & { created?: string }): Promis
   const fac = `${n} ${n === 1 ? t('factory') : t('factories')}`;
   const info = [w.created ? fmtDate(w.created) : '', getLang() === 'de' ? fac : fac.toLowerCase()].filter(Boolean).join(', ');
   const msg = t('deleteWorldConfirm').replace('{name}', w.name).replace('{info}', info);
-  if (!confirm(msg)) return false;
+  if (!(await askConfirm(msg, t('deleteWorld')))) return false;
   // Erst schließen, damit der lokale Speicher die Welt nicht wieder zurückschreibt
   if (useUI.getState().world?.id === w.id) { stopBackups(false); leaveWorld(); }
   if (w.kind === 'local') {
