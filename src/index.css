@@ -709,3 +709,10 @@ body.list-sorting, body.list-sorting * { cursor: grabbing !important; }
 .news-link { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-weight: 600; text-decoration: none; margin: 2px 0 14px; }
 .news-link:hover { color: var(--accent2); text-decoration: underline; }
 .tabs .news-dot { position: absolute; right: 3px; top: 50%; margin: -4px 0 0; transform: rotate(45deg); }
+
+/* To-dos einer Fabrik */
+.td { margin-bottom: 14px; } .td-list { list-style: none; margin: 0 0 6px; padding: 0; } .td-list li { display: flex; align-items: flex-start; border-bottom: 1px solid rgba(255,255,255,.045); } .td-list li > .icon { margin-top: 3px; opacity: .5; } .td-list li:hover > .icon, .td-list li > .icon:focus-visible { opacity: 1; }
+.td-tick { flex: none; display: flex; padding: 8px 8px 8px 2px; cursor: pointer; }
+.td-text { flex: 1; min-width: 0; padding: 6px 4px 6px 0; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; font-weight: 500; letter-spacing: 0; line-height: 1.35; } button.td-text { background: none; border: none; box-shadow: none; cursor: text; } button.td-text:hover:not(:disabled) { background: none; }
+.td-list .done .td-text { color: var(--muted); text-decoration: line-through; } .td-list textarea { flex: 1; margin: 2px 0; resize: none; field-sizing: content; }
+.td-add { display: flex; gap: 4px; }

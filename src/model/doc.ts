@@ -1,6 +1,9 @@
-import type { EdgeEntity, Entity, FactoryEntity, FactoryLinkEntity, LineEntity, NodeEntity, Op, RailEntity, RailJointEntity, RailSignalEntity, RouteEntity, SettingsEntity, TemplateEntity } from './types';
+import type { EdgeEntity, Entity, FactoryEntity, FactoryLinkEntity, LineEntity, NodeEntity, Op, RailEntity, RailJointEntity, RailSignalEntity, RouteEntity, SettingsEntity, TemplateEntity, TodoEntity } from './types';
 import { SETTINGS_ID } from './types';
 import type { Edit, LogReason } from '../game/changelog';
+
+/** Fabrik, deren Plan sich mit diesem Objekt ändert. To-dos gehören zur Fabrik, lösen aber keine neue Berechnung aus. */
+const planOf = (e: Entity) => ('factoryId' in e && e.type !== 'todo' ? e.factoryId : undefined);
 
 type Listener = () => void;
 type Sender = (ops: Op[]) => void;
@@ -74,6 +77,12 @@ export class Doc {
     for (const e of this.entities.values()) if (e.type === 'line' && (!factoryId || e.factoryId === factoryId)) out.push(e);
     return out.sort((a, b) => a.name.localeCompare(b.name));
   }
+  /** To-dos einer Fabrik: offene zuerst, sonst in der Reihenfolge, in der sie eingetragen wurden */
+  todos(factoryId: string): TodoEntity[] {
+    const out: TodoEntity[] = [];
+    for (const e of this.entities.values()) if (e.type === 'todo' && e.factoryId === factoryId) out.push(e);
+    return out.sort((a, b) => +!!a.done - +!!b.done || a.order - b.order);
+  }
   templates(): TemplateEntity[] {
     const out: TemplateEntity[] = [];
     for (const e of this.entities.values()) if (e.type === 'template') out.push(e);
@@ -115,8 +124,8 @@ export class Doc {
         this.entities.set(op.e.id, op.e);
         this.tombs.delete(op.e.id);
         this.index(op.e, true);
-        touched.add('factoryId' in op.e ? op.e.factoryId : undefined);
-        if (cur && 'factoryId' in cur) touched.add(cur.factoryId);
+        touched.add(planOf(op.e));
+        if (cur) touched.add(planOf(cur));
         applied.push(op);
       } else {
         const cur = this.entities.get(op.id);
@@ -127,7 +136,7 @@ export class Doc {
         if (this.tx && !remote && !this.tx.has(op.id)) this.tx.set(op.id, { ...cur });
         this.index(cur, false);
         this.entities.delete(op.id);
-        touched.add('factoryId' in cur ? cur.factoryId : undefined);
+        touched.add(planOf(cur));
         applied.push(op);
       }
     }
@@ -209,7 +218,7 @@ export class Doc {
 
   /** Löscht eine Fabrik mit allem Inhalt. */
   deleteFactory(id: string) {
-    const ids = [id, ...this.nodes(id).keys(), ...this.edges(id).keys(), ...this.lines(id).map((l) => l.id)];
+    const ids = [id, ...this.nodes(id).keys(), ...this.edges(id).keys(), ...this.lines(id).map((l) => l.id), ...this.todos(id).map((x) => x.id)];
     for (const l of this.flinkMap.values()) if (l.from === id || l.to === id) ids.push(l.id);
     this.del(ids);
     // Halte in dieser Fabrik aus den Routen nehmen

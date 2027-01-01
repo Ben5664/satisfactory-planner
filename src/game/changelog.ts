@@ -78,6 +78,7 @@ export function diffEntity(a: Entity, b: Entity, lineName: (id: string) => strin
       if (gone.length || more.length) out.set(k, [k, gone, more]);
     } else if (PLAIN[k]) out.set(PLAIN[k], [PLAIN[k]]);
     else if (k === 'lineId') out.set(k, [k, x && lineName(x as string), y && lineName(y as string)]);
+    else if (k === 'text') out.set(k, [k, clip(x as string)!, clip(y as string)!]);
     else out.set(k, [k, x as LogVal, y as LogVal]);
   }
   return [...out.values()];
@@ -97,6 +98,7 @@ function describe(e: Entity, look: Look, changed: Set<string>): Omit<LogChange, 
     }
     case 'flink': return { t: 'flink', i: e.item, n: clip(`${name(e.from)} → ${name(e.to)}`) };
     case 'goal': return { t: 'goal', n: e.goal };
+    case 'todo': return { t: 'todo', n: changed.has('text') ? undefined : clip(e.text) };
     case 'rsignal': return { t: 'rsignal' };
     case 'rjoint': return { t: 'rail' };
     case 'factory': case 'line': case 'route': case 'template': return { t: e.type, n: clip(e.name) };
