@@ -11,7 +11,9 @@ import { useListSort } from './useListSort';
 import { moveFactory } from '../model/factoryOrder';
 import { t } from '../i18n';
 import { CATALOG, CATEGORIES } from '../game/catalog';
-import { getLang, MAX_TIER, maxBelt, maxPipe, BELTS, PIPES, MAM_BUILDING, unlockSet } from '../game/data';
+import { getLang, BUILDINGS, buildingUnlocked, maxBelt, maxPipe, BELTS, PIPES, MAM_BUILDING, unlockSet } from '../game/data';
+import { worldMilestones } from '../game/progress';
+import { needText } from './options';
 import { canvasRef } from './CanvasPane';
 import { groupStats } from '../game/calc';
 import { StatusPill } from './factoryStatus';
@@ -144,9 +146,9 @@ function LineItem({ l, factoryId, selCount, startEdit, onEdited }: { l: LineEnti
 function Palette() {
   const ui = useUI();
   const [open, setOpen] = useState<Record<string, boolean>>(() => JSON.parse(localStorage.getItem('sp.palette') || '{"production":true,"logistics":true}'));
-  const tier = doc.settings().tier ?? MAX_TIER;
+  const ms = worldMilestones(doc);
   const toggle = (id: string) => { const o = { ...open, [id]: !open[id] }; setOpen(o); localStorage.setItem('sp.palette', JSON.stringify(o)); };
-  const bmax = maxBelt(tier), pmax = maxPipe(tier);
+  const bmax = maxBelt(ms), pmax = maxPipe(ms);
   const setTier = (k: 'beltTier' | 'pipeTier', v: number) => { localStorage.setItem('sp.' + k, String(v)); ui.set({ [k]: v } as never); };
   return (
     <section className="palette-sec">
@@ -169,12 +171,13 @@ function Palette() {
             <div className="palette">
               {CATALOG.filter((e) => e.category === c.id).map((e) => {
                 const needRes = !!e.spec.building && !!MAM_BUILDING[e.spec.building] && !unlockSet(doc.settings()).has(MAM_BUILDING[e.spec.building]);
-                const locked = e.u > tier || needRes;
+                const needMs = e.spec.building && !buildingUnlocked(e.spec.building, ms) ? BUILDINGS[e.spec.building].m : undefined;
+                const locked = !!needMs || needRes;
                 const on = ui.place && !ui.place.tpl && ui.place.kind === e.spec.kind && ui.place.building === e.spec.building;
                 return (
-                  <button key={e.key} disabled={locked} className={on ? 'on' : ''} title={locked ? `${t('locked')} · ${e.u > tier ? `${t('lockedFrom')} ${e.u}` : t('needResearch')}` : e.label()}
+                  <button key={e.key} disabled={locked} className={on ? 'on' : ''} title={locked ? `${t('locked')} · ${needMs ? needText(needMs) : t('needResearch')}` : e.label()}
                     onClick={() => { ui.set({ place: on ? null : { ...e.spec, rot: ui.place?.rot ?? 0 } }); ui.select([]); }}>
-                    <span className="ico">{iconUrl(e.spec.building || nodeBuilding(e.spec as NodeEntity)) ? <ItemIcon id={e.spec.building || nodeBuilding(e.spec as NodeEntity)} size={20} /> : e.icon}</span><span className="lbl">{e.label()}</span>{locked && <small>🔒{e.u > tier ? e.u : 'MAM'}</small>}
+                    <span className="ico">{iconUrl(e.spec.building || nodeBuilding(e.spec as NodeEntity)) ? <ItemIcon id={e.spec.building || nodeBuilding(e.spec as NodeEntity)} size={20} /> : e.icon}</span><span className="lbl">{e.label()}</span>{locked && <small>🔒{needMs ? e.u : 'MAM'}</small>}
                   </button>
                 );
               })}

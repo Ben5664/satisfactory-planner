@@ -55,21 +55,27 @@ TRANSPORT_POWER = {"Desc_TrainStation_C": 50, "Desc_TrainDockingStation_C": 50, 
 
 # Freischaltstufen aus den Meilensteinen (Gebäude und Standardrezepte)
 UNLOCK_B, UNLOCK_R = {}, {}
-MAM_TIER = 1
+# Meilenstein zur Stufe; was das M.A.M. erforscht, braucht den Meilenstein „Feldforschung“, der das M.A.M. freischaltet
+MILE_B, MILE_R = {}, {}
+MAM_TIER, MAM_MILESTONE = 1, "Schematic_1-3_C"
 for sch in d["schematics"].values():
     if sch["type"] not in ("EST_Milestone", "EST_Tutorial", "EST_MAM"):
         continue
     # MAM-Forschung (z. B. Reanimierte SAM) ist ab dem MAM möglich (Meilenstein Stufe 1), unabhängig von der Stufe
     tier = sch["tier"] if sch["type"] == "EST_Milestone" else MAM_TIER if sch["type"] == "EST_MAM" else 0
+    mile = sch["className"] if sch["type"] == "EST_Milestone" else MAM_MILESTONE if sch["type"] == "EST_MAM" else None
+    def unlock(tiers, miles, k):
+        if tier < tiers.get(k, 99):
+            tiers[k], miles[k] = tier, mile
     for rc in sch["unlock"]["recipes"]:
         rr = d["recipes"].get(rc)
         if not rr:
             continue
         if rr.get("forBuilding"):
             for p in rr["products"]:
-                UNLOCK_B[p["item"]] = min(UNLOCK_B.get(p["item"], 99), tier)
+                unlock(UNLOCK_B, MILE_B, p["item"])
         else:
-            UNLOCK_R[rc] = min(UNLOCK_R.get(rc, 99), tier)
+            unlock(UNLOCK_R, MILE_R, rc)
 SLOOPS = {"Desc_SmelterMk1_C": 1, "Desc_ConstructorMk1_C": 1, "Desc_AssemblerMk1_C": 2, "Desc_FoundryMk1_C": 2,
           "Desc_OilRefinery_C": 2, "Desc_ManufacturerMk1_C": 4, "Desc_Blender_C": 4, "Desc_HadronCollider_C": 4,
           "Desc_Converter_C": 2, "Desc_QuantumEncoder_C": 4, "Desc_Packager_C": 0}
@@ -101,6 +107,7 @@ for cls, r in d["recipes"].items():
         rec["vp"] = [r["minPower"], r["maxPower"]]
     if not r["alternate"] and UNLOCK_R.get(cls, 0) > 0:
         rec["u"] = UNLOCK_R[cls]
+        rec["m"] = MILE_R[cls]
     recipes[cls] = rec
 
 for cls in list(used) + ["Desc_MinerMk1_C", "Desc_MinerMk2_C", "Desc_MinerMk3_C", "Desc_OilPump_C", "Desc_WaterPump_C",
@@ -146,38 +153,40 @@ for cls in list(used) + ["Desc_MinerMk1_C", "Desc_MinerMk2_C", "Desc_MinerMk3_C"
     if cls == "Desc_FrackingExtractor_C":
         extra["well"] = True
     buildings[cls] = {"n": b["name"], "de": de_name(cls, b["name"]), "p": power, "w": w, "l": l, "k": kind,
-                      "sl": SLOOPS.get(cls, 0), "io": PORTS.get(cls, (0, 0, 0, 0)), "u": UNLOCK_B.get(cls, 0), **extra}
+                      "sl": SLOOPS.get(cls, 0), "io": PORTS.get(cls, (0, 0, 0, 0)), "u": UNLOCK_B.get(cls, 0),
+                      **({"m": MILE_B[cls]} if MILE_B.get(cls) else {}), **extra}
 
 # Pipeline-T-Kreuzung (seit Spielversion 1.2, fehlt in data1.0.json): 3 × 4 m, 3 Anschlüsse in beliebiger Richtung
 buildings["Desc_PipelineJunction_T_C"] = {**buildings["Desc_PipelineJunction_Cross_C"], "n": "Pipeline T-Junction",
                                           "de": "Pipeline-T-Kreuzung", "w": 3, "l": 4, "io": (0, 1, 0, 2)}
 
-# Tanklaster-Station (seit Spielversion 1.2, fehlt in data1.0.json): wie die Lkw-Station, Ladung über Rohre, ab Stufe 5
+# Tanklaster-Station (seit Spielversion 1.2, fehlt in data1.0.json): wie die Lkw-Station, Ladung über Rohre, Meilenstein „Logistik Mk.4“
 buildings["Desc_FluidTruckStation_C"] = {**buildings["Desc_TruckStation_C"], "n": "Fluid Truck Station",
-                                         "de": de_name("Desc_FluidTruckStation_C", "Tanklaster-Station"), "io": (1, 2, 0, 2), "u": 5}
+                                         "de": de_name("Desc_FluidTruckStation_C", "Tanklaster-Station"), "io": (1, 2, 0, 2), "u": 5, "m": "Schematic_6-1_C"}
 
 # Intelligenter Splitter (MAM, Caterium-Forschung, frühestens ab Stufe 2): wie der Splitter, Ausgänge mit Regeln
 buildings["Desc_ConveyorAttachmentSplitterSmart_C"] = {**buildings["Desc_ConveyorAttachmentSplitter_C"], "n": "Smart Splitter",
-                                                      "de": "Intelligenter Splitter", "u": 1}
+                                                      "de": "Intelligenter Splitter", "u": 1, "m": MAM_MILESTONE}
 
 # Korrekturen deutscher Namen
 buildings["Desc_SmelterMk1_C"]["de"] = "Schmelzofen"
 buildings["Desc_GeneratorNuclear_C"]["waste"] = {"Desc_NuclearFuelRod_C": ["Desc_NuclearWaste_C", 50], "Desc_PlutoniumFuelRod_C": ["Desc_PlutoniumWaste_C", 10]}
 
-buildings["Desc_GeneratorGeoThermal_C"]["u"] = 1  # M.A.M. (Caterium) – freigeschaltet über Freischaltungen → M.A.M.-Forschung
+buildings["Desc_GeneratorGeoThermal_C"].update(u=1, m=MAM_MILESTONE)  # M.A.M. (Caterium) – freigeschaltet über Freischaltungen → M.A.M.-Forschung
 # Ausbaustufen des Dimensionalen Depots: Hochladen je Minute und Stapel je Item (ohne Forschung 15/min und 1 Stapel)
 DEPOT = {**{"Research_Alien_CentralUploadBoost_0%d_C" % (i + 1): {"rate": v} for i, v in enumerate((30, 60, 120, 240))},
          **{"Research_Alien_CentralStackExpansion_0%d_C" % (i + 1): {"stacks": v} for i, v in enumerate((2, 3, 4, 5))}}
 
 def build_mam(d, recipes, buildings):
     """M.A.M.-Forschungen, die Rezepte (in Maschinen) oder Gebäude des Planers freischalten oder das Dimensionale Depot ausbauen."""
-    # Rezepte, die auch ein Meilenstein freischaltet: Stufe merken (dann reicht Forschung ODER Stufe)
-    other = {}
+    # Rezepte, die auch ein Meilenstein freischaltet: merken (dann reicht Forschung ODER Meilenstein)
+    other, mile = {}, {}
     for sch in d["schematics"].values():
         if sch["type"] in ("EST_Milestone", "EST_Tutorial"):
             t = sch["tier"] if sch["type"] == "EST_Milestone" else 0
             for rc in sch["unlock"]["recipes"]:
-                other[rc] = min(other.get(rc, 99), t)
+                if t < other.get(rc, 99):
+                    other[rc], mile[rc] = t, sch["className"]
     out = []
     for sch in d["schematics"].values():
         if sch["type"] != "EST_MAM":
@@ -188,7 +197,7 @@ def build_mam(d, recipes, buildings):
             if other.get(rc, 99) <= 1:
                 continue
             if rc in other:
-                mt[rc] = other[rc]
+                mt[rc] = mile[rc]
             rr = d["recipes"].get(rc)
             if not rr:
                 continue
@@ -211,8 +220,8 @@ def build_mam(d, recipes, buildings):
 mam = build_mam(d, recipes, buildings)
 
 resources = list(d["resources"].keys())
-belts = [UNLOCK_B.get("Desc_ConveyorBeltMk%d_C" % i, 0) for i in range(1, 7)]
-pipes = [UNLOCK_B.get("Desc_Pipeline_C", 3), UNLOCK_B.get("Desc_PipelineMK2_C", 6)]
+belts = [MILE_B.get("Desc_ConveyorBeltMk%d_C" % i) for i in range(1, 7)]
+pipes = [MILE_B["Desc_Pipeline_C"], MILE_B["Desc_PipelineMK2_C"]]
 # Weltweite Ressourcenlimits (Spielversion 1.0, alle Knoten mit Miner Mk.3 @ 250 %)
 limits = {"Desc_OreIron_C": 92100, "Desc_OreCopper_C": 36900, "Desc_Stone_C": 69300, "Desc_Coal_C": 42300,
           "Desc_OreGold_C": 15000, "Desc_RawQuartz_C": 13500, "Desc_Sulfur_C": 10800, "Desc_OreBauxite_C": 12300,

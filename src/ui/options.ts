@@ -1,7 +1,10 @@
-import { CRAFTABLE_ITEMS, ITEMS, RECIPES, BUILDINGS, itemName, recipeName, buildingName, itemColor, EXTRACTORS, getLang, recipeUnlocked, buildingUnlocked, RESOURCES, type RecipeDef } from '../game/data';
+import { CRAFTABLE_ITEMS, ITEMS, RECIPES, BUILDINGS, itemName, recipeName, buildingName, itemColor, EXTRACTORS, getLang, recipeUnlocked, buildingUnlocked, RESOURCES, ALL_MILESTONES, MILESTONE, milestoneName, GENERATORS, type Milestones, type RecipeDef } from '../game/data';
 import type { Option } from './Picker';
 import { powerTargets, POWER_COLOR, WATER } from '../game/power';
 import { t } from '../i18n';
+
+/** „Meilenstein Ölaufbereitung (Stufe 5)“ */
+export const needText = (id: string) => `${t('milestone')} ${milestoneName(id)} (${t('tier')} ${MILESTONE[id].tier})`;
 
 const cache = new Map<string, Option[]>();
 const key = (k: string) => k + getLang();
@@ -16,11 +19,11 @@ export function itemOptions(all = false): Option[] {
 }
 
 /** Ziele im Planer: zuerst Strom (je Generator und Brennstoff), dann alle herstellbaren Items. */
-export function targetOptions(tier = 9): Option[] {
-  const k = key('targets' + tier);
+export function targetOptions(ms: Milestones = ALL_MILESTONES): Option[] {
+  const k = key('targets' + GENERATORS.filter((b) => buildingUnlocked(b, ms)).join());
   if (!cache.has(k)) {
     // kurz, damit die Liste in die Spalte passt; Suche nach „Strom“ trifft die Unterzeile
-    const power: Option[] = powerTargets(tier).map((p) => ({
+    const power: Option[] = powerTargets(ms).map((p) => ({
       value: p.id, label: `⚡ ${buildingName(p.building)} (${itemName(p.fuel)})`, color: POWER_COLOR, icon: p.building,
       sub: `${t('power')} · ${p.recipe.out[0][1]} MW`,
     }));
@@ -30,9 +33,9 @@ export function targetOptions(tier = 9): Option[] {
 }
 
 /** Alle Rezepte (für das Kontextmenü), gesperrte ausgeblendet. */
-export function recipeOptions(alts: Set<string>, tier = 9, current?: string): Option[] {
+export function recipeOptions(alts: Set<string>, ms: Milestones, current?: string): Option[] {
   return Object.entries(RECIPES)
-    .filter(([id]) => recipeUnlocked(id, tier, alts) || id === current)
+    .filter(([id]) => recipeUnlocked(id, ms, alts) || id === current)
     .map(([id, r]) => ({ value: id, label: recipeName(id), sub: buildingName(r.b) + (r.alt ? ' · Alt' : ''), color: itemColor(r.out[0][0]), icon: r.out[0][0] }))
     .sort((a, b) => a.label.localeCompare(b.label));
 }
@@ -46,22 +49,22 @@ const recipeOption = (id: string, r: RecipeDef): Option => ({
 export const recipeListOptions = (ids: string[]): Option[] => ids.map((id) => recipeOption(id, RECIPES[id]));
 
 /** Rezepte, die ein bestimmtes Gebäude verarbeiten kann – wie die Rezeptauswahl im Spiel. */
-export function buildingRecipeOptions(building: string, alts: Set<string>, tier: number, current?: string): Option[] {
+export function buildingRecipeOptions(building: string, alts: Set<string>, ms: Milestones, current?: string): Option[] {
   return Object.entries(RECIPES)
-    .filter(([id, r]) => (!building || r.b === building) && (recipeUnlocked(id, tier, alts) || id === current))
+    .filter(([id, r]) => (!building || r.b === building) && (recipeUnlocked(id, ms, alts) || id === current))
     .map(([id, r]) => recipeOption(id, r))
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
-export function extractorOptions(tier = 9): Option[] {
-  return EXTRACTORS.filter((id) => (BUILDINGS[id].u ?? 0) <= tier).map((id) => ({ value: id, label: buildingName(id), icon: id }));
+export function extractorOptions(ms: Milestones): Option[] {
+  return EXTRACTORS.filter((id) => buildingUnlocked(id, ms)).map((id) => ({ value: id, label: buildingName(id), icon: id }));
 }
 export function resourceOptions(building: string): Option[] {
   return (BUILDINGS[building]?.res || []).map((id) => ({ value: id, label: itemName(id), color: itemColor(id), icon: id }));
 }
 /** Rohstoffe, für die man im Planer Vorkommen angeben kann (Wasser gibt es überall) */
-export function nodeOptions(tier = 9): Option[] {
-  return RESOURCES.filter((id) => id !== WATER && EXTRACTORS.some((b) => BUILDINGS[b].res?.includes(id) && buildingUnlocked(b, tier)))
+export function nodeOptions(ms: Milestones = ALL_MILESTONES): Option[] {
+  return RESOURCES.filter((id) => id !== WATER && EXTRACTORS.some((b) => BUILDINGS[b].res?.includes(id) && buildingUnlocked(b, ms)))
     .map((id) => ({ value: id, label: itemName(id), color: itemColor(id), icon: id }))
     .sort((a, b) => a.label.localeCompare(b.label));
 }

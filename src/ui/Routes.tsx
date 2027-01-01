@@ -6,9 +6,10 @@ import { doc } from '../model/doc';
 import { uid, type FactoryEntity, type NodeEntity, type RouteEntity, type RouteStop, type VehicleKind } from '../model/types';
 import { useUI } from '../state/ui';
 import { t } from '../i18n';
-import { fmt, getLang, itemName, buildingName, MAX_TIER } from '../game/data';
+import { fmt, getLang, itemName, buildingName } from '../game/data';
 import { stopCargo, worldFlow, type RouteFlow, type Rates } from '../game/calc';
-import { VEHICLES, VEHICLE_KINDS, vehicleTier, routeCapacity, fmtTrip, parseTrip, isLiquid } from '../game/transport';
+import { VEHICLES, VEHICLE_KINDS, vehicleUnlocked, routeCapacity, fmtTrip, parseTrip, isLiquid } from '../game/transport';
+import { worldMilestones } from '../game/progress';
 import { LINE_COLORS } from '../game/layout';
 import { NumberField } from './Inspector';
 import { canvasRef } from './CanvasPane';
@@ -43,8 +44,8 @@ export function stopFlows(r: RouteEntity, rf: RouteFlow | undefined) {
 const sum = (r: Rates) => Object.values(r).reduce((a, b) => a + b, 0);
 
 export function newRoute(kind?: VehicleKind): RouteEntity {
-  const tier = doc.settings().tier ?? MAX_TIER;
-  const vehicle = kind ?? (VEHICLE_KINDS.find((v) => vehicleTier(v) <= tier) || 'train');
+  const ms = worldMilestones(doc);
+  const vehicle = kind ?? (VEHICLE_KINDS.find((v) => vehicleUnlocked(v, ms)) || 'train');
   const r: RouteEntity = {
     id: uid(), type: 'route', v: 0, name: `${t('newRoute')} ${doc.routes().length + 1}`, vehicle, count: 1,
     cars: vehicle === 'train' ? 2 : undefined, fluidCars: vehicle === 'train' ? 0 : undefined, locos: vehicle === 'train' ? 1 : undefined,
@@ -106,7 +107,7 @@ export function RoutePanel() {
 export function RouteEditor({ r, rf }: { r: RouteEntity; rf: RouteFlow | undefined }) {
   const ro = doc.readOnly;
   const p = (patch: Partial<RouteEntity>) => doc.patch<RouteEntity>(r.id, patch);
-  const tier = doc.settings().tier ?? MAX_TIER;
+  const ms = worldMilestones(doc);
   const [trip, setTrip] = useState(fmtTrip(r.roundTrip));
   const factories = doc.factories();
   const station = VEHICLES[r.vehicle].station;
@@ -160,7 +161,7 @@ export function RouteEditor({ r, rf }: { r: RouteEntity; rf: RouteFlow | undefin
       <div className="grid2">
         <div className="field"><label>{t('vehicle')}</label>
           <select disabled={ro} value={r.vehicle} onChange={(e) => setVehicle(e.target.value as VehicleKind)}>
-            {VEHICLE_KINDS.filter((v) => v === r.vehicle || vehicleTier(v) <= tier).map((v) => <option key={v} value={v}>{vehicleName(v)}</option>)}
+            {VEHICLE_KINDS.filter((v) => v === r.vehicle || vehicleUnlocked(v, ms)).map((v) => <option key={v} value={v}>{vehicleName(v)}</option>)}
           </select>
         </div>
         <div className="field"><label>{t('vehicleCount')}</label>

@@ -12,7 +12,7 @@ Kollaborativer Fabrikplaner für **Satisfactory 1.x** im Browser.
 - **Produktionslinien:** Maschinen als Linie markieren; die Übersicht zeigt alle Linien aller Fabriken mit Ein-/Ausgängen, Strom, Gebäuden und Status.
 - **Übersicht:** Startseite mit je einer Kachel für Strom, Probleme, Fabriken, Linien, Items und Gebäude. Ein Klick öffnet den Bereich mit Suche und Filter, Einzelheiten klappen je Zeile auf.
 - **Bauen:** Je Fabrik Materialliste und Checkliste zum Abhaken, was im Spiel schon steht. Bänder und Rohre sind nach ihrer Länge geschätzt; Fundamente, Kabel und Schienen sind nicht enthalten.
-- **Ziele:** Weltraumlift-Phasen und Meilensteine mit Liefermenge, freier Produktion und Restdauer. Was fehlt, geht mit einem Klick an die automatische Planung.
+- **Freischaltungen (am Handy „Rezepte“):** Unterseiten für Weltraumlift, Meilensteine, M.A.M.-Forschung und Alternativrezepte. Phasen und Meilensteine zeigen Liefermenge, freie Produktion und Restdauer; was fehlt, geht mit einem Klick an die automatische Planung. Der Planer benutzt nur, was abgehakt ist, auf den einzelnen Meilenstein genau.
 - **Eigene Vorlagen:** Auswahl als Vorlage speichern und in jeder Fabrik der Welt wieder einsetzen.
 - **Sicheres Speichern:** Nicht gespeicherte Änderungen werden nach einer Störung nachgesendet. Automatische Sicherungen liegen im jeweiligen Browser und lassen sich unter **Welt & Team** zurückholen.
 - **Änderungsverlauf:** Wer hat wann was geändert? Je Gebäude, Band, Linie, Route und Fabrik unten in den Details, für die ganze Welt unter **Welt & Team**. Änderungen, die innerhalb weniger Minuten in derselben Fabrik passieren, stehen in einem Eintrag.

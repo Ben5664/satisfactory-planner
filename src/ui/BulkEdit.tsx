@@ -8,7 +8,8 @@ import { doc } from '../model/doc';
 import type { NodeEntity, SplitRule } from '../model/types';
 import { useUI } from '../state/ui';
 import { t } from '../i18n';
-import { BUILDINGS, MAX_TIER, PURITY_KEYS, buildingName, itemName, recipeName, shardsFor, unlockSet } from '../game/data';
+import { BUILDINGS, PURITY_KEYS, buildingName, itemName, recipeName, shardsFor, unlockSet } from '../game/data';
+import { worldMilestones } from '../game/progress';
 import { common, extractorKey, patchNodes, tally, withExtractor, withRule, type NodeGroup, type NodePatch } from '../game/bulk';
 import { splitRule } from '../game/geometry';
 import { modeOf } from '../game/transport';
@@ -67,7 +68,7 @@ function BulkCheck({ nodes, k, label, hint }: { nodes: NodeEntity[]; k: 'pull' |
 
 /** Einstellungen, die alle Gebäude der Gruppe haben. Leeres Feld „Verschieden“ = noch unterschiedlich, eine Eingabe gilt für alle. */
 function GroupFields({ g, onKey }: { g: NodeGroup; onKey(key: string): void }) {
-  const ns = g.nodes, ro = doc.readOnly, set = doc.settings(), tier = set.tier ?? MAX_TIER;
+  const ns = g.nodes, ro = doc.readOnly, set = doc.settings(), ms = worldMilestones(doc);
   const b = g.building || '', def = BUILDINGS[b];
   const put = (patch: NodePatch) => patchNodes(doc, ns, patch);
   const item = common(ns, (n) => n.item);
@@ -92,13 +93,13 @@ function GroupFields({ g, onKey }: { g: NodeGroup; onKey(key: string): void }) {
     <>
       {g.kind === 'machine' && (
         <div className="field"><label>{t('recipe')}</label>
-          <Picker disabled={ro} value={recipe.value} placeholder={mixedOr(recipe, t('chooseRecipe'))} options={buildingRecipeOptions(b, unlockSet(set), tier, recipe.value)} onChange={(r) => put({ recipe: r })} />
+          <Picker disabled={ro} value={recipe.value} placeholder={mixedOr(recipe, t('chooseRecipe'))} options={buildingRecipeOptions(b, unlockSet(set), ms, recipe.value)} onChange={(r) => put({ recipe: r })} />
           {spread((n) => n.recipe, recipeName, t('simOff'))}
         </div>
       )}
       {g.kind === 'extractor' && <>
         <div className="field"><label>{t('building')}</label>
-          <Picker disabled={ro} value={b} options={extractorOptions(tier)} onChange={(to) => { put(withExtractor(to)); onKey(extractorKey(to)); }} />
+          <Picker disabled={ro} value={b} options={extractorOptions(ms)} onChange={(to) => { put(withExtractor(to)); onKey(extractorKey(to)); }} />
         </div>
         {itemField(t('node'), resourceOptions(b))}
         {!def?.noPurity && <Purity nodes={ns} />}

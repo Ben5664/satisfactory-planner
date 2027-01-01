@@ -10,9 +10,10 @@ import { t } from '../i18n';
 import { Picker } from './Picker';
 import { itemOptions, recipeOptions } from './options';
 import { RESOURCES, itemName, itemColor, buildingName, extractorFor } from '../game/data';
+import { worldMilestones } from '../game/progress';
 import { createLineFromSelection } from './lineActions';
 import { CATALOG } from '../game/catalog';
-import { RECIPES, MAX_TIER, buildingAvailable, unlockSet } from '../game/data';
+import { RECIPES, buildingAvailable, unlockSet } from '../game/data';
 
 export function AddMenu({ x, y, wx, wy, node, factoryId, onClose }: {
   x: number; y: number; wx: number; wy: number; node: string | null; factoryId: string; onClose(): void;
@@ -30,10 +31,10 @@ export function AddMenu({ x, y, wx, wy, node, factoryId, onClose }: {
   const sel = useUI.getState().selection;
   const style = { left: Math.min(x, window.innerWidth - 320), top: Math.min(y, window.innerHeight - 360) };
   const set = doc.settings();
-  const tier = set.tier ?? MAX_TIER;
+  const ms = worldMilestones(doc);
   const alts = unlockSet(set);
   const act = (f: () => void) => () => { f(); onClose(); };
-  const buildingOpts = CATALOG.filter((e) => e.u <= tier && (!e.spec.building || buildingAvailable(e.spec.building, tier, alts))).map((e) => ({ value: e.key, label: e.label(), sub: e.icon }));
+  const buildingOpts = CATALOG.filter((e) => !e.spec.building || buildingAvailable(e.spec.building, ms, alts)).map((e) => ({ value: e.key, label: e.label(), sub: e.icon }));
 
   if (ro) return null;
   return (<>
@@ -69,13 +70,13 @@ export function AddMenu({ x, y, wx, wy, node, factoryId, onClose }: {
           onChange={(k) => { const e = CATALOG.find((c) => c.key === k)!; placeAt(factoryId, { ...e.spec, rot: 0 }, wx, wy); onClose(); }} />
       )}
       {mode === 'recipe' && (
-        <Picker autoFocus value={undefined} options={recipeOptions(alts, tier)} placeholder={t('recipe')}
+        <Picker autoFocus value={undefined} options={recipeOptions(alts, ms)} placeholder={t('recipe')}
           onChange={(r) => { placeAt(factoryId, { kind: 'machine', recipe: r, building: RECIPES[r].b, rot: 0 }, wx, wy); onClose(); }} />
       )}
       {mode === 'node' && (
         <Picker autoFocus value={undefined} placeholder={t('node')}
-          options={RESOURCES.map((id) => ({ value: id, label: itemName(id), color: itemColor(id), icon: id, sub: buildingName(extractorFor(id, tier) || '') }))}
-          onChange={(item) => { placeAt(factoryId, { kind: 'extractor', building: extractorFor(item, tier), item, rot: 0 }, wx, wy); onClose(); }} />
+          options={RESOURCES.map((id) => ({ value: id, label: itemName(id), color: itemColor(id), icon: id, sub: buildingName(extractorFor(id, ms) || '') }))}
+          onChange={(item) => { placeAt(factoryId, { kind: 'extractor', building: extractorFor(item, ms), item, rot: 0 }, wx, wy); onClose(); }} />
       )}
       {(mode === 'source' || mode === 'sink') && (
         <Picker autoFocus value={undefined} options={itemOptions(true)} placeholder={t('item')}

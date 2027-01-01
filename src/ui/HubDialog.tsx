@@ -5,10 +5,12 @@ import { uid, type FactoryEntity } from '../model/types';
 import { useUI } from '../state/ui';
 import { t, fmtDuration } from '../i18n';
 import { Picker } from './Picker';
-import { itemOptions } from './options';
-import { itemName, MAX_TIER, buildingName, buildingAvailable, unlockSet, fmt } from '../game/data';
+import { itemOptions, needText } from './options';
+import { goUnlocks } from '../state/overview';
+import { itemName, BUILDINGS, buildingName, buildingAvailable, buildingUnlocked, unlockSet, fmt } from '../game/data';
+import { worldMilestones } from '../game/progress';
 import { factoryIO, factoryResult } from '../game/calc';
-import { SMART_SPLITTER } from '../game/geometry';
+import { AWESOME, SMART_SPLITTER } from '../game/geometry';
 import { buildHub, belowExisting, hubCandidates, hubItemOk, hubItems, hubLinks, sinkable, HUB_BLOCK, hubMode, hubContainer, containerCap, containersFor, producerRate, type HubMode } from '../game/hub';
 
 /**
@@ -25,9 +27,9 @@ export function HubDialog() {
   const mode: HubMode = hubId ? hubMode(doc.get<FactoryEntity>(hubId)) : newMode;
   const store = mode === 'store';
   const [name, setName] = useState(t('hubDefaultName'));
-  const tier = doc.settings().tier ?? MAX_TIER;
-  const smart = buildingAvailable(SMART_SPLITTER, tier, unlockSet(doc.settings()));
-  const canOver = tier >= 2 && smart;
+  const ms = worldMilestones(doc);
+  const smart = buildingAvailable(SMART_SPLITTER, ms, unlockSet(doc.settings()));
+  const sinkOk = buildingUnlocked(AWESOME, ms), canOver = sinkOk && smart;
   // Endlager: Überlauf nur auf Wunsch; Verteilungslager: Überlauf ist Standard
   const [overflowDist, setOverflowDist] = useState(true);
   const [overflowStore, setOverflowStore] = useState(false);
@@ -47,8 +49,8 @@ export function HubDialog() {
     for (const c of cands) m.set(c.item, producerRate(c, sup));
     return m;
   }, [cands]);
-  const box = hubContainer(tier);
-  const boxesFor = (it: string) => (useHours ? containersFor(it, rates.get(it) || 0, hours, tier) : 1);
+  const box = hubContainer(ms);
+  const boxesFor = (it: string) => (useHours ? containersFor(it, rates.get(it) || 0, hours, ms) : 1);
   const [extra, setExtra] = useState<string[]>([]);
   const [sel, setSel] = useState<Set<string>>(() => new Set(hubCandidates(doc, hubs[0]?.id).filter((c) => c.producers.length).map((c) => c.item)));
   const fname = (id: string) => doc.get<FactoryEntity>(id)?.name || '?';
@@ -77,7 +79,7 @@ export function HubDialog() {
       }
       const at = belowExisting(doc, fid);
       const boxes = store ? Object.fromEntries(items.map((it) => [it, boxesFor(it)])) : undefined;
-      const { nodes, edges } = buildHub({ factoryId: fid, mode, boxes, items, tier, overflow, smart, originX: at.x, originY: at.y });
+      const { nodes, edges } = buildHub({ factoryId: fid, mode, boxes, items, ms, overflow, smart, originX: at.x, originY: at.y });
       const links = autoLink ? hubLinks(doc, fid, items, mode) : [];
       doc.commit([...nodes, ...edges, ...links].map((e) => ({ t: 'put' as const, e })));
     });
@@ -157,9 +159,9 @@ export function HubDialog() {
           )}
           <label className="check" title={t(store ? 'hubStoreOverflowHint' : 'hubOverflowHint')}>
             <input type="checkbox" disabled={!canOver} checked={overflow && canOver} onChange={(e) => setOverflow(e.target.checked)} /> {t(store ? 'hubStoreOverflow' : 'hubOverflow')}
-            {tier < 2 && <small className="muted"> ({t('lockedFrom')} 2)</small>}
+            {!sinkOk && <small className="muted"> ({needText(BUILDINGS[AWESOME].m!)})</small>}
           </label>
-          {tier >= 2 && !smart && <div className="warn small">{t('hubNoSmart')} <button className="link" onClick={() => { close(); ui.setView('recipes'); }}>{t('change')}</button></div>}
+          {sinkOk && !smart && <div className="warn small">{t('hubNoSmart')} <button className="link" onClick={() => { close(); goUnlocks('mam'); }}>{t('change')}</button></div>}
           <label className="check" title={t(store ? 'hubStoreLinkHint' : 'hubLinkHint')}>
             <input type="checkbox" checked={autoLink} onChange={(e) => setAutoLink(e.target.checked)} /> {t(store ? 'hubStoreLink' : 'hubLink')}
           </label>

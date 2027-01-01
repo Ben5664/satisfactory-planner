@@ -3,7 +3,8 @@ import { uid, type EdgeEntity, type FactoryEntity, type NodeEntity } from '../mo
 import { useUI } from '../state/ui';
 import { factoryResult } from '../game/calc';
 import type { Issue } from '../game/sim';
-import { BELTS, PIPES, CRAFTABLE_ITEMS, RESOURCES, BUILDINGS, RECIPES, MAX_TIER, maxBelt, maxPipe, fmt, itemName, recipeName, recipeUnlocked, isFluid, extractRate, unlockSet } from '../game/data';
+import { BELTS, PIPES, CRAFTABLE_ITEMS, RESOURCES, BUILDINGS, RECIPES, maxBelt, maxPipe, fmt, itemName, recipeName, recipeUnlocked, isFluid, extractRate, unlockSet } from '../game/data';
+import { worldMilestones } from '../game/progress';
 import { tierFor } from '../game/layout';
 import { ports, portPos, portItem, isLogistic } from '../game/geometry';
 import { valveLimit, VALVE_MAX } from '../game/valve';
@@ -19,8 +20,8 @@ const pct = (c: number) => `${fmt(c * 100, 2)} %`;
 const roundClock = (c: number) => Math.max(0.01, Math.min(2.5, Math.floor(c * 1e6) / 1e6));
 
 function tierCaps(fluid: boolean) {
-  const tier = doc.settings().tier ?? MAX_TIER;
-  return { caps: fluid ? PIPES : BELTS, max: fluid ? maxPipe(tier) : maxBelt(tier), name: fluid ? L('Rohr', 'Pipe') : L('Band', 'Belt') };
+  const ms = worldMilestones(doc);
+  return { caps: fluid ? PIPES : BELTS, max: fluid ? maxPipe(ms) : maxBelt(ms), name: fluid ? L('Rohr', 'Pipe') : L('Band', 'Belt') };
 }
 
 /** Band/Rohr auf die Stufe bringen, die `need` schafft. */
@@ -183,7 +184,7 @@ function recipeSwitchFixes(factoryId: string, n: NodeEntity, item: string): Fix[
   if (n.kind !== 'machine' || !n.recipe || !RECIPES[n.recipe]) return [];
   const cur = RECIPES[n.recipe];
   const set = doc.settings();
-  const alts = unlockSet(set), tier = set.tier ?? MAX_TIER;
+  const alts = unlockSet(set), ms = worldMilestones(doc);
   const mainOut = cur.out[0]?.[0];
   const edges = [...doc.edges(factoryId).values()];
   // Alle Anschlüsse, die belegt sind, müssen beim neuen Rezept noch passen
@@ -193,7 +194,7 @@ function recipeSwitchFixes(factoryId: string, n: NodeEntity, item: string): Fix[
   };
   const cands = Object.keys(RECIPES).filter((id) => {
     const r = RECIPES[id];
-    return id !== n.recipe && r.b === cur.b && r.out.some(([it]) => it === mainOut) && r.in.some(([it]) => it === item) && recipeUnlocked(id, tier, alts) && fits(n, id);
+    return id !== n.recipe && r.b === cur.b && r.out.some(([it]) => it === mainOut) && r.in.some(([it]) => it === item) && recipeUnlocked(id, ms, alts) && fits(n, id);
   });
   const out: Fix[] = [];
   for (const rid of cands.slice(0, 2)) {

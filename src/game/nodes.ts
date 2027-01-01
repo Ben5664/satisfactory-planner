@@ -1,10 +1,11 @@
-import { BELTS, PIPES, MAX_TIER, extractorFor, extractRate, isFluid, type Purity } from './data';
+import { BELTS, PIPES, extractorFor, extractRate, isFluid, type Milestones, type Purity } from './data';
 
 /** Vorhandene Vorkommen: `count` Stück eines Rohstoffs mit gleicher Reinheit */
 export interface ResourceNodes { item: string; purity: Purity; count: number }
 
 export interface NodeOptions {
-  tier?: number;
+  /** Erledigte Meilensteine; fehlt = alle */
+  ms?: Milestones;
   /** Bevorzugter Miner für feste Rohstoffe */
   miner?: string;
   /** Höchste Taktrate der Abbaugebäude (1 .. 2.5) */
@@ -20,7 +21,7 @@ const EPS = 1e-6;
 
 /** Höchste Förderrate eines Vorkommens: Miner × Reinheit × Taktrate, höchstens ein volles Band bzw. Rohr. */
 export function nodeYield(item: string, purity: Purity, o: NodeOptions): { building?: string; rate: number; full: number } {
-  const building = extractorFor(item, o.tier ?? MAX_TIER, o.miner);
+  const building = extractorFor(item, o.ms, o.miner);
   if (!building) return { rate: 0, full: 0 };
   const full = extractRate(building, purity, o.clock);
   return { building, full, rate: Math.min(full, isFluid(item) ? PIPES[o.pipeMax - 1] : BELTS[o.beltMax - 1]) };

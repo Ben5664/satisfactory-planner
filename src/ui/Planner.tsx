@@ -14,7 +14,9 @@ import { assignNodes, nodeSupply, nodeYield, type NodeOptions, type NodeUse, typ
 import { factoryResult, factoryIO, worldFlow } from '../game/calc';
 import { uid, type FactoryEntity, type FactoryLinkEntity, type NodeEntity } from '../model/types';
 import { buildFromPlan, LINE_COLORS, newLine } from '../game/layout';
-import { BUILDINGS, BELTS, PIPES, fmt, itemName, recipeName, buildingName, machinePower, FOUNDATION, MAX_TIER, maxBelt, maxPipe, extractorFor, extractRate, buildingUnlocked, isFluid, unlockSet, PURITY_KEYS, type Purity } from '../game/data';
+import { BUILDINGS, BELTS, PIPES, fmt, itemName, recipeName, buildingName, machinePower, FOUNDATION, ALL_MILESTONES, maxBelt, maxPipe, extractorFor, extractRate, buildingUnlocked, isFluid, unlockSet, PURITY_KEYS, type Purity } from '../game/data';
+import { hasProgress, worldMilestones } from '../game/progress';
+import { goUnlocks } from '../state/overview';
 import { footprint, PRESSURIZER } from '../game/geometry';
 import { canvasRef } from './CanvasPane';
 import { STATUS_STYLE, statusLabel } from './factoryStatus';
@@ -104,9 +106,9 @@ export function Planner() {
   const [adjRate, setAdjRate] = useState<number | null>(null);
   const [adj, setAdj] = useState<PlanResult | null>(null);
   const alts = doc.settings().alts;
-  const tier = doc.settings().tier ?? MAX_TIER;
-  const opts = useMemo(() => targetOptions(tier), [tier]);
-  const bmax = maxBelt(tier), pmax = maxPipe(tier);
+  const ms = worldMilestones(doc);
+  const opts = useMemo(() => targetOptions(ms), [ms]);
+  const bmax = maxBelt(ms), pmax = maxPipe(ms);
   const close = () => {
     const f = ui.plannerNew;
     ui.set({ plannerOpen: false, plannerPreset: undefined, plannerAt: undefined, plannerNew: undefined });
@@ -114,7 +116,7 @@ export function Planner() {
   };
 
   const anyMax = targets.some((x) => x.max && x.item);
-  const nodeOpt: NodeOptions = { tier, miner: miner || undefined, clock: nodeClock / 100, beltMax: bmax, pipeMax: pmax };
+  const nodeOpt: NodeOptions = { ms, miner: miner || undefined, clock: nodeClock / 100, beltMax: bmax, pipeMax: pmax };
   const anyNode = nodes.some((n) => n.item);
   const changeNodes = (next: ResourceNodes[]) => {
     // Erstes Vorkommen: Ziele, an denen noch die Vorgabe steht, auf „Maximieren“ stellen
@@ -133,7 +135,7 @@ export function Planner() {
   };
   const request = (goal: Row[], picks = chosen): PlanRequest => {
     const given = nodes.filter((n) => n.item);
-    return { targets: goal, inputs, alts: unlockSet(doc.settings()), objective, tier, chosen: picks, ...(given.length ? { nodes: nodeSupply(given, nodeOpt), mineOthers } : {}) };
+    return { targets: goal, inputs, alts: unlockSet(doc.settings()), objective, ms, chosen: picks, ...(given.length ? { nodes: nodeSupply(given, nodeOpt), mineOthers } : {}) };
   };
   const calc = (goal = targets) => {
     const given = nodes.filter((n) => n.item);
@@ -195,7 +197,7 @@ export function Planner() {
       for (const n of doc.nodes(fid).values()) { maxY = Math.max(maxY, n.y + footprint(n)[1]); minX = Math.min(minX, n.x); }
       if (isFinite(maxY)) { oy = Math.ceil((maxY + FOUNDATION * 4) / FOUNDATION) * FOUNDATION; ox = Math.floor(minX / FOUNDATION) * FOUNDATION; }
     }
-    const { nodes, edges } = buildFromPlan(res, { factoryId: fid, lineId: line?.id ?? null, maxClock: maxClock / 100, originX: ox, originY: oy, targets: built, beltMax: bmax, pipeMax: pmax, tier, purity, miner: mineSet ? mineSet.o.miner : miner || undefined, nodes: mineSet?.nodes, nodeClock: mineSet?.o.clock });
+    const { nodes, edges } = buildFromPlan(res, { factoryId: fid, lineId: line?.id ?? null, maxClock: maxClock / 100, originX: ox, originY: oy, targets: built, beltMax: bmax, pipeMax: pmax, ms, purity, miner: mineSet ? mineSet.o.miner : miner || undefined, nodes: mineSet?.nodes, nodeClock: mineSet?.o.clock });
     // Gewählte Zulieferungen anschließen: andere Fabriken per Verbindung im Gesamtplan,
     // vorhandene feste Zulieferungen dieser Fabrik geben die genutzte Menge ab
     const left: Record<string, number> = { ...res.inputsUsed };
@@ -234,7 +236,7 @@ export function Planner() {
   }, 0) || 0;
   /** Abbaugebäude wie beim Bauen: so wenige wie möglich, Taktrate passend (inkl. Quellenkompressoren). */
   const extractors = (it: string, v: number, pur: Purity = purity) => {
-    const b = extractorFor(it, tier, miner || undefined);
+    const b = extractorFor(it, ms, miner || undefined);
     if (!b) return { b, n: 0, power: 0 };
     const per100 = extractRate(b, pur);
     const cap = Math.min(per100 * (maxClock / 100), isFluid(it) ? PIPES[pmax - 1] : BELTS[bmax - 1]);
@@ -306,13 +308,13 @@ export function Planner() {
               </div>}
               <div className="field"><label>Miner</label>
                 <select value={miner} onChange={(e) => setMiner(e.target.value)}>
-                  <option value="">Auto ({buildingName(extractorFor('Desc_OreIron_C', tier) || '')})</option>
-                  {['Desc_MinerMk1_C', 'Desc_MinerMk2_C', 'Desc_MinerMk3_C'].filter((b) => buildingUnlocked(b, tier)).map((b) => <option key={b} value={b}>{buildingName(b)}</option>)}
+                  <option value="">Auto ({buildingName(extractorFor('Desc_OreIron_C', ms) || '')})</option>
+                  {['Desc_MinerMk1_C', 'Desc_MinerMk2_C', 'Desc_MinerMk3_C'].filter((b) => buildingUnlocked(b, ms)).map((b) => <option key={b} value={b}>{buildingName(b)}</option>)}
                 </select>
               </div>
             </div>
             <div className="muted small">
-              {t('tier')} {tier} · {t('tierInfo').replace('{b}', String(bmax)).replace('{p}', String(pmax))} · {alts.length} {t('altUnlocked')} · <button className="link" onClick={() => { close(); ui.setView('recipes'); }}>{t('change')}</button>
+              {hasProgress(doc) ? `${ms.size} / ${ALL_MILESTONES.size} ${t('glMilestones')}` : t('prAll')} · {t('tierInfo').replace('{b}', String(bmax)).replace('{p}', String(pmax))} · {alts.length} {t('altUnlocked')} · <button className="link" onClick={() => { close(); goUnlocks('milestones'); }}>{t('change')}</button>
             </div>
             <div className="muted small">{t('planBuildHint')}</div>
             <label className="check"><input type="checkbox" checked={asLine} onChange={(e) => setAsLine(e.target.checked)} /> {t('asLine')}</label>
@@ -471,7 +473,7 @@ function Rows({ rows, setRows, opts, allowEmpty, kind, anyMax }: { rows: Row[]; 
 /** Vorhandene Vorkommen eingeben: Rohstoff, Reinheit und Anzahl; darunter, was sie fördern */
 function NodeRows({ rows, setRows, o }: { rows: ResourceNodes[]; setRows(r: ResourceNodes[]): void; o: NodeOptions }) {
   const set = (i: number, p: Partial<ResourceNodes>) => setRows(rows.map((x, j) => (j === i ? { ...x, ...p } : x)));
-  const opts = nodeOptions(o.tier);
+  const opts = nodeOptions(o.ms);
   return (
     <div className="rows node-rows">
       {!rows.length && <div className="muted small">{t('nodesIntro')}</div>}

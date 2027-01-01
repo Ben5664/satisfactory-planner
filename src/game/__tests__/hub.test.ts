@@ -5,7 +5,7 @@ import { simulate } from '../sim';
 import { factoryResult, worldFlow } from '../calc';
 import { buildHub, hubCandidates, hubLinks, storageFill, containersFor, containerCap } from '../hub';
 import { SMART_SPLITTER, footprint } from '../geometry';
-import { buildingAvailable, unlockSet, itemName } from '../data';
+import { buildingAvailable, unlockSet, itemName, milestonesUpTo } from '../data';
 
 beforeAll(() => { (globalThis as unknown as { requestAnimationFrame: (cb: () => void) => void }).requestAnimationFrame = (cb) => setTimeout(cb, 0); });
 
@@ -92,7 +92,7 @@ describe('Zentrallager', () => {
 
   it('gibt ab, was die Fabriken abholen; der Rest geht in den AWESOME-Schredder', () => {
     const d = world();
-    const { nodes, edges } = buildHub({ factoryId: 'H', mode: 'dist', items: [PLATE, ROD], tier: 9, overflow: true });
+    const { nodes, edges } = buildHub({ factoryId: 'H', mode: 'dist', items: [PLATE, ROD], ms: milestonesUpTo(9), overflow: true });
     d.load([...d.snapshot(), { id: 'H', type: 'factory', name: 'Lager', hub: true, v: 1 }, ...nodes, ...edges]);
     d.load([...d.snapshot(), ...hubLinks(d, 'H', [PLATE, ROD])]);
     expect(nodes.filter((n) => n.kind === 'awesome')).toHaveLength(1);
@@ -117,7 +117,7 @@ describe('Zentrallager', () => {
 
   it('ohne Verbindung kommt im Lager nichts an', () => {
     const d = world();
-    const { nodes, edges } = buildHub({ factoryId: 'H', mode: 'dist', items: [PLATE], tier: 9, overflow: true });
+    const { nodes, edges } = buildHub({ factoryId: 'H', mode: 'dist', items: [PLATE], ms: milestonesUpTo(9), overflow: true });
     d.load([...d.snapshot(), { id: 'H', type: 'factory', name: 'Lager', hub: true, v: 1 }, ...nodes, ...edges]);
     const r = factoryResult(d, 'H');
     const aw = nodes.find((n) => n.kind === 'awesome')!;
@@ -128,7 +128,7 @@ describe('Zentrallager', () => {
   it('Layout: eine Reihe je Fundament, keine Überlappungen', () => {
     const items = ['Desc_IronPlate_C', 'Desc_IronRod_C', 'Desc_Wire_C', 'Desc_Cable_C', 'Desc_Cement_C', 'Desc_IronScrew_C', 'Desc_IronPlateReinforced_C',
       'Desc_Rotor_C', 'Desc_ModularFrame_C', 'Desc_SteelPlate_C', 'Desc_SteelPipe_C', 'Desc_CopperSheet_C', 'Desc_Stator_C', 'Desc_Motor_C', 'Desc_Water_C'];
-    const { nodes } = buildHub({ factoryId: 'H', mode: 'dist', items, tier: 9, overflow: true });
+    const { nodes } = buildHub({ factoryId: 'H', mode: 'dist', items, ms: milestonesUpTo(9), overflow: true });
     expect(nodes.filter((n) => n.kind === 'storage')).toHaveLength(14); // Wasser (Fluid) fällt weg
     expect(nodes.filter((n) => n.kind === 'awesome')).toHaveLength(2); // 12 Reihen je Schredder
     const boxes = nodes.map((n) => { const [w, h] = footprint(n); return [n.x, n.y, n.x + w, n.y + h]; });
@@ -141,7 +141,7 @@ describe('Zentrallager', () => {
 
   it('ohne Intelligenten Splitter: kein Überlauf, Lager lässt nur durch, was abgeholt wird', () => {
     const d = world();
-    const { nodes, edges } = buildHub({ factoryId: 'H', mode: 'dist', items: [PLATE], tier: 9, overflow: true, smart: false });
+    const { nodes, edges } = buildHub({ factoryId: 'H', mode: 'dist', items: [PLATE], ms: milestonesUpTo(9), overflow: true, smart: false });
     expect(nodes.some((n) => n.kind === 'awesome' || n.kind === 'splitter')).toBe(false);
     d.load([...d.snapshot(), { id: 'H', type: 'factory', name: 'Lager', hub: true, v: 1 }, ...nodes, ...edges]);
     d.load([...d.snapshot(), ...hubLinks(d, 'H', [PLATE])]);
@@ -155,14 +155,14 @@ describe('Zentrallager', () => {
   });
 
   it('Intelligenter Splitter gilt erst als vorhanden, wenn er erforscht ist', () => {
-    expect(buildingAvailable(SMART_SPLITTER, 9, unlockSet({ alts: [] }))).toBe(false);
-    expect(buildingAvailable(SMART_SPLITTER, 9, unlockSet({ alts: [], research: ['Research_Caterium_4_1_1_C'] }))).toBe(true);
-    expect(buildingAvailable(SMART_SPLITTER, 0, unlockSet({ alts: [], research: [SMART_SPLITTER] }))).toBe(false);
-    expect(buildingAvailable('Desc_ConveyorAttachmentSplitter_C', 9, new Set())).toBe(true);
+    expect(buildingAvailable(SMART_SPLITTER, milestonesUpTo(9), unlockSet({ alts: [] }))).toBe(false);
+    expect(buildingAvailable(SMART_SPLITTER, milestonesUpTo(9), unlockSet({ alts: [], research: ['Research_Caterium_4_1_1_C'] }))).toBe(true);
+    expect(buildingAvailable(SMART_SPLITTER, milestonesUpTo(0), unlockSet({ alts: [], research: [SMART_SPLITTER] }))).toBe(false);
+    expect(buildingAvailable('Desc_ConveyorAttachmentSplitter_C', milestonesUpTo(9), new Set())).toBe(true);
   });
 
   it('vor Stufe 2: ohne Überlauf, Lagercontainer Mk.1', () => {
-    const { nodes } = buildHub({ factoryId: 'H', items: [PLATE], tier: 1, overflow: true });
+    const { nodes } = buildHub({ factoryId: 'H', items: [PLATE], ms: milestonesUpTo(1), overflow: true });
     expect(nodes.some((n) => n.kind === 'awesome' || n.kind === 'splitter')).toBe(false);
     expect(nodes.find((n) => n.kind === 'storage')!.building).toBe('Desc_StorageContainerMk1_C');
   });
@@ -172,7 +172,7 @@ describe('Endlager', () => {
   const hub = { id: 'H', type: 'factory' as const, name: 'Lager', hub: true, hubMode: 'store' as const, v: 1 };
 
   it('ist Standard: nur Annahme, keine Ausgänge, Container-Kette je Item', () => {
-    const { nodes, edges } = buildHub({ factoryId: 'H', items: [PLATE, ROD], tier: 9, overflow: false, boxes: { [PLATE]: 3 } });
+    const { nodes, edges } = buildHub({ factoryId: 'H', items: [PLATE, ROD], ms: milestonesUpTo(9), overflow: false, boxes: { [PLATE]: 3 } });
     expect(nodes.some((n) => n.kind === 'sink' || n.kind === 'awesome' || n.kind === 'splitter')).toBe(false);
     const boxes = nodes.filter((n) => n.kind === 'storage');
     expect(boxes).toHaveLength(4);
@@ -183,7 +183,7 @@ describe('Endlager', () => {
 
   it('verbindet nur Ausgänge der Fabriken, nimmt alles an und sagt, wann es voll ist', () => {
     const d = world();
-    const { nodes, edges } = buildHub({ factoryId: 'H', items: [PLATE, ROD], tier: 9, overflow: true, boxes: { [PLATE]: 2 } });
+    const { nodes, edges } = buildHub({ factoryId: 'H', items: [PLATE, ROD], ms: milestonesUpTo(9), overflow: true, boxes: { [PLATE]: 2 } });
     d.load([...d.snapshot(), hub, ...nodes, ...edges]);
     const ls = hubLinks(d, 'H', [PLATE, ROD]);
     expect(ls.every((l) => l.to === 'H')).toBe(true);
@@ -206,15 +206,15 @@ describe('Endlager', () => {
 
   it('Container für eine Laufzeit', () => {
     const cap = containerCap('Desc_StorageContainerMk2_C', PLATE); // 48 × 200
-    expect(containersFor(PLATE, 60, 24, 9)).toBe(Math.ceil((60 * 60 * 24) / cap));
-    expect(containersFor(PLATE, 0, 24, 9)).toBe(1);
-    expect(containersFor(PLATE, 6000, 1000, 9)).toBe(20);
+    expect(containersFor(PLATE, 60, 24, milestonesUpTo(9))).toBe(Math.ceil((60 * 60 * 24) / cap));
+    expect(containersFor(PLATE, 0, 24, milestonesUpTo(9))).toBe(1);
+    expect(containersFor(PLATE, 6000, 1000, milestonesUpTo(9))).toBe(20);
   });
 
   it('Layout mit Überlauf und Ketten: keine Überlappungen', () => {
     const items = ['Desc_IronPlate_C', 'Desc_IronRod_C', 'Desc_Wire_C', 'Desc_Cable_C', 'Desc_Cement_C', 'Desc_IronScrew_C', 'Desc_IronPlateReinforced_C',
       'Desc_Rotor_C', 'Desc_ModularFrame_C', 'Desc_SteelPlate_C', 'Desc_SteelPipe_C', 'Desc_CopperSheet_C', 'Desc_Stator_C', 'Desc_Motor_C'];
-    const { nodes } = buildHub({ factoryId: 'H', items, tier: 9, overflow: true, boxes: { Desc_Wire_C: 4, Desc_Motor_C: 2 } });
+    const { nodes } = buildHub({ factoryId: 'H', items, ms: milestonesUpTo(9), overflow: true, boxes: { Desc_Wire_C: 4, Desc_Motor_C: 2 } });
     expect(nodes.filter((n) => n.kind === 'awesome')).toHaveLength(2);
     const boxes = nodes.map((n) => { const [w, h] = footprint(n); return [n.x, n.y, n.x + w, n.y + h]; });
     for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {

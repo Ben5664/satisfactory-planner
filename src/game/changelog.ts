@@ -51,7 +51,8 @@ const DEFAULTS: Record<string, unknown> = { clock: 1, count: 1, blockOut: true }
 const ZERO_IS_UNSET = new Set(['h', 'mid', 'rate', 'sloops']);
 const norm = (k: string, v: unknown) => {
   if (v === undefined || v === null || v === '' || (v === 0 && ZERO_IS_UNSET.has(k))) return DEFAULTS[k] ?? null;
-  return v === false && DEFAULTS[k] !== true ? null : v;
+  // Ein ausdrücklich wieder geöffnetes Ziel ist etwas anderes als eines ohne Eintrag (siehe progress.ts)
+  return v === false && DEFAULTS[k] !== true && k !== 'done' ? null : v;
 };
 /** Technisches und reine Darstellung (Reihenfolge, Lage des Kastens im Gesamtplan) gehört nicht in den Verlauf */
 const SKIP = new Set(['id', 'kind:node', 'type', 'v', 'by', 'factoryId', 'order', 'gx', 'gy', 'cols', 'station', 'item:edge', 'cut', 'icon', 'goal']);
@@ -111,7 +112,9 @@ export function summarize(edits: Iterable<Edit>, find: Look): LogChange[] {
   const goneFactories = new Map<string, number>();
   for (const { before, after } of list) if (before?.type === 'factory' && !after) goneFactories.set(before.id, 0);
   const by = new Map<string, LogChange>();
-  for (const { before, after } of list) {
+  for (const { before: was, after } of list) {
+    // Ein Ziel bekommt seinen Eintrag erst beim ersten Haken: Für den Verlauf gab es das Ziel schon
+    const before = !was && after?.type === 'goal' ? { id: after.id, type: after.type, goal: after.goal, v: 0 } as Entity : was;
     const e = before || after;
     if (!e || (!before && !after)) continue;
     const op = !before ? 'add' : !after ? 'del' : 'mod';

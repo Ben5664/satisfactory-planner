@@ -1,4 +1,4 @@
-import { BUILDINGS, ITEMS, BELTS, PIPES, MAX_TIER, extractorFor, extractRate, type Purity } from './data';
+import { BUILDINGS, ITEMS, BELTS, PIPES, extractorFor, extractRate, type Milestones, type Purity } from './data';
 import { assignNodes, type NodeUse, type ResourceNodes } from './nodes';
 import { ports, footprint, IO_SIZE, PRESSURIZER } from './geometry';
 import { straighten } from './align';
@@ -17,8 +17,8 @@ export interface BuildOptions {
   /** Höchste nutzbare Band- und Rohrstufe (1-basiert) */
   beltMax: number;
   pipeMax: number;
-  /** Meilensteinstufe (für die Wahl der Miner) */
-  tier?: number;
+  /** Erledigte Meilensteine (für die Wahl der Miner); fehlt = alle */
+  ms?: Milestones;
   /** Reinheit der Vorkommen für automatisch gesetzte Abbaugebäude */
   purity?: Purity;
   /** Bevorzugter Miner für feste Rohstoffe */
@@ -332,7 +332,7 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
     const uses: { use: NodeUse; bus: number }[] = [];
     nodeUses.set(item, uses);
     const other = sup.reduce((s, x) => s + x.amt, 0);
-    for (const use of assignNodes(item, Math.max(0, want - other), o.nodes!, { tier: o.tier, miner: o.miner, clock: o.nodeClock ?? o.maxClock, beltMax: o.beltMax, pipeMax: o.pipeMax }))
+    for (const use of assignNodes(item, Math.max(0, want - other), o.nodes!, { ms: o.ms, miner: o.miner, clock: o.nodeClock ?? o.maxClock, beltMax: o.beltMax, pipeMax: o.pipeMax }))
       sup.push({ amt: use.rate, put: (bus) => { uses.push({ use, bus }); } });
 
     // Lieferungen zu Bändern bündeln: je auf das vollste Band, auf das sie noch passen
@@ -419,9 +419,9 @@ export function buildFromPlan(plan: PlanResult, o: BuildOptions): { nodes: NodeE
   const columns: Group[][] = [];
   for (let d = 1; d <= maxDepth; d++) columns.push(groups.filter((g) => g.depth === d));
   // Spalte 0: Abbaugebäude auf Vorkommen (Rohstoffe) und Zulieferungen aus anderen Fabriken
-  const tier = o.tier ?? MAX_TIER, purity: Purity = o.purity || 'normal';
+  const purity: Purity = o.purity || 'normal';
   const rawB = new Map<string, string>();
-  for (const item of Object.keys(plan.mined)) { const b = extractorFor(item, tier, o.miner); if (b) rawB.set(item, b); }
+  for (const item of Object.keys(plan.mined)) { const b = extractorFor(item, o.ms, o.miner); if (b) rawB.set(item, b); }
   const col0 = Math.max(6, ...[...rawB.values()].map((b) => (BUILDINGS[b].well ? Math.max(BUILDINGS[b].l, BUILDINGS[PRESSURIZER].l) : BUILDINGS[b].l)));
   const colX: number[] = [];
   const chanW = 16; // Platz für Sammelbänder vor jeder Spalte

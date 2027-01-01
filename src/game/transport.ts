@@ -1,4 +1,4 @@
-import { ITEMS, BUILDINGS } from './data';
+import { ITEMS, BUILDINGS, buildingUnlocked, type Milestones } from './data';
 import type { NodeEntity, RouteEntity, VehicleKind } from '../model/types';
 import type { Rates } from './sim';
 
@@ -41,8 +41,10 @@ export const VEHICLES: Record<VehicleKind, VehicleDef> = {
 };
 export const VEHICLE_KINDS = Object.keys(VEHICLES) as VehicleKind[];
 
-/** Freischaltstufe eines Fahrzeugs = die seiner Station */
-export const vehicleTier = (v: VehicleKind) => BUILDINGS[VEHICLES[v].station]?.u ?? 0;
+/** Fahrzeug nutzbar: Station freigeschaltet und, wo nötig, der eigene Meilenstein erledigt */
+export const vehicleUnlocked = (v: VehicleKind, ms: Milestones) => buildingUnlocked(VEHICLES[v].station, ms) && (v !== 'truck' || ms.has(TRUCK_MILESTONE));
+/** „Logistik Mk.4“ (die Lkw-Station kommt schon mit dem Schlepper) */
+export const TRUCK_MILESTONE = 'Schematic_6-1_C';
 
 export const isStation = (n: NodeEntity) => n.kind === 'station';
 /** Halt-fähige Station (Bahnhof, Drohnenlandeplatz, Lkw-/Tanklaster-Station) */

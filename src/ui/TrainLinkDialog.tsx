@@ -4,7 +4,8 @@ import { doc } from '../model/doc';
 import type { FactoryEntity } from '../model/types';
 import { useUI } from '../state/ui';
 import { t } from '../i18n';
-import { BELTS, PIPES, MAX_TIER, fmt, itemName, isFluid, maxBelt, maxPipe } from '../game/data';
+import { BELTS, PIPES, fmt, itemName, isFluid, maxBelt, maxPipe } from '../game/data';
+import { worldMilestones } from '../game/progress';
 import { factoryResult } from '../game/calc';
 import { linkedFactories, planTrainLink, planTrainSide, trainStations } from '../game/trainLink';
 import { canvasRef } from './CanvasPane';
@@ -19,7 +20,7 @@ export function TrainLinkDialog() {
   const close = () => ui.set({ trainLink: null });
   const { factoryId, item, dir } = spec;
   const fluid = isFluid(item);
-  const tierMax = fluid ? maxPipe(doc.settings().tier ?? MAX_TIER) : maxBelt(doc.settings().tier ?? MAX_TIER);
+  const tierMax = fluid ? maxPipe(worldMilestones(doc)) : maxBelt(worldMilestones(doc));
   const caps = fluid ? PIPES : BELTS;
   const [tier, setTier] = useState(tierMax);
   const stations = trainStations(doc, factoryId);
