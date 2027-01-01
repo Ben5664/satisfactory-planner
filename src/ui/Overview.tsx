@@ -147,7 +147,7 @@ function Factories({ w }: { w: WorldOverview }) {
       <div className="ov-tools">
         <Filter value={status} opts={opts.filter(([v, , n]) => v === 'all' || n || v === status)} onPick={(v) => set({ status: v })} />
         <Search />
-        <Sort<FactorySort> value={facSort} onPick={(v) => set({ facSort: v })} opts={[['order', t('ovOrder')], ['name', t('name')], ['power', t('power')], ['issues', t('issues')]]} />
+        <Sort<FactorySort> value={facSort} onPick={(v) => set({ facSort: v })} opts={[['order', t('ovOrder')], ['name', t('ovByName')], ['power', t('power')], ['issues', t('issues')]]} />
       </div>
       <div className="ov-cols c-fac"><span /><span>{t('factory')}</span><span>{t('outputsLabel')}</span><span className="num">{t('powerUse')}</span><span className="num">{t('powerGen')}</span><span>{t('issues')}</span></div>
       {rows.map((r) => (
@@ -204,7 +204,7 @@ function Lines({ w }: { w: WorldOverview }) {
   return (
     <>
       <div className="ov-tools"><Search />
-        <Sort<LineSort> value={lineSort} onPick={(v) => set({ lineSort: v })} opts={[['factory', t('ovByFactory')], ['name', t('name')], ['power', t('power')]]} />
+        <Sort<LineSort> value={lineSort} onPick={(v) => set({ lineSort: v })} opts={[['factory', t('ovByFactory')], ['name', t('ovByName')], ['power', t('power')]]} />
       </div>
       <div className="ov-cols c-line"><span /><span>{t('line')}</span><span>{t('outputsLabel')}</span><span className="num">{t('power')}</span><span className="num">{t('machineList')}</span><span>{t('status')}</span></div>
       {grouped ? w.factories.map(({ f }) => {

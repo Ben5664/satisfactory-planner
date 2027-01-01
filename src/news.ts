@@ -26,6 +26,8 @@ const n = (at: string, by: string, ai: string | null, de: NewsText, en: NewsText
 
 export const NEWS: NewsDay[] = [
   { date: '2027-01-01', items: [
+    n('22:14', 'Ben', OPUS_5_6, ['Sortieren in der Übersicht', 'Im Dropdown bei Fabriken und Linien steht jetzt „Nach Name“ statt „Dein Name“.'],
+      ['Sorting in the overview', 'The dropdown for factories and lines now says “By name” instead of “Your name”.']),
     n('21:35', 'Ben', OPUS_5_6, ['Offene To-dos in der Übersicht', 'Die Übersicht sammelt die offenen To-dos aller Fabriken. Ein Klick führt zur jeweiligen Fabrik.'],
       ['Open to-dos in the overview', 'The overview collects the open to-dos of all factories. A click takes you to the factory.']),
     n('21:29', 'Ben', OPUS_5_6, ['To-dos je Fabrik', 'In den Details einer Fabrik lässt sich jetzt eine eigene Liste zum Abhaken führen.'],
