@@ -9,6 +9,7 @@ import { useUI } from '../state/ui';
 import { useDocRev } from './hooks';
 import { useListSort } from './useListSort';
 import { moveFactory } from '../model/factoryOrder';
+import { askConfirm } from '../state/ask';
 import { t } from '../i18n';
 import { CATALOG, CATEGORIES } from '../game/catalog';
 import { getLang, BUILDINGS, buildingUnlocked, maxBelt, maxPipe, BELTS, PIPES, MAM_BUILDING, unlockSet } from '../game/data';
@@ -65,9 +66,11 @@ export function Sidebar({ part, onPick }: { part?: 'lists' | 'build'; onPick?():
                   {!ro && f.id === fid && (
                     <span className="actions">
                       <button className="icon" title={t('rename')} onClick={(e) => { e.stopPropagation(); setEditing(f.id); }}><Icon name="edit" /></button>
-                      <button className="icon" title={t('delete')} onClick={(e) => {
+                      <button className="icon" title={t('delete')} onClick={async (e) => {
                         e.stopPropagation();
-                        if (confirm(`${f.name}: ${t('deleteConfirm')}`)) { doc.deleteFactory(f.id); ui.setFactory(doc.factories()[0]?.id ?? null); }
+                        if (!(await askConfirm(`${f.name}: ${t('deleteConfirm')}`, t('delete'))) || !doc.get(f.id)) return;
+                        doc.deleteFactory(f.id);
+                        if (useUI.getState().factoryId === f.id) ui.setFactory(doc.factories()[0]?.id ?? null);
                       }}><Icon name="trash" /></button>
                     </span>
                   )}
@@ -133,9 +136,9 @@ function LineItem({ l, factoryId, selCount, startEdit, onEdited }: { l: LineEnti
         {!ro && selCount > 0 && <button className="icon" title={t('addSelToLine').replace('{n}', String(selCount))} onClick={(e) => { e.stopPropagation(); assignLine(factoryId, selectedNodeIds(factoryId), l.id); }}>＋</button>}
         <button className="icon" title={t('goTo')} onClick={(e) => { e.stopPropagation(); selectNodes(); }}><Icon name="focus" /></button>
         {!ro && <button className="icon" title={t('rename')} onClick={(e) => { e.stopPropagation(); setEdit(true); }}><Icon name="edit" /></button>}
-        {!ro && <button className="icon" title={t('dissolveLine')} onClick={(e) => {
+        {!ro && <button className="icon" title={t('dissolveLine')} onClick={async (e) => {
           e.stopPropagation();
-          if (!confirm(`${l.name}: ${t('dissolveConfirm')}`)) return;
+          if (!(await askConfirm(`${l.name}: ${t('dissolveConfirm')}`, t('dissolveLine')))) return;
           dissolveLine(factoryId, l.id);
         }}><Icon name="trash" /></button>}
       </span>

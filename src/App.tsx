@@ -19,6 +19,7 @@ import { leaveWorld, reopenWorld } from './ui/worldActions';
 import { startNavigation } from './state/navigation';
 import { MobileChrome, MobileTop } from './ui/MobileShell';
 import { useMobile, useVisibleHeight } from './ui/useMobile';
+import { AskDialog } from './ui/AskDialog';
 import { PasswordDialog } from './ui/PasswordDialog';
 import { LegalView, useLegalPage } from './ui/Legal';
 
@@ -43,7 +44,7 @@ export default function App() {
   }, []);
 
   if (legal) return <LegalView page={legal} />;
-  if (!world) return <><StartScreen />{passwordOpen && <PasswordDialog />}</>;
+  if (!world) return <><StartScreen />{passwordOpen && <PasswordDialog />}<AskDialog /></>;
   return (
     <div className="app">
       {mobile ? <MobileTop /> : <TopBar />}
@@ -64,6 +65,7 @@ export default function App() {
       {sftOpen && <SftImportDialog />}
       {trainLink && <TrainLinkDialog />}
       {passwordOpen && <PasswordDialog />}
+      <AskDialog />
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
+import { askConfirm } from '../state/ask';
 import { doc } from '../model/doc';
 import type { FactoryEntity, RouteEntity, RouteGood } from '../model/types';
 import { RailCanvas } from '../canvas/railView';
@@ -135,7 +136,7 @@ export function RailPanel() {
   const issues = checkRails(w.net, w.runs);
   const built = w.net.rails.filter((r) => !r.station), len = built.reduce((l, r) => l + r.len, 0);
   const sig = [...doc.rsignals.values()], trains = w.runs.length;
-  const confirmReplace = () => !built.length || opt.keep || window.confirm(t('rlReplace'));
+  const confirmReplace = async () => !built.length || opt.keep || askConfirm(t('rlReplace'), t('rlPlanTrack'));
   return (
     <aside className="inspector gplan-routes rl-panel">
       {live !== 'off' && show('live') && <LiveTrains />}
@@ -162,7 +163,7 @@ export function RailPanel() {
           <label className="check"><input type="checkbox" checked={opt.signals} onChange={(e) => setOpt({ signals: e.target.checked })} /> {t('rlWithSignals')}</label>
           {!!built.length && <label className="check"><input type="checkbox" checked={opt.keep} onChange={(e) => setOpt({ keep: e.target.checked, ...(e.target.checked ? { mode: 'direct' as const } : {}) })} /> {t('rlKeep')}</label>}
           <div className="btnrow">
-            <button className="primary" disabled={w.halts.size < 2} onClick={() => { if (confirmReplace()) { planTrack(); toCanvas(() => railRef.current?.fit()); } }}>{t('rlPlanTrack')}</button>
+            <button className="primary" disabled={w.halts.size < 2} onClick={async () => { if (await confirmReplace()) { planTrack(); toCanvas(() => railRef.current?.fit()); } }}>{t('rlPlanTrack')}</button>
             <button disabled={!built.length} title={t('rlPlanSignalsHint')} onClick={() => { planSignals(); toCanvas(); }}><Icon name="sigPath" /> {t('rlPlanSignals')}</button>
           </div>
         </section>
@@ -181,7 +182,7 @@ export function RailPanel() {
           <div className="btnrow">
             <button onClick={() => { const c = railRef.current!.center(); addStation(c.x, c.y); railRef.current!.near(c.x, c.y); }} title={t('rlAddStationHint')}>＋ {t('rlAddStation')}</button>
             {!!sig.length && <button onClick={clearSignals}>{t('rlClearSignals')}</button>}
-            {!!built.length && <button className="danger" onClick={() => { if (window.confirm(t('rlClearConfirm'))) clearTrack(); }}>{t('rlClear')}</button>}
+            {!!built.length && <button className="danger" onClick={async () => { if (await askConfirm(t('rlClearConfirm'), t('rlClear'))) clearTrack(); }}>{t('rlClear')}</button>}
           </div>
         )}
       </section>}

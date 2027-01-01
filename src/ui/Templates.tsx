@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { askConfirm, askText } from '../state/ask';
 import { Icon } from './Icon';
 import { ItemIcon } from './ItemIcon';
 import { doc } from '../model/doc';
@@ -10,9 +11,9 @@ import { canvasRef } from './CanvasPane';
 
 /** Auswahl als eigene Vorlage speichern (für alle Fabriken und Mitglieder der Welt) */
 export function SaveTemplateButton() {
-  return <button title={t('tpSaveHint')} onClick={() => {
+  return <button title={t('tpSaveHint')} onClick={async () => {
     const p = canvasRef.current?.selectionPack();
-    const name = p && prompt(t('tpName'), '')?.trim();
+    const name = p && await askText(t('tpName'), t('tpSave'));
     if (!p || !name) return;
     doc.put(makeTemplate(name, p));
     const msg = t('tpSaved').replace('{name}', name);
@@ -38,8 +39,8 @@ export function TemplateList() {
                 <button className="tp-pick" aria-pressed={on} onClick={() => { ui.set({ place: on ? null : { kind: 'note', tpl: x.id, rot: 0 }, planMode: 'detail' }); ui.select([]); }}>
                   <ItemIcon id={x.icon || ''} size={20} /><span className="grow">{x.name}</span><small className="muted">{x.nodes.length}</small>
                 </button>
-                <button className="icon" title={t('rename')} aria-label={`${t('rename')}: ${x.name}`} onClick={() => { const n = prompt(t('tpName'), x.name)?.trim(); if (n) doc.patch<TemplateEntity>(x.id, { name: n }); }}><Icon name="edit" /></button>
-                <button className="icon" title={t('delete')} aria-label={`${t('delete')}: ${x.name}`} onClick={() => { if (confirm(t('tpDelete').replace('{name}', x.name))) { if (on) ui.set({ place: null }); doc.del([x.id]); } }}><Icon name="trash" /></button>
+                <button className="icon" title={t('rename')} aria-label={`${t('rename')}: ${x.name}`} onClick={async () => { const n = await askText(t('tpName'), t('rename'), x.name); if (n) doc.patch<TemplateEntity>(x.id, { name: n }); }}><Icon name="edit" /></button>
+                <button className="icon" title={t('delete')} aria-label={`${t('delete')}: ${x.name}`} onClick={async () => { if (await askConfirm(t('tpDelete').replace('{name}', x.name), t('delete'))) { if (on) ui.set({ place: null }); doc.del([x.id]); } }}><Icon name="trash" /></button>
               </li>
             );
           })}
