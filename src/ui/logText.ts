@@ -15,6 +15,7 @@ const NOUN: Record<EntityType | 'pipe', [Lang2, Lang2]> = {
   node: [['Gebäude', 'building'], ['Gebäude', 'buildings']], edge: [['Band', 'belt'], ['Bänder', 'belts']], pipe: [['Rohr', 'pipe'], ['Rohre', 'pipes']],
   factory: [['Fabrik', 'factory'], ['Fabriken', 'factories']], line: [['Linie', 'line'], ['Linien', 'lines']], flink: [['Verbindung', 'link'], ['Verbindungen', 'links']],
   route: [['Route', 'route'], ['Routen', 'routes']], rail: [['Gleis', 'track'], ['Gleise', 'tracks']], rjoint: [['Gleis', 'track'], ['Gleise', 'tracks']], rsignal: [['Signal', 'signal'], ['Signale', 'signals']],
+  todo: [['To-do', 'to-do'], ['To-dos', 'to-dos']],
   template: [['Vorlage', 'template'], ['Vorlagen', 'templates']], goal: [['Ziel', 'goal'], ['Ziele', 'goals']], settings: [['Einstellungen', 'settings'], ['Einstellungen', 'settings']],
 };
 const ADDED: Lang2 = ['hinzugefügt', 'added'], DELETED: Lang2 = ['gelöscht', 'deleted'], CHANGED: Lang2 = ['geändert', 'changed'], MOVED: Lang2 = ['verschoben', 'moved'], BUILT: Lang2 = ['als gebaut abgehakt', 'ticked as built'];
@@ -27,7 +28,7 @@ const DONE: Record<string, Lang2> = {
 };
 const FIELD: Record<string, Lang2> = {
   recipe: ['Rezept', 'Recipe'], item: ['Item', 'Item'], rate: ['Menge', 'Rate'], clock: ['Taktrate', 'Clock speed'], sloops: ['Somersloops', 'Somersloops'], purity: ['Reinheit', 'Purity'], building: ['Gebäude', 'Building'],
-  count: ['Anzahl', 'Count'], h: ['Höhe', 'Height'], lineId: ['Linie', 'Line'], label: ['Beschriftung', 'Label'], mode: ['Modus', 'Mode'], limit: ['Durchfluss', 'Flow limit'], tier: ['Stufe', 'Tier'],
+  count: ['Anzahl', 'Count'], h: ['Höhe', 'Height'], lineId: ['Linie', 'Line'], label: ['Beschriftung', 'Label'], text: ['Text', 'Text'], mode: ['Modus', 'Mode'], limit: ['Durchfluss', 'Flow limit'], tier: ['Stufe', 'Tier'],
   name: ['Name', 'Name'], status: ['Umsetzung', 'Progress'], hubMode: ['Art des Lagers', 'Storage type'], vehicle: ['Fahrzeug', 'Vehicle'], cars: ['Güterwagen', 'Freight cars'], fluidCars: ['Flüssigkeitswagen', 'Fluid cars'], locos: ['Loks', 'Locomotives'],
   roundTrip: ['Rundfahrt', 'Round trip'], kind: ['Art', 'Type'], worldName: ['Name der Welt', 'World name'],
 };
@@ -63,7 +64,7 @@ function value(f: string, v: LogVal, edge: boolean): string {
     case 'vehicle': return VEHICLES[v as VehicleKind][getLang()];
     case 'roundTrip': return `${fmtTrip(+v)} min`;
     case 'kind': return t(v === 'path' ? 'rlPath' : 'rlBlock');
-    case 'name': case 'label': case 'lineId': case 'worldName': return quote(String(v));
+    case 'name': case 'text': case 'label': case 'lineId': case 'worldName': return quote(String(v));
     default: return typeof v === 'number' ? fmt(v) : String(v);
   }
 }

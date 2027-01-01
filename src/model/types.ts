@@ -198,8 +198,11 @@ export interface TemplateEntity extends Base { type: 'template'; name: string; i
 /** Fortschritt eines Ziels (Phase des Weltraumlifts oder Meilenstein, siehe game/goals.ts) */
 export interface GoalEntity extends Base { type: 'goal'; goal: string; done?: boolean; /** schon abgegeben oder vorrätig, je Ware */ have?: Record<string, number> }
 
+/** To-do an einer Fabrik: freier Text zum Abhaken, unabhängig vom Plan */
+export interface TodoEntity extends Base { type: 'todo'; factoryId: string; text: string; done?: boolean; order: number }
+
 export type Entity = FactoryEntity | NodeEntity | EdgeEntity | LineEntity | SettingsEntity | FactoryLinkEntity | RouteEntity
-  | RailJointEntity | RailEntity | RailSignalEntity | TemplateEntity | GoalEntity;
+  | RailJointEntity | RailEntity | RailSignalEntity | TemplateEntity | GoalEntity | TodoEntity;
 export type EntityType = Entity['type'];
 
 export type Op = { t: 'put'; e: Entity } | { t: 'del'; id: string; v: number };

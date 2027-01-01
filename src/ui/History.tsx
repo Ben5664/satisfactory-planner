@@ -161,7 +161,7 @@ export function FactoryHistory({ factoryId }: { factoryId: string }) {
   const rev = useDocRev();
   const last = useMemo(() => {
     const f = doc.get(factoryId);
-    return lastTouched([...(f ? [f] : []), ...doc.nodes(factoryId).values(), ...doc.edges(factoryId).values(), ...doc.lines(factoryId)]);
+    return lastTouched([...(f ? [f] : []), ...doc.nodes(factoryId).values(), ...doc.edges(factoryId).values(), ...doc.lines(factoryId), ...doc.todos(factoryId)]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [factoryId, rev]);
   return <Foldout last={last} q={{ factory: factoryId, limit: 20 }} />;

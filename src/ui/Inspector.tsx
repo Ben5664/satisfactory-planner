@@ -30,6 +30,7 @@ import type { LineEntity } from '../model/types';
 import { markBuilt } from '../game/build';
 import { SaveTemplateButton } from './Templates';
 import { goTab } from './ovParts';
+import { Todos } from './Todos';
 import { FactoryHistory, PartHistory } from './History';
 import { suggestFixes } from './fixes';
 import { TRAIN_STATION, EMPTY_PLATFORM, VEHICLES, hasMode, isPlatform, isTrainPart, modeOf } from '../game/transport';
@@ -209,6 +210,7 @@ function FactoryPanel({ factoryId }: { factoryId: string }) {
       <h3>{fac && 'name' in fac ? fac.name : ''}</h3>
       {fac?.type === 'factory' && <div className="field-row"><label>{t('buildStatus')}</label><StatusSelect f={fac} /></div>}
       {fac?.type === 'factory' && fac.status !== 'built' && s.nodeCount > 0 && <button className="wide" onClick={() => { useUI.getState().set({ sheet: null }); goTab('build', factoryId); useUI.getState().setView('overview'); }}><Icon name="check" /> {t('bdOpen')}</button>}
+      <Todos key={factoryId} factoryId={factoryId} />
       <h4>{t('issues')} {fr.issues.length ? `(${fr.issues.length})` : ''}</h4>
       <IssueList issues={fr.issues} />
       <h4>{t('simulation')}</h4>
