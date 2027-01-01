@@ -26,6 +26,8 @@ const n = (at: string, by: string, ai: string | null, de: NewsText, en: NewsText
 
 export const NEWS: NewsDay[] = [
   { date: '2027-01-01', items: [
+    n('21:35', 'Ben', OPUS_5_6, ['Offene To-dos in der Übersicht', 'Die Übersicht sammelt die offenen To-dos aller Fabriken. Ein Klick führt zur jeweiligen Fabrik.'],
+      ['Open to-dos in the overview', 'The overview collects the open to-dos of all factories. A click takes you to the factory.']),
     n('21:29', 'Ben', OPUS_5_6, ['To-dos je Fabrik', 'In den Details einer Fabrik lässt sich jetzt eine eigene Liste zum Abhaken führen.'],
       ['To-dos per factory', 'The details of a factory now have room for your own checklist.']),
     n('21:17', 'Ben', OPUS_5_6, ['Lager in der Kompaktansicht', 'Lagercontainer und Flüssigkeitsspeicher erscheinen jetzt als eigener Kasten, zusammengefasst nach Inhalt.'],

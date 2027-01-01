@@ -716,3 +716,6 @@ body.list-sorting, body.list-sorting * { cursor: grabbing !important; }
 .td-text { flex: 1; min-width: 0; padding: 6px 4px 6px 0; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; font-weight: 500; letter-spacing: 0; line-height: 1.35; } button.td-text { background: none; border: none; box-shadow: none; cursor: text; } button.td-text:hover:not(:disabled) { background: none; }
 .td-list .done .td-text { color: var(--muted); text-decoration: line-through; } .td-list textarea { flex: 1; margin: 2px 0; resize: none; field-sizing: content; }
 .td-add { display: flex; gap: 4px; }
+.td-list .hit { animation: td-hit 2.4s ease-out; } @keyframes td-hit { 0%, 50% { background: var(--accent-soft); } }
+.ov-count.todo { background: var(--accent-soft); color: var(--accent); } .ov-tile.wide { grid-column: 1 / -1; }
+.td-ov { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin-bottom: 8px; } .td-ov button { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 7px 12px; background: var(--panel); border: 1px solid var(--line); box-shadow: none; text-align: left; white-space: normal; font-weight: 500; letter-spacing: 0; } .td-ov span { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; } .td-ov .ico-svg { flex: none; color: var(--muted); }

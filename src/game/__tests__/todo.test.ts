@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Doc } from '../../model/doc';
 import type { Entity, TodoEntity } from '../../model/types';
+import { worldOverview } from '../overview';
 import { summarize, type Edit } from '../changelog';
 import { changeText } from '../../ui/logText';
 
@@ -15,6 +16,11 @@ const world = () => {
 describe('To-dos einer Fabrik', () => {
   it('offene zuerst, in der Reihenfolge des Eintragens, nur die der Fabrik', () => {
     expect(world().todos('F').map((x) => x.id)).toEqual(['a', 'b', 'c']);
+  });
+  it('stehen offen in der Übersicht, auch bei Fabriken ohne Status', () => {
+    const w = worldOverview(world());
+    expect(w.todos).toBe(3);
+    expect(w.factories.map((r) => r.todos.map((x) => x.id))).toEqual([['a', 'b'], ['g']]);
   });
   it('lösen keine neue Berechnung der Fabrik aus', () => {
     const d = world(), rev = d.factoryRev.get('F'), all = d.rev;
