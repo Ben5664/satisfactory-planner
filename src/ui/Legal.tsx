@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { LEGAL, legalIncomplete } from '../legal';
 import { t } from '../i18n';
+import { News } from './News';
 
-/** Seiten über den Adress-Hash: #impressum, #datenschutz */
-export type LegalPage = 'impressum' | 'datenschutz';
+/** Seiten über den Adress-Hash: #impressum, #datenschutz, #neuigkeiten */
+export type LegalPage = 'impressum' | 'datenschutz' | 'neuigkeiten';
 const pageOf = (): LegalPage | null => {
   const h = location.hash.replace('#', '');
-  return h === 'impressum' || h === 'datenschutz' ? h : null;
+  return h === 'impressum' || h === 'datenschutz' || h === 'neuigkeiten' ? h : null;
 };
 export function useLegalPage(): LegalPage | null {
   const [p, setP] = useState(pageOf);
@@ -23,7 +24,7 @@ const back = () => { history.pushState('', document.title, location.pathname + l
 export function LegalFooter() {
   return (
     <footer className="legal-foot">
-      <a href="#impressum">{t('imprint')}</a> · <a href="#datenschutz">{t('privacy')}</a>
+      <a href="#neuigkeiten">{t('news')}</a> · <a href="#impressum">{t('imprint')}</a> · <a href="#datenschutz">{t('privacy')}</a>
       <span className="muted"> · {t('fanNote')}</span>
     </footer>
   );
@@ -34,8 +35,8 @@ export function LegalView({ page }: { page: LegalPage }) {
     <div className="legal-page">
       <div className="legal-inner">
         <button className="link" onClick={back}>← {t('back')}</button>
-        {legalIncomplete() && <div className="warn">Platzhalter in <code>src/legal.ts</code> sind noch nicht ausgefüllt.</div>}
-        {page === 'impressum' ? <Impressum /> : <Datenschutz />}
+        {page !== 'neuigkeiten' && legalIncomplete() && <div className="warn">Platzhalter in <code>src/legal.ts</code> sind noch nicht ausgefüllt.</div>}
+        {page === 'neuigkeiten' ? <News /> : page === 'impressum' ? <Impressum /> : <Datenschutz />}
       </div>
     </div>
   );

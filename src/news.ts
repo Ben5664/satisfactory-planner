@@ -1,0 +1,134 @@
+/**
+ * Inhalt der Seite „Neuigkeiten“ (#neuigkeiten): was sich an der Website geändert hat.
+ *
+ * Neue Updates OBEN eintragen: gibt es den Tag schon, als ersten Eintrag in dessen Liste, sonst als neuen Tag davor.
+ * Nur, was Nutzer bemerken; ein Titel und ein kurzer Satz, Deutsch und Englisch.
+ * Den Punkt an „Welt & Team“ setzt jeder neue Eintrag von selbst.
+ *
+ * Nicht verwechseln mit dem Änderungsverlauf einer Welt (game/changelog.ts).
+ */
+export type NewsText = [title: string, text: string];
+export interface NewsItem { de: NewsText; en: NewsText }
+export interface NewsDay { /** JJJJ-MM-TT */ date: string; items: NewsItem[] }
+
+const n = (de: NewsText, en: NewsText): NewsItem => ({ de, en });
+
+export const NEWS: NewsDay[] = [
+  { date: '2027-01-01', items: [
+    n(['Neuigkeiten', 'Diese Seite zeigt, was sich am Planer geändert hat. Ein Punkt an „Welt & Team“ meldet neue Einträge.'],
+      ['What’s new', 'This page shows what has changed in the planner. A dot on “World & team” marks new entries.']),
+    n(['Strecken: Karte bleibt stehen', 'Beim Wechsel zwischen den Reitern verrutscht die Karte nicht mehr.'],
+      ['Rail: map stays in place', 'The map no longer shifts when you switch between tabs.']),
+    n(['Ziele in den Freischaltungen', 'Weltraumlift und Meilensteine stehen jetzt bei den Freischaltungen. Der Planer richtet sich nach jedem einzelnen Meilenstein.'],
+      ['Goals moved to Unlocks', 'Space Elevator and milestones are now part of Unlocks. The planner follows each individual milestone.']),
+    n(['Änderungsverlauf', 'Unten in den Details und unter „Welt & Team“ steht, wer wann was geändert hat.'],
+      ['Change history', 'The bottom of the details and “World & team” show who changed what, and when.']),
+    n(['Sicheres Speichern und Sicherungen', 'Änderungen gehen bei Verbindungsabbrüchen nicht mehr verloren. Dazu kommen automatische Sicherungen unter „Welt & Team“.'],
+      ['Safe saving and backups', 'Changes are no longer lost when the connection drops. Automatic backups are available under “World & team”.']),
+    n(['Bauliste', 'Die Übersicht zeigt je Fabrik das nötige Material und eine Liste zum Abhaken, was im Spiel schon steht.'],
+      ['Build list', 'For each factory, the overview shows the materials you need and a checklist of what already stands in the game.']),
+    n(['Eigene Vorlagen', 'Ausgewählte Gebäude als Vorlage speichern und in jeder Fabrik der Welt wieder einsetzen.'],
+      ['Your own templates', 'Save selected buildings as a template and reuse it in any factory of the world.']),
+    n(['Konto und Team', 'Passwort ändern oder zurücksetzen, Mitglieder entfernen und Einladungscodes sperren.'],
+      ['Account and team', 'Change or reset your password, remove members and revoke invite codes.']),
+    n(['Neue Übersicht', 'Kacheln für Strom, Probleme, Fabriken, Linien, Items und Gebäude statt einer langen Seite.'],
+      ['New overview', 'Tiles for power, issues, factories, lines, items and buildings instead of one long page.']),
+    n(['Strecken am Handy', 'Werkzeuge unten in Daumenreichweite, größere Flächen zum Antippen, und jedes Tippen zählt nur noch einmal.'],
+      ['Rail on your phone', 'Tools within thumb reach, larger tap targets, and every tap now counts only once.']),
+  ] },
+  { date: '2026-12-26', items: [
+    n(['Rezepte im Ergebnis wählen', 'Nach dem automatischen Planen lässt sich je Produkt ein anderes Rezept einsetzen.'],
+      ['Choose recipes in the result', 'After auto-planning you can pick a different recipe for each product.']),
+    n(['Mehrere Gebäude bearbeiten', 'Gleiche Gebäude auswählen und Rezept, Takt und mehr gemeinsam ändern.'],
+      ['Edit several buildings', 'Select equal buildings and change recipe, clock speed and more in one go.']),
+    n(['Neuer Reiter „Strecken“', 'Gleise und Signale planen und Züge fahren lassen, auf dem Raster oder der Spielkarte.'],
+      ['New “Rail” tab', 'Plan tracks and signals and run trains, on the grid or the game map.']),
+    n(['Gerade Förderbänder', 'Gebäude rasten passend ein, und „Bänder begradigen“ (G) entfernt vorhandene Knicke.'],
+      ['Straight belts', 'Buildings snap into line, and “Straighten belts” (G) removes existing kinks.']),
+    n(['Dimensionales Depot', 'Der Hochlader ist als Gebäude dabei, mit Tempo und Platz nach deiner M.A.M.-Forschung.'],
+      ['Dimensional Depot', 'The uploader is available as a building, with speed and space based on your M.A.M. research.']),
+  ] },
+  { date: '2026-12-24', items: [
+    n(['Füllstand der Lager', 'Beim Simulieren siehst du, wie voll jeder Container ist. Neues Tempo: 300×.'],
+      ['Storage fill level', 'While simulating you can see how full each container is. New speed: 300×.']),
+    n(['Ansicht für Handys', 'Der Planer lässt sich am Handy mit den Fingern bedienen.'],
+      ['Phone view', 'The planner now works on phones with touch controls.']),
+  ] },
+  { date: '2026-12-23', items: [
+    n(['Beste Fabrik aus Vorkommen', 'Vorkommen und Reinheit angeben, und der Planer rechnet die größte mögliche Menge aus.'],
+      ['Best factory from your nodes', 'Enter nodes and purity, and the planner works out the highest possible output.']),
+    n(['Fabriken sortieren', 'Fabriken in der Liste gedrückt halten und an die gewünschte Stelle ziehen.'],
+      ['Sort factories', 'Hold a factory in the list and drag it to where you want it.']),
+    n(['Simulieren', 'Eine Fabrik ab leeren Bändern laufen lassen, mit Pause, Tempo und sichtbarem Rückstau.'],
+      ['Simulate', 'Run a factory from empty belts, with pause, speed and visible back-up.']),
+    n(['Ventile', 'Durchfluss in Rohren begrenzen und nur in eine Richtung fließen lassen.'],
+      ['Valves', 'Limit the flow in pipes and let it run in one direction only.']),
+    n(['Anschlüsse wie im Spiel', 'Raffinerie und Quantenkodierer haben Bänder und Rohre jetzt an der richtigen Stelle.'],
+      ['Ports as in the game', 'Refinery and Quantum Encoder now have belts and pipes in the right place.']),
+  ] },
+  { date: '2026-12-21', items: [
+    n(['Züge wie im Spiel', 'Plattformen docken am Bahnhof an, jede mit festem Wagen. Anbindungen plant ein eigener Dialog.'],
+      ['Trains as in the game', 'Platforms dock to the station, each with a fixed car. A dialog plans the connections.']),
+    n(['Reinheit „Variabel“', 'Der Planer kann Vorkommen mit offener Reinheit einplanen und zeigt die Menge je Maschine.'],
+      ['“Variable” purity', 'The planner can handle nodes of undecided purity and shows the output per machine.']),
+    n(['Neues Design', 'Der Planer sieht jetzt aus wie die FICSIT-Terminals im Spiel, mit den Symbolen aus dem Spiel.'],
+      ['New design', 'The planner now looks like the FICSIT terminals in the game and uses the game’s icons.']),
+  ] },
+  { date: '2026-12-20', items: [
+    n(['Kompaktansicht', 'Eine Fabrik als Flussdiagramm anzeigen, mit einem Kasten je Rezept.'],
+      ['Compact view', 'Show a factory as a flow chart with one box per recipe.']),
+    n(['Import aus Satisfactory Tools', 'Pläne als .sft-Datei laden und als Fabrik mit Gebäuden aufbauen.'],
+      ['Import from Satisfactory Tools', 'Load plans as an .sft file and turn them into a factory with buildings.']),
+    n(['Mehr beim automatischen Planen', 'Menge maximieren, liefernde Fabriken auswählen und Maschinen voll auslasten.'],
+      ['More options for auto-planning', 'Maximise the output, choose supplying factories and run machines at full load.']),
+    n(['Endlager', 'Ein Zentrallager kann Waren sammeln, ohne sie weiterzugeben.'],
+      ['Final storage', 'A central storage can collect goods without passing them on.']),
+  ] },
+  { date: '2026-12-19', items: [
+    n(['M.A.M.-Forschung', 'Alle Forschungen lassen sich einzeln abhaken. Geplant wird nur mit dem, was du erforscht hast.'],
+      ['M.A.M. research', 'Tick off every research item on its own. Plans only use what you have researched.']),
+    n(['Zentrallager', 'Ein Dialog legt ein Lager an, das mehrere Fabriken beliefern und leeren können.'],
+      ['Central storage', 'A dialog creates a storage that several factories can fill and draw from.']),
+  ] },
+  { date: '2026-12-16', items: [
+    n(['Züge, Drohnen und Lkw', 'Stationen in Fabriken setzen und im Gesamtplan mit Routen verbinden.'],
+      ['Trains, drones and trucks', 'Place stations in factories and connect them with routes in the global plan.']),
+    n(['Produktionslinien verwalten', 'Linien selbst anlegen und Gebäude zuordnen.'],
+      ['Manage production lines', 'Create lines yourself and assign buildings to them.']),
+    n(['Industrieller Lagercontainer', 'Mit zwei Eingängen und zwei Ausgängen, wie im Spiel.'],
+      ['Industrial Storage Container', 'With two inputs and two outputs, as in the game.']),
+  ] },
+  { date: '2026-12-15', items: [
+    n(['Status je Fabrik', 'Aufgebaut, In Aufbau oder Konzept. Summen zählen nur, was aufgebaut ist.'],
+      ['Factory status', 'Built, under construction or concept. Totals only count what is built.']),
+    n(['Bereiche drehen', 'Mehrere ausgewählte Gebäude mit R gemeinsam drehen.'],
+      ['Rotate areas', 'Rotate several selected buildings together with R.']),
+  ] },
+  { date: '2026-12-14', items: [
+    n(['Strom planen', 'Strom als Ziel angeben, und der Planer baut Generatoren mit Brennstoff und Wasser.'],
+      ['Plan power', 'Set power as the target and the planner builds generators with fuel and water.']),
+    n(['Gesamtplan', 'Alle Fabriken auf einen Blick, mit Lieferungen untereinander.'],
+      ['Global plan', 'All factories at a glance, with deliveries between them.']),
+    n(['Der Planer ist da', 'Fabriken maßstäblich planen, automatisch berechnen lassen und live zusammen bearbeiten.'],
+      ['The planner is here', 'Plan factories to scale, have them calculated automatically and edit them together live.']),
+  ] },
+];
+
+/** Stand der Seite. Ändert sich mit jedem neuen Eintrag, nicht beim Ausbessern alter Texte. */
+export const newsVersion = (news = NEWS) => `${news[0].date}#${news[0].items.length}`;
+
+const KEY = 'sp.news';
+/**
+ * Gibt es Einträge seit dem letzten Besuch der Seite? Wer zum ersten Mal hier ist, kennt den alten Stand nicht:
+ * Für ihn beginnt die Zählung heute.
+ */
+export function hasUnreadNews(store: Storage): boolean {
+  const seen = store.getItem(KEY);
+  if (seen) return seen !== newsVersion();
+  for (let i = 0; i < store.length; i++) if (/^(sp\.|sb-)/.test(store.key(i)!)) return true;
+  markNewsRead(store);
+  return false;
+}
+export function markNewsRead(store: Storage) {
+  try { store.setItem(KEY, newsVersion()); } catch { /* Speicher voll: Der Punkt kommt beim nächsten Mal wieder */ }
+}

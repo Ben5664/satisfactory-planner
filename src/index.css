@@ -688,3 +688,12 @@ body.list-sorting, body.list-sorting * { cursor: grabbing !important; }
 .ov-side { display: flex; } .ov-side > .ov-sum { flex: 1; min-width: 0; } .c-goal .ov-name small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .gl-tick { flex: none; display: flex; align-items: center; justify-content: center; width: 40px; cursor: pointer; } .gl-tick input { width: 18px; height: 18px; margin: 0; }
 .pr-box { margin-bottom: 14px; } .pr-box p { margin: 8px 0 0; } .pr-box.new { padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent); } .pr-box.new > p:first-child { margin: 0 0 10px; }
 .pr-upto { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; } .pr-all { display: flex; gap: 16px; padding: 2px 12px 6px; }
+
+/* Neuigkeiten: Seite und Punkt für ungelesene Einträge */
+.news-day ul { list-style: none; margin: 0; padding: 0; }
+.news-day li { padding: 8px 0 8px 12px; border-left: 2px solid var(--line2); margin-bottom: 6px; }
+.news-day li b { display: block; } .news-day li span { color: #b9bdc3; }
+.news-dot { display: inline-block; width: 7px; height: 7px; margin-left: 7px; transform: rotate(45deg) translateY(-1px); background: var(--accent); vertical-align: middle; flex: none; }
+.news-link { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-weight: 600; text-decoration: none; margin: 2px 0 14px; }
+.news-link:hover { color: var(--accent2); text-decoration: underline; }
+.tabs .news-dot { position: absolute; right: 3px; top: 50%; margin: -4px 0 0; transform: rotate(45deg); }

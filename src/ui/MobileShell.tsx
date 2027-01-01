@@ -21,6 +21,7 @@ import { railRun, useRail } from '../state/rail';
 import { railWorld } from '../game/rail/net';
 import { Sidebar } from './Sidebar';
 import { LangSwitch } from './TopBar';
+import { NewsDot } from './News';
 import { leaveWorld } from './worldActions';
 
 /**
@@ -99,7 +100,7 @@ export function MobileChrome() {
       </div>
       <nav className="m-nav">
         {VIEWS.map(([v, icon, label]) => (
-          <button key={v} className={view === v ? 'on' : ''} aria-current={view === v ? 'page' : undefined} onClick={() => { closeSheet(); setView(v); }}><Icon name={icon} size={20} /><span>{label()}</span></button>
+          <button key={v} className={view === v ? 'on' : ''} aria-current={view === v ? 'page' : undefined} onClick={() => { closeSheet(); setView(v); }}><Icon name={icon} size={20} /><span>{label()}</span>{v === 'world' && <NewsDot />}</button>
         ))}
       </nav>
       {sheet === 'lists' && <SheetBox title={t('mFactories')} modal><Sidebar part="lists" onPick={closeSheet} /></SheetBox>}

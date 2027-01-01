@@ -43,6 +43,7 @@
   .m-nav button { height: var(--nav); color: var(--muted); position: relative; }
   .m-nav button.on { color: var(--accent); }
   .m-nav button.on::before { content: ''; position: absolute; top: -1px; left: 18%; right: 18%; height: 2px; background: var(--accent); }
+  .m-nav .news-dot { position: absolute; top: 6px; left: calc(50% + 12px); margin: 0; }
   .m-nav span, .m-tools span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   .m-sel { position: absolute; left: 0; right: 0; bottom: 100%; z-index: 6; display: flex; align-items: center; background: rgba(23,26,30,.97); border-top: 2px solid var(--accent); }
