@@ -12,6 +12,7 @@ import { itemColor } from '../game/data';
 import { t } from '../i18n';
 import { iconImg, onIconLoad } from './iconCache';
 import { attachGestures } from './gestures';
+import { isMobile } from '../ui/useMobile';
 
 /**
  * Zeichenfläche des Streckenplans: Karte oder Raster, Fabriken mit Bahnhöfen, Gleise, Signale und fahrende Züge.
@@ -32,6 +33,7 @@ type Drag =
 
 let savedCam: { x: number; y: number; z: number } | null = null;
 let mapImg: HTMLImageElement | null = null;
+const TAG_FONT = '600 13px "Barlow Condensed", Barlow, sans-serif';
 /** Bild der Spielkarte ist nicht vorhanden oder ließ sich nicht laden */
 
 export class RailCanvas {
@@ -45,6 +47,12 @@ export class RailCanvas {
   private dirty = true;
   private drag: Drag | null = null;
   private from: Anchor | null = null;
+  private trail: Anchor[] = [];
+  private peek: { old: { x: number; y: number; z: number }; now: { x: number; y: number; z: number } } | null = null;
+  /** Zuletzt mit dem Finger bedient: Ziele großzügiger treffen */
+  private touch = false;
+  /** Namensschilder der Fabriken in Weltkoordinaten: Antippen wählt die Fabrik */
+  private tags: { id: string; x0: number; y0: number; x1: number; y1: number }[] = [];
   private mouse: { x: number; y: number } | null = null;
   private hover: Hit | null = null;
   private off: (() => void)[] = [];
@@ -56,24 +64,26 @@ export class RailCanvas {
     this.g = el.getContext('2d')!;
     const ro = new ResizeObserver(() => this.resize());
     ro.observe(el);
-    this.off.push(() => ro.disconnect(), doc.subscribe(() => this.invalidate()), useRail.subscribe((s, p) => { if (s.tool !== p.tool) this.from = null; this.invalidate(); }), useUI.subscribe(() => this.invalidate()), onIconLoad(() => this.invalidate()));
+    this.off.push(() => ro.disconnect(), doc.subscribe(() => this.invalidate()), useRail.subscribe((s, p) => { if (s.tool !== p.tool) this.start(null); this.invalidate(); }), useUI.subscribe(() => this.invalidate()), onIconLoad(() => this.invalidate()));
     const on = <K extends keyof HTMLElementEventMap>(k: K, f: (e: HTMLElementEventMap[K]) => void, o?: AddEventListenerOptions) => { el.addEventListener(k, f, o); this.off.push(() => el.removeEventListener(k, f, o)); };
     // Fingergesten zuerst anmelden: sie halten Touch-Ereignisse von der Mausbedienung fern
     this.off.push(attachGestures(el, () => ({
-      tap: (x, y) => { this.at(x, y); this.click(); this.hover = null; },
+      tap: (x, y) => { this.touch = true; this.at(x, y); this.click(); this.hover = null; },
       doubleTap: (x, y) => { this.at(x, y); this.open(); },
-      dragStart: (x, y) => { this.at(x, y); this.press(x, y, true); },
+      dragStart: (x, y) => { this.touch = true; this.at(x, y); this.press(x, y, true); },
       dragMove: (x, y) => this.moveTo(x, y),
       dragEnd: () => this.release(false),
       dragCancel: () => { this.drag = null; this.invalidate(); },
       pinch: (x, y, f, dx, dy) => { const r = el.getBoundingClientRect(); this.cam.x -= dx / this.cam.z; this.cam.y -= dy / this.cam.z; this.zoomAt(x - r.left, y - r.top, f); },
     })));
-    on('pointerdown', (e) => { el.focus(); el.setPointerCapture(e.pointerId); this.at(e.clientX, e.clientY); this.press(e.clientX, e.clientY, e.button !== 0 ? 'pan' : false); });
-    on('pointermove', (e) => this.moveTo(e.clientX, e.clientY));
-    on('pointerup', (e) => this.release(e.button === 0));
-    on('pointerleave', () => { if (!this.drag) { this.mouse = null; this.hover = null; this.invalidate(); } });
-    on('dblclick', () => this.open());
-    on('contextmenu', (e) => { e.preventDefault(); if (this.from) { this.from = null; this.invalidate(); } });
+    // Finger laufen nur über die Gesten, sonst zählt jedes Tippen doppelt
+    const mouse = (k: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointerleave', f: (e: PointerEvent) => void) => on(k, (e) => { if (e.pointerType !== 'touch') f(e); });
+    mouse('pointerdown', (e) => { this.touch = false; el.focus(); el.setPointerCapture(e.pointerId); this.at(e.clientX, e.clientY); this.press(e.clientX, e.clientY, e.button !== 0 ? 'pan' : false); });
+    mouse('pointermove', (e) => this.moveTo(e.clientX, e.clientY));
+    mouse('pointerup', (e) => this.release(e.button === 0));
+    mouse('pointerleave', () => { if (!this.drag) { this.mouse = null; this.hover = null; this.invalidate(); } });
+    on('dblclick', () => { if (!this.touch) this.open(); });
+    on('contextmenu', (e) => { e.preventDefault(); this.start(null); });
     on('wheel', (e) => { e.preventDefault(); const r = el.getBoundingClientRect(); this.zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
     const key = (e: KeyboardEvent) => this.key(e);
     window.addEventListener('keydown', key);
@@ -89,6 +99,8 @@ export class RailCanvas {
   private resize() {
     const r = this.el.getBoundingClientRect(), d = window.devicePixelRatio || 1;
     if (!r.width || !r.height) return;
+    // Mitte halten, wenn das Handy gedreht wird
+    if (this.fitted) { this.cam.x += (this.w - r.width) / 2 / this.cam.z; this.cam.y += (this.h - r.height) / 2 / this.cam.z; }
     this.w = r.width; this.h = r.height;
     this.el.width = Math.round(r.width * d); this.el.height = Math.round(r.height * d);
     if (!this.fitted) { this.fitted = true; this.fit(); }
@@ -107,17 +119,42 @@ export class RailCanvas {
     for (const p of w.placed.values()) { add(p.box.x0, p.box.y0); add(p.box.x1, p.box.y1); }
     for (const r of w.net.rails) for (let k = 0; k <= 4; k++) { const p = arcsAt(r.arcs, (r.len * k) / 4); add(p.x, p.y); }
     if (!isFinite(b.x0)) { add(MAP.x0, MAP.y0); add(MAP.x1, MAP.y1); }
-    this.show(b, 60);
+    this.show(b, isMobile() ? 42 : 60);
+  }
+  /** Der Teil der Zeichenfläche, den am Handy weder Blatt noch Leisten verdecken */
+  private room() {
+    const o = { x: 0, y: 50, w: this.w, h: this.h - 50 };
+    if (!isMobile()) return o;
+    const c = this.el.getBoundingClientRect(), box = (q: string) => document.querySelector(q)?.getBoundingClientRect();
+    const sheet = box('.sheet'), bar = box('.m-sel'), top = box('.rl-tools');
+    let bottom = this.h, right = this.w;
+    if (bar) bottom = Math.min(bottom, bar.top - c.top);
+    if (sheet) { if (sheet.left > c.left + 40) right = sheet.left - c.left; else bottom = Math.min(bottom, sheet.top - c.top); }
+    // Über dem Blatt ist es eng: dort darf die Karte unter die obere Leiste
+    const y = Math.min(top ? top.bottom - c.top : 0, Math.max(0, bottom - 180));
+    return { x: 0, y, w: Math.max(80, right), h: Math.max(80, bottom - y) };
   }
   private show(b: { x0: number; y0: number; x1: number; y1: number }, pad: number) {
-    const top = 50, z = Math.max(0.03, Math.min(4, Math.min((this.w - 2 * pad) / (b.x1 - b.x0 || 1), (this.h - 2 * pad - top) / (b.y1 - b.y0 || 1))));
-    this.cam = { z, x: (b.x0 + b.x1) / 2 - this.w / 2 / z, y: (b.y0 + b.y1) / 2 - (this.h + top) / 2 / z };
+    const v = this.room(), p = Math.min(pad, v.w / 4, v.h / 4), z = Math.max(0.03, Math.min(4, Math.min((v.w - 2 * p) / (b.x1 - b.x0 || 1), (v.h - 2 * p) / (b.y1 - b.y0 || 1))));
+    this.cam = { z, x: (b.x0 + b.x1) / 2 - (v.x + v.w / 2) / z, y: (b.y0 + b.y1) / 2 - (v.y + v.h / 2) / z };
     this.invalidate();
+  }
+  /** Blatt am Handy auf oder zu: alles in den freien Teil rücken und danach die alte Ansicht zurückholen, wenn sie niemand verändert hat */
+  sheet(open: boolean, onSel = false) {
+    const same = this.peek && this.peek.now.x === this.cam.x && this.peek.now.y === this.cam.y && this.peek.now.z === this.cam.z;
+    if (open) { const old = { ...this.cam }, p = onSel && this.selPoint(); if (p) { const c = this.center(); this.cam = { ...old, x: old.x + p.x - c.x, y: old.y + p.y - c.y }; this.invalidate(); } else this.fit(); this.peek = { old, now: { ...this.cam } }; } else { if (same) this.cam = this.peek!.old; this.peek = null; this.invalidate(); }
+  }
+  private selPoint(): { x: number; y: number } | null {
+    const w = railWorld(doc), { sel } = useRail.getState();
+    if (sel?.k === 'factory') { const b = w.placed.get(sel.id)?.box; return b ? { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 } : null; }
+    if (sel?.k === 'rail') { const r = w.net.rails[w.net.railOf.get(sel.id) ?? -1]; return r ? arcsAt(r.arcs, r.len / 2) : null; }
+    const at = sel?.k === 'signal' ? doc.rsignals.get(sel.id)?.at : sel?.k === 'joint' ? sel.id : undefined;
+    return w.net.joints.find((j) => j.ref === at)?.p ?? null;
   }
   focus(x: number, y: number, r = 120) { this.show({ x0: x - r, y0: y - r, x1: x + r, y1: y + r }, 20); }
   /** Heranzoomen, wenn ein Bahnhof an dieser Stelle sonst nur ein Punkt wäre */
   near(x: number, y: number) { if (this.cam.z < 0.5) this.focus(x, y, 400); }
-  center() { return { x: this.cam.x + this.w / 2 / this.cam.z, y: this.cam.y + this.h / 2 / this.cam.z }; }
+  center() { const v = this.room(); return { x: this.cam.x + (v.x + v.w / 2) / this.cam.z, y: this.cam.y + (isMobile() ? v.y + v.h / 2 : this.h / 2) / this.cam.z }; }
 
   /* ───────────── Eingabe ───────────── */
 
@@ -135,16 +172,16 @@ export class RailCanvas {
     return best;
   }
   private hit(x: number, y: number): Hit | null {
-    const w = railWorld(doc), z = this.cam.z, sim = railRun.sim;
+    const w = railWorld(doc), z = this.cam.z, sim = railRun.sim, { tool } = useRail.getState(), big = this.touch ? 1.7 : 1;
+    if (tool === 'select') { const l = this.tags.find((q) => x > q.x0 && x < q.x1 && y > q.y0 && y < q.y1); if (l) return { k: 'factory', id: l.id }; }
     if (sim) for (const t of sim.trains) {
       if (t.state === 'enter') continue;
-      for (let b = 0; b < t.len; b += 6) { const p = sim.pose(t, b); if (Math.hypot(p.x - x, p.y - y) < Math.max(5, 10 / z)) return { k: 'train', id: t.id }; }
+      for (let b = 0; b < t.len; b += 6) { const p = sim.pose(t, b); if (Math.hypot(p.x - x, p.y - y) < Math.max(5, (10 * big) / z)) return { k: 'train', id: t.id }; }
     }
-    const tol = Math.max(3, 9 / z);
+    const tol = Math.max(3, (9 * big) / z);
     for (const j of w.net.joints) for (const m of [1, -1] as const) if (j.sig[m]) { const p = signalPos(j.p, m, z); if (Math.hypot(p.x - x, p.y - y) < tol) return { k: 'signal', id: j.sig[m]!.id }; }
-    const tool = useRail.getState().tool;
-    if ((tool === 'track' || tool === 'erase' || z > 0.6)) for (const j of w.net.joints) if (!j.ref.startsWith('s:') && Math.hypot(j.p.x - x, j.p.y - y) < Math.min(tol, 8)) return { k: 'joint', id: j.ref };
-    const r = this.railAt(x, y, Math.max(3.5, 7 / z));
+    if ((tool === 'track' || tool === 'erase' || z > 0.6)) for (const j of w.net.joints) if (!j.ref.startsWith('s:') && Math.hypot(j.p.x - x, j.p.y - y) < Math.min(tol, 8 * big)) return { k: 'joint', id: j.ref };
+    const r = this.railAt(x, y, Math.max(3.5, (this.touch ? 16 : 7) / z));
     if (r) return { k: 'rail', id: w.net.rails[r.i].id, s: r.s };
     for (const p of [...w.placed.values()].reverse()) if (x > p.box.x0 - 4 && x < p.box.x1 + 4 && y > p.box.y0 - 4 && y < p.box.y1 + 4) return { k: 'factory', id: p.f.id };
     return null;
@@ -202,7 +239,7 @@ export class RailCanvas {
       if (e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) doc.redo(); else doc.undo(); } else if (e.key.toLowerCase() === 'y') { e.preventDefault(); doc.redo(); }
       return;
     }
-    if (e.key === 'Escape') { if (this.from) this.from = null; else if (tool !== 'select') set({ tool: 'select' }); else set({ sel: null }); this.invalidate(); }
+    if (e.key === 'Escape') { if (this.from) this.start(null); else if (tool !== 'select') set({ tool: 'select' }); else set({ sel: null }); this.invalidate(); }
     else if (e.key === 'Delete' || e.key === 'Backspace') deleteRailSel();
     else if (e.key.toLowerCase() === 'f') this.fit();
     else if (e.key.toLowerCase() === 'r' && sel?.k === 'factory') rotateFactory(sel.id);
@@ -211,7 +248,7 @@ export class RailCanvas {
   /* ───────────── Gleise zeichnen ───────────── */
 
   private anchor(x: number, y: number): Anchor {
-    const w = railWorld(doc), tol = Math.max(5, 12 / this.cam.z);
+    const w = railWorld(doc), tol = Math.max(5, (this.touch ? 22 : 12) / this.cam.z);
     let best: Anchor | null = null, bd = tol;
     for (const j of w.net.joints) { const d = Math.hypot(j.p.x - x, j.p.y - y); if (d < bd) { bd = d; best = { k: 'ref', ref: j.ref, x: j.p.x, y: j.p.y }; } }
     if (best) return best;
@@ -243,11 +280,12 @@ export class RailCanvas {
     return all ? { arcs: all.arcs, sa: all.x.side, sb: all.y.side, swap: false } : null;
   }
   private trackClick(b: Anchor) {
-    if (!this.from) { this.from = b; return; }
-    const d = newDraft(), w = this.trackPath(d, this.from, b), { set } = useRail.getState();
+    const from = this.origin(), { set } = useRail.getState();
+    if (!from) { this.start(b); set({ msg: null }); return; }
+    const d = newDraft(), w = this.trackPath(d, from, b);
     if (!w) { set({ msg: { text: t('rlTooClose'), bad: true } }); return; }
     const L = arcsLen(w.arcs);
-    const [s, e] = w.swap ? [b, this.from] : [this.from, b];
+    const [s, e] = w.swap ? [b, from] : [from, b];
     // Beide Enden auf demselben Gleis: erst das hintere teilen, dann stimmt der Abstand des vorderen noch
     const ref = (a: Anchor): string | undefined => (a.k === 'ref' ? a.ref : a.k === 'rail' ? d.split(a.id, a.s)?.joint : undefined);
     let sr: string | undefined, er: string | undefined;
@@ -262,8 +300,24 @@ export class RailCanvas {
     set({ msg: { text: `${t('rlLaid')}: ${fmtDist(L)}` }, sel: null });
     // Weiterbauen am neuen freien Ende
     const next = w.swap ? undefined : end, np = next && b.k === 'free' ? d.pose(next) : undefined;
-    this.from = np ? { k: 'ref', ref: next!, x: np.x, y: np.y } : null;
+    this.start(np ? { k: 'ref', ref: next!, x: np.x, y: np.y } : null, from);
   }
+  /** Anfang des nächsten Gleises setzen oder den Gleisbau beenden; `prev` merkt sich den Punkt davor fürs Rückgängigmachen */
+  private start(a: Anchor | null, prev?: Anchor) {
+    this.trail = a && prev ? [...this.trail, prev] : [];
+    this.from = a;
+    this.invalidate();
+    if (useRail.getState().laying !== !!a) useRail.getState().set({ laying: !!a });
+  }
+  /** Anfangspunkt des nächsten Gleises. Ist er durch Rückgängig oder Mitspieler verschwunden, gilt der Punkt davor. */
+  private origin(): Anchor | null {
+    const { net } = railWorld(doc);
+    const there = (a: Anchor) => a.k === 'free' || (a.k === 'ref' ? net.joints.some((j) => j.ref === a.ref) : net.railOf.has(a.id));
+    if (this.from && !there(this.from)) { const t = [...this.trail]; let a = t.pop(); while (a && !there(a)) a = t.pop(); this.start(a ?? null); this.trail = t; }
+    return this.from;
+  }
+  /** Gleisbau beenden (am Handy gibt es keine Esc-Taste) */
+  finish() { this.start(null); }
 
   /* ───────────── Signale setzen ───────────── */
 
@@ -383,7 +437,7 @@ export class RailCanvas {
     const rail = W.net.rails[W.net.stationRail.get(h.id)!];
     this.track(rail.arcs, '#aeb6c0', z);
     g.fillStyle = '#f5a028';
-    const s = Math.max(5, 7 / z), p = arcAt(rail.arcs[0], rail.len - 8);
+    const s = Math.max(5, (z < 0.3 ? 4.5 : 7) / z), p = arcAt(rail.arcs[0], rail.len - 8);
     g.save(); g.translate(p.x, p.y); g.rotate(p.a); g.beginPath(); g.moveTo(-s, -s * 0.8); g.lineTo(s, 0); g.lineTo(-s, s * 0.8); g.closePath(); g.fill(); g.restore();
   }
 
@@ -470,18 +524,21 @@ export class RailCanvas {
   private preview() {
     const { g } = this, z = this.cam.z, b = this.anchor(this.mouse!.x, this.mouse!.y);
     g.beginPath(); g.arc(b.x, b.y, 6 / z, 0, 7); g.strokeStyle = b.k === 'free' ? '#8c929a' : '#5cc97b'; g.lineWidth = 2 / z; g.stroke();
-    if (!this.from) return;
-    const w = this.trackPath(newDraft(), this.from, b);
+    const from = this.origin();
+    if (!from) return;
+    g.beginPath(); g.arc(from.x, from.y, 7 / z, 0, 7); g.fillStyle = '#f5a028'; g.fill(); g.strokeStyle = '#0b0d0f'; g.lineWidth = 2 / z; g.stroke();
+    const w = this.trackPath(newDraft(), from, b);
     if (!w) return;
     this.trace(w.arcs); g.strokeStyle = '#f5a028'; g.lineWidth = Math.max(3, 3 / z); g.setLineDash([10 / z, 6 / z]); g.stroke(); g.setLineDash([]);
     const m = arcsAt(w.arcs, arcsLen(w.arcs) / 2);
     this.tag(m.x, m.y, fmtDist(arcsLen(w.arcs)), '#f5a028');
   }
 
+  private tagWidth(text: string) { this.g.font = TAG_FONT; return this.g.measureText(text).width + 12; }
   private tag(x: number, y: number, text: string, col: string, sub?: string) {
     const { g } = this, z = this.cam.z;
     g.save(); g.translate(x, y); g.scale(1 / z, 1 / z);
-    g.font = '600 13px "Barlow Condensed", Barlow, sans-serif';
+    g.font = TAG_FONT;
     const w = Math.max(g.measureText(text).width, sub ? g.measureText(sub).width : 0) + 12, h = sub ? 34 : 20;
     g.fillStyle = 'rgba(11,13,15,.88)'; g.fillRect(-w / 2, -h / 2, w, h); g.strokeStyle = col; g.lineWidth = 1; g.strokeRect(-w / 2, -h / 2, w, h);
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ebe8e1'; g.fillText(text, 0, sub ? -7 : 1);
@@ -493,8 +550,14 @@ export class RailCanvas {
     const { cam } = this, z = cam.z, mv = this.drag?.k === 'factory' ? this.drag : null, sel = useRail.getState().sel, sim = railRun.sim;
     if (z > 0.8) for (const h of W.halts.values()) { const s = h.parts.find((q) => q.node === h.node)!.box; // Links vom Gleis: rechts stehen die Signale
       const a = h.inP.a, o = 21 / z; this.tag((s.x0 + s.x1) / 2 + Math.sin(a) * o, (s.y0 + s.y1) / 2 - Math.cos(a) * o, h.node.label || t('rlStation'), '#6b7580'); }
+    this.tags = [];
     for (const p of W.placed.values()) {
-      const d = mv?.id === p.f.id ? mv : { dx: 0, dy: 0 }, x = (p.box.x0 + p.box.x1) / 2 + d.dx, y = p.box.y0 + d.dy - 18 / z;
+      const d = mv?.id === p.f.id ? mv : { dx: 0, dy: 0 }, y = p.box.y0 + d.dy - 18 / z, half = this.tagWidth(p.f.name) / 2 / z;
+      const x0 = p.box.x0 + d.dx, x1 = p.box.x1 + d.dx;
+      // Am Rand rückt das Schild ins Bild, solange die Fabrik selbst zu sehen ist
+      let x = (x0 + x1) / 2;
+      if (x1 > cam.x && x0 < cam.x + this.w / z) x = Math.max(cam.x + half + 4 / z, Math.min(cam.x + this.w / z - half - 4 / z, x));
+      this.tags.push({ id: p.f.id, x0: x - half, x1: x + half, y0: y - 12 / z, y1: y + 12 / z });
       this.tag(x, y, p.f.name, sel?.id === p.f.id ? '#f5a028' : '#4a525b', mv?.id === p.f.id ? `X ${Math.round(p.x + d.dx)} · Y ${Math.round(p.y + d.dy)}` : undefined);
     }
     if (sim && sel?.k === 'train') { const tr = sim.trains.find((q) => q.id === sel.id); if (tr && tr.state !== 'enter') { const p = sim.pose(tr); this.tag(p.x, p.y - 22 / z, `${tr.route.name} ${tr.no}`, tr.route.color, `${Math.round(tr.v * 3.6)} km/h`); } }

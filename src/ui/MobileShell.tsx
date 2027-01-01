@@ -16,6 +16,9 @@ import { groupName } from './BulkEdit';
 import { groupNodes } from '../game/bulk';
 import { RoutePanel } from './Routes';
 import { RailPanel } from './RailPlan';
+import { RailDock, RailTabs, startTrains } from './RailMobile';
+import { railRun, useRail } from '../state/rail';
+import { railWorld } from '../game/rail/net';
 import { Sidebar } from './Sidebar';
 import { LangSwitch } from './TopBar';
 import { leaveWorld } from './worldActions';
@@ -43,7 +46,7 @@ const openSheet = (sheet: Sheet) => { commitInput(); useUI.getState().set({ shee
 export function MobileTop() {
   useDocRev();
   const ui = useUI();
-  const plan = ui.view === 'plan';
+  const plan = ui.view === 'plan', rail = ui.view === 'rail', trains = useRail((s) => s.live);
   const f = ui.factoryId ? doc.get(ui.factoryId) : undefined;
   const title = plan ? (f?.type === 'factory' ? f.name : t('factories')) : t(ui.view);
   return (
@@ -52,13 +55,16 @@ export function MobileTop() {
         <BrandMark size={24} />
         <span><small><i className={'m-dot ' + ui.status} />{ui.world?.name}{doc.readOnly && ` · ${t('readOnly')}`}</small><b>{title}{plan && <Icon name="chevD" size={13} />}</b></span>
       </button>
-      {plan && !doc.readOnly && <>
+      {(plan || (rail && trains === 'off')) && !doc.readOnly && <>
         <button className="m-ic" aria-label={t('undo')} onClick={() => doc.undo()}><Icon name="undo" size={20} /></button>
         <button className="m-ic" aria-label={t('redo')} onClick={() => doc.redo()}><Icon name="redo" size={20} /></button>
       </>}
       {plan && (ui.live === 'off'
         ? <button className="m-ic go" aria-label={t('simStart')} disabled={!ui.factoryId || !doc.nodes(ui.factoryId).size} onClick={() => liveRun.start()}><Icon name="play" size={20} /></button>
         : <button className="m-ic stop" aria-label={t('simStop')} onClick={() => liveRun.stop()}><Icon name="stop" size={20} /></button>)}
+      {rail && (trains === 'off'
+        ? <button className="m-ic go" aria-label={t('simStart')} disabled={!railWorld(doc).runs.some((r) => r.ok && r.route.count > 0)} onClick={startTrains}><Icon name="play" size={20} /></button>
+        : <button className="m-ic stop" aria-label={t('simStop')} onClick={() => railRun.stop()}><Icon name="stop" size={20} /></button>)}
       <button className="m-ic" aria-label={t('mMore')} onClick={() => openSheet('more')}><Icon name="more" size={20} /></button>
     </header>
   );
@@ -89,6 +95,7 @@ export function MobileChrome() {
       <div className="m-dock">
         {view === 'plan' && <SelectionBar />}
         {view === 'plan' && <PlanTools />}
+        {view === 'rail' && <RailDock />}
       </div>
       <nav className="m-nav">
         {VIEWS.map(([v, icon, label]) => (
@@ -99,7 +106,7 @@ export function MobileChrome() {
       {sheet === 'build' && <SheetBox title={t('mBuild')} modal><Sidebar part="build" /></SheetBox>}
       {sheet === 'details' && view === 'plan' && <Details />}
       {sheet === 'routes' && view === 'global' && <SheetBox title={t('routes')}><RoutePanel /></SheetBox>}
-      {sheet === 'rail' && view === 'rail' && <SheetBox title={t('rlPlanBtn')}><RailPanel /></SheetBox>}
+      {sheet === 'rail' && view === 'rail' && <SheetBox title={t('rlPlanBtn')} head={<RailTabs />}><RailPanel /></SheetBox>}
       {sheet === 'more' && <More />}
       <Toast />
       {view === 'plan' && !sheet && <FirstHelp />}
@@ -108,12 +115,12 @@ export function MobileChrome() {
 }
 
 /** Blatt von unten (quer: von rechts). `modal`: Tippen daneben schließt; sonst bleibt der Plan dahinter bedienbar. */
-function SheetBox({ title, modal, children }: { title: string; modal?: boolean; children: ReactNode }) {
+function SheetBox({ title, head, modal, children }: { title: string; head?: ReactNode; modal?: boolean; children: ReactNode }) {
   return (
     <>
       {modal && <div className="sheet-back" onClick={closeSheet} />}
       <section className={'sheet' + (modal ? ' tall' : '')} role="dialog" aria-label={title}>
-        <header><h2>{title}</h2><button className="m-ic" aria-label={t('close')} onClick={closeSheet}><Icon name="close" size={20} /></button></header>
+        <header>{head ?? <h2>{title}</h2>}<button className="m-ic" aria-label={t('close')} onClick={closeSheet}><Icon name="close" size={20} /></button></header>
         {children}
       </section>
     </>

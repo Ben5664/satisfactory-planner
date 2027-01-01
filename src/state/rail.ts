@@ -12,6 +12,8 @@ import { useUI } from './ui';
 
 export type RailTool = 'select' | 'track' | 'block' | 'path' | 'erase';
 export type RailSel = { k: 'factory' | 'rail' | 'signal' | 'joint' | 'train'; id: string } | null;
+/** Abschnitt im Blatt am Handy */
+export type RailTab = 'auto' | 'live' | 'net' | 'trains' | 'sel';
 export interface RailOptions { mode: 'ring' | 'direct'; radius: number; bypass: 'auto' | 'on' | 'off'; keep: boolean; signals: boolean; spacing: number }
 
 const store = <T,>(k: string, d: T): T => { try { const v = localStorage.getItem(k); return v ? { ...d, ...JSON.parse(v) } : d; } catch { return d; } };
@@ -27,13 +29,16 @@ interface RailUI {
   live: 'off' | 'run' | 'pause';
   speed: number;
   msg: { text: string; bad?: boolean } | null;
+  /** Gleisbau: der Anfang ist gesetzt, es fehlt der nächste Punkt */
+  laying: boolean;
+  tab: RailTab;
   set(p: Partial<RailUI>): void;
   setOpt(p: Partial<RailOptions>): void;
 }
 
 /** Zustand des Streckenplaners in diesem Browser (nicht im gemeinsamen Dokument) */
 export const useRail = create<RailUI>((set) => ({
-  tool: 'select', sel: null, blocks: false, live: 'off', speed: 5, msg: null,
+  tool: 'select', sel: null, blocks: false, live: 'off', speed: 5, msg: null, laying: false, tab: 'auto',
   bg: typeof localStorage !== 'undefined' && localStorage.getItem('sp.railBg') === 'grid' ? 'grid' : 'map',
   opt: typeof localStorage === 'undefined' ? DEFAULTS : store('sp.railOpt', DEFAULTS),
   set: (p) => { if (p.bg) localStorage.setItem('sp.railBg', p.bg); set(p); },
@@ -137,6 +142,15 @@ export function addStation(x: number, y: number, platforms = 4) {
   for (let k = 1; k <= platforms; k++) ops.push({ t: 'put', e: { ...base, id: uid(), building: k === platforms && platforms > 4 ? EMPTY_PLATFORM : FREIGHT_PLATFORM, mode: 'load', x: -16 * k } as NodeEntity });
   doc.commit([...pinOps(railWorld(doc).placed), ...ops]);
   useRail.getState().set({ sel: { k: 'factory', id } });
+}
+
+/** Art oder Richtung eines Signals ändern; ein Signal, das dort schon in diese Richtung steht, wird ersetzt */
+export function changeSignal(id: string, p: { kind?: 'block' | 'path'; dir?: 1 | -1 }) {
+  const s = doc.rsignals.get(id), d = newDraft();
+  if (!s || doc.readOnly) return;
+  if (p.dir) for (const o of [...d.signals.values()]) if (o.id !== id && o.at === s.at && o.dir === p.dir) d.signals.delete(o.id);
+  d.signals.set(id, { ...s, ...p });
+  commitDraft(d);
 }
 
 export function deleteRailSel() {
