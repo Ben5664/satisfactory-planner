@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Icon } from './Icon';
 import { LegalFooter } from './Legal';
+import { NewsDot } from './News';
 import { doc } from '../model/doc';
 import type { Entity } from '../model/types';
 import { useUI } from '../state/ui';
@@ -34,6 +35,7 @@ export function WorldPanel() {
     <div className="world-view">
       <h2>{w.name}</h2>
       <p className="muted">{w.kind === 'local' ? t('localHint') : `${t('online')} · ${t(w.role)}`}</p>
+      <a className="news-link" href="#neuigkeiten"><Icon name="bulb" /> {t('newsLink')}<NewsDot /></a>
       {err && <div className="warn">{err}</div>}
 
       <section className="panel">

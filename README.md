@@ -16,6 +16,7 @@ Kollaborativer Fabrikplaner für **Satisfactory 1.x** im Browser.
 - **Eigene Vorlagen:** Auswahl als Vorlage speichern und in jeder Fabrik der Welt wieder einsetzen.
 - **Sicheres Speichern:** Nicht gespeicherte Änderungen werden nach einer Störung nachgesendet. Automatische Sicherungen liegen im jeweiligen Browser und lassen sich unter **Welt & Team** zurückholen.
 - **Änderungsverlauf:** Wer hat wann was geändert? Je Gebäude, Band, Linie, Route und Fabrik unten in den Details, für die ganze Welt unter **Welt & Team**. Änderungen, die innerhalb weniger Minuten in derselben Fabrik passieren, stehen in einem Eintrag.
+- **Neuigkeiten:** Seite `#neuigkeiten` mit den Änderungen an der Website, verlinkt unter **Welt & Team** und auf dem Startbildschirm. Ein Punkt meldet neue Einträge. Gepflegt wird sie in `src/news.ts`.
 - **Live-Zusammenarbeit:** Änderungen, Mauszeiger und Verschieben sind sofort bei allen sichtbar. Rollen Besitzer / Bearbeiter / Betrachter, Einladung per Code.
 - **Performance:** eigener Canvas-Renderer mit Sichtbereich-Culling und Detailstufen; getestet mit ~3.600 Gruppen / 134.000 Maschinen in einer Fabrik (< 10 ms pro Frame).
 - Deutsch und Englisch.

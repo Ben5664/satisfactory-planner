@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { Peer, Ephemeral } from '../sync/backend';
 import type { NodeKind } from '../model/types';
+import { hasUnreadNews } from '../news';
 
 /** Gebäude, das gerade platziert wird (wie die Baupistole im Spiel). */
 export interface PlaceSpec { kind: NodeKind; building?: string; recipe?: string; item?: string; rate?: number; label?: string; rot: number; mode?: 'load' | 'unload'; /** eigene Vorlage statt eines einzelnen Gebäudes */ tpl?: string }
@@ -59,6 +60,8 @@ interface UIState {
   connectFrom: { node: string; port: number } | null;
   /** Einführung in die Fingerbedienung noch nicht bestätigt */
   touchHelp: boolean;
+  /** Neue Einträge auf der Seite „Neuigkeiten“ seit dem letzten Besuch */
+  newsUnread: boolean;
   setView(v: View): void;
   setFactory(id: string | null): void;
   select(ids: Iterable<string>, add?: boolean): void;
@@ -89,6 +92,7 @@ export const useUI = create<UIState>((set) => ({
   multi: false,
   connectFrom: null,
   touchHelp: typeof localStorage !== 'undefined' && !localStorage.getItem('sp.touchHelp'),
+  newsUnread: typeof localStorage !== 'undefined' && hasUnreadNews(localStorage),
   level: null,
   place: null,
   beltTier: Number(typeof localStorage !== 'undefined' && localStorage.getItem('sp.beltTier')) || 1,

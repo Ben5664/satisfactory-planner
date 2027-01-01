@@ -8,6 +8,7 @@ import { canvasRef } from './CanvasPane';
 import { fitCompact } from './CompactView';
 import { Icon, BrandMark } from './Icon';
 import { liveRun } from '../state/liveRun';
+import { NewsDot } from './News';
 
 export function LangSwitch() {
   const [, force] = useReducer((x) => x + 1, 0);
@@ -28,7 +29,7 @@ export function TopBar() {
     <header className="topbar">
       <button className="brand" title={t('switchWorld')} onClick={leaveWorld}><BrandMark /><span className="brand-text"><small>{t('appName')}</small><b>{ui.world?.name}</b></span></button>
       <nav className="tabs">
-        {tabs.map((v) => <button key={v} className={ui.view === v ? 'on' : ''} onClick={() => ui.setView(v)}>{t(v)}</button>)}
+        {tabs.map((v) => <button key={v} className={ui.view === v ? 'on' : ''} onClick={() => ui.setView(v)}>{t(v)}{v === 'world' && <NewsDot />}</button>)}
       </nav>
       {ui.view === 'plan' && (
         <div className="tools">
