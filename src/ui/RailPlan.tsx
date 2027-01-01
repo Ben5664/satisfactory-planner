@@ -2,7 +2,7 @@ import { useEffect, useReducer, useRef, useState } from 'react';
 import { doc } from '../model/doc';
 import type { FactoryEntity, RouteEntity, RouteGood } from '../model/types';
 import { RailCanvas } from '../canvas/railView';
-import { RAIL_SPEEDS, addStation, clearSignals, clearTrack, commitDraft, deleteRailSel, fmtDist, moveFactory, newDraft, planSignals, planTrack, railRun, rotateFactory, useRail, type RailTool } from '../state/rail';
+import { RAIL_SPEEDS, addStation, changeSignal, clearSignals, clearTrack, deleteRailSel, fmtDist, moveFactory, planSignals, planTrack, railRun, rotateFactory, useRail, type RailTab, type RailTool } from '../state/rail';
 import { MAX_PIECE, MIN_RADIUS } from '../game/rail/geo';
 import { railWorld, trainLength, type RailWorld, type RouteRun } from '../game/rail/net';
 import { checkRails, type RailIssue } from '../game/rail/signals';
@@ -13,7 +13,7 @@ import { fmt, itemName } from '../game/data';
 import { t, type TKey } from '../i18n';
 import { useUI } from '../state/ui';
 import { useDocRev } from './hooks';
-import { useMobile } from './useMobile';
+import { tk, useMobile } from './useMobile';
 import { Icon } from './Icon';
 import { ItemIcon } from './ItemIcon';
 import { Picker } from './Picker';
@@ -26,7 +26,7 @@ import { RouteEditor, newRoute, stationName } from './Routes';
  * Strecke und Signale lassen sich automatisch planen oder von Hand zeichnen.
  */
 
-const railRef: { current: RailCanvas | null } = { current: null };
+export const railRef: { current: RailCanvas | null } = { current: null };
 
 const TOOLS: [RailTool, string, TKey, TKey][] = [
   ['select', 'hand', 'rlSelect', 'rlSelectHint'], ['track', 'track', 'rlTrack', 'rlTrackHint'], ['block', 'sigBlock', 'rlBlock', 'rlBlockHint'], ['path', 'sigPath', 'rlPath', 'rlPathHint'], ['erase', 'trash', 'rlErase', 'rlEraseHint'],
@@ -45,7 +45,7 @@ export function RailPlan() {
         <canvas ref={el} tabIndex={0} aria-label={t('rail')} />
         <div className="rl-top">
           <div className="rl-tools">
-            {!ro && live === 'off' && (
+            {!mobile && !ro && live === 'off' && (
               <div className="seg rl-seg">
                 {TOOLS.map(([k, icon, label, h]) => <button key={k} className={tool === k ? 'on' : ''} title={t(h)} aria-label={t(label)} aria-pressed={tool === k} onClick={() => set({ tool: k, msg: null })}><Icon name={icon} /><span>{t(label)}</span></button>)}
               </div>
@@ -53,12 +53,11 @@ export function RailPlan() {
             <div className="seg small" title={t('rlBgHint')}>
               {(['map', 'grid'] as const).map((b) => <button key={b} className={bg === b ? 'on' : ''} onClick={() => set({ bg: b })}>{t(b === 'map' ? 'rlMap' : 'rlGrid')}</button>)}
             </div>
-            <button onClick={() => railRef.current?.fit()} title="F"><Icon name="fit" /><span className="rl-lbl">{t('fit').replace(' (F)', '')}</span></button>
-            <button className={blocks ? 'on' : ''} aria-pressed={blocks} title={t('rlBlocksHint')} onClick={() => set({ blocks: !blocks })}><Icon name="layers" /><span className="rl-lbl">{t('rlBlocks')}</span></button>
-            {!ro && <button title={t('undo')} aria-label={t('undo')} onClick={() => doc.undo()}><Icon name="undo" /></button>}
-            {!ro && <button title={t('redo')} aria-label={t('redo')} onClick={() => doc.redo()}><Icon name="redo" /></button>}
-            {live === 'off' && <button className="sim-start" disabled={!w.runs.some((r) => r.ok && r.route.count > 0)} title={t('rlSimHint')} onClick={() => railRun.start()}><Icon name="play" /> {t('simStart')}</button>}
-            {mobile && <button className="primary" onClick={() => useUI.getState().set({ sheet: 'rail' })}><Icon name="sliders" /> {t('rlPlanBtn')}</button>}
+            <button aria-label={t('mFit')} onClick={() => railRef.current?.fit()} title="F"><Icon name="fit" /><span className="rl-lbl">{t('fit').replace(' (F)', '')}</span></button>
+            <button className={blocks ? 'on' : ''} aria-label={t('rlBlocks')} aria-pressed={blocks} title={t('rlBlocksHint')} onClick={() => set({ blocks: !blocks })}><Icon name="layers" /><span className="rl-lbl">{t('rlBlocks')}</span></button>
+            {!mobile && !ro && <button title={t('undo')} aria-label={t('undo')} onClick={() => doc.undo()}><Icon name="undo" /></button>}
+            {!mobile && !ro && <button title={t('redo')} aria-label={t('redo')} onClick={() => doc.redo()}><Icon name="redo" /></button>}
+            {!mobile && live === 'off' && <button className="sim-start" disabled={!w.runs.some((r) => r.ok && r.route.count > 0)} title={t('rlSimHint')} onClick={() => railRun.start()}><Icon name="play" /> {t('simStart')}</button>}
           </div>
           <TrainBar />
           <Message />
@@ -82,29 +81,29 @@ function Message() {
 }
 
 /** Rendert neu, solange Züge fahren */
-function useTrainTick() {
+export function useTrainTick() {
   const live = useRail((s) => s.live), [, force] = useReducer((x: number) => x + 1, 0);
   useEffect(() => { if (live === 'off') return; const h = window.setInterval(force, 300); return () => clearInterval(h); }, [live]);
   return live;
 }
 
-const STATE: Record<TrainState, TKey> = { run: 'rlRun', dock: 'rlDock', signal: 'rlWait', enter: 'rlEnter', crash: 'rlCrash' };
+export const TRAIN_STATE: Record<TrainState, TKey> = { run: 'rlRun', dock: 'rlDock', signal: 'rlWait', enter: 'rlEnter', crash: 'rlCrash' };
 const clock = (sec: number) => { const s = Math.floor(sec), p = (n: number) => String(n).padStart(2, '0'); return `${Math.floor(s / 3600)}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}`; };
 
 function TrainBar() {
-  const live = useTrainTick(), speed = useRail((s) => s.speed), set = useRail((s) => s.set), sim = railRun.sim;
+  const live = useTrainTick(), speed = useRail((s) => s.speed), set = useRail((s) => s.set), sim = railRun.sim, mobile = useMobile();
   if (live === 'off') return null;
   const n = (st: TrainState) => sim?.trains.filter((x) => x.state === st).length || 0;
   return (
     <>
       <div className="sim-bar rl-sim" role="toolbar" aria-label={t('simulation')}>
-        {live === 'run' ? <button onClick={() => set({ live: 'pause' })}><Icon name="pause" /> {t('simPause')}</button> : <button className="on" onClick={() => set({ live: 'run' })}><Icon name="play" /> {t('simResume')}</button>}
+        {!mobile && <>{live === 'run' ? <button onClick={() => set({ live: 'pause' })}><Icon name="pause" /> {t('simPause')}</button> : <button className="on" onClick={() => set({ live: 'run' })}><Icon name="play" /> {t('simResume')}</button>}
         <button onClick={() => railRun.start()}><Icon name="restart" /> {t('simRestart')}</button>
         <button onClick={() => railRun.stop()}><Icon name="stop" /> {t('simStop')}</button>
-        <div className="seg small" title={t('simSpeed')}>{RAIL_SPEEDS.map((v) => <button key={v} className={speed === v ? 'on' : ''} onClick={() => set({ speed: v })}>{v}×</button>)}</div>
+        <div className="seg small" title={t('simSpeed')}>{RAIL_SPEEDS.map((v) => <button key={v} className={speed === v ? 'on' : ''} onClick={() => set({ speed: v })}>{v}×</button>)}</div></>}
         <span className="sim-time" title={t('simTimeHint')}>{clock(sim?.time || 0)}</span>
         <span className="sim-counts">
-          {([['run', 'run'], ['dock', 'run'], ['signal', 'full'], ['enter', 'wait'], ['crash', 'off']] as const).map(([st, cls]) => n(st) > 0 && <span key={st} className={'sim-count ' + cls}><i /><b>{n(st)}</b> {t(STATE[st])}</span>)}
+          {([['run', 'run'], ['dock', 'run'], ['signal', 'full'], ['enter', 'wait'], ['crash', 'off']] as const).map(([st, cls]) => n(st) > 0 && <span key={st} className={'sim-count ' + cls}><i /><b>{n(st)}</b> {t(TRAIN_STATE[st])}</span>)}
         </span>
       </div>
       {!!sim?.crashes.length && <div className="rl-msg bad"><span>{t('rlCrashMsg')}</span></div>}
@@ -115,8 +114,23 @@ function TrainBar() {
 
 /* ───────────── Seitenleiste ───────────── */
 
+/** Welcher Abschnitt gerade gilt: „Auswahl“ und „Unterwegs“ gibt es nur, solange etwas ausgewählt ist oder Züge fahren */
+export function useRailTab(): [RailTab, RailTab[]] {
+  const { tab, sel, live } = useRail();
+  const tabs: RailTab[] = [...(sel && sel.k !== 'train' ? ['sel' as const] : []), ...(live !== 'off' ? ['live' as const] : doc.readOnly ? [] : ['auto' as const]), 'net', 'trains'];
+  return [tabs.includes(tab) ? tab : tabs.find((x) => x !== 'sel')!, tabs];
+}
+
+/** Am Handy das Blatt schließen, damit das Ergebnis zu sehen ist; `then` läuft, wenn die Fläche frei ist */
+function toCanvas(then?: () => void) {
+  if (useUI.getState().sheet === 'rail') useUI.getState().set({ sheet: null });
+  if (then) requestAnimationFrame(() => requestAnimationFrame(then));
+}
+
 export function RailPanel() {
   useDocRev();
+  // Am Handy zeigt das Blatt je einen Abschnitt, umgeschaltet über die Reiter in seinem Kopf
+  const mobile = useMobile(), [tab] = useRailTab(), show = (x: RailTab) => !mobile || tab === x;
   const { opt, setOpt, sel, live } = useRail(), ro = doc.readOnly, w = railWorld(doc);
   const issues = checkRails(w.net, w.runs);
   const built = w.net.rails.filter((r) => !r.station), len = built.reduce((l, r) => l + r.len, 0);
@@ -124,9 +138,9 @@ export function RailPanel() {
   const confirmReplace = () => !built.length || opt.keep || window.confirm(t('rlReplace'));
   return (
     <aside className="inspector gplan-routes rl-panel">
-      {live !== 'off' && <LiveTrains />}
-      {sel && sel.k !== 'train' && <Selected w={w} />}
-      {!ro && live === 'off' && (
+      {live !== 'off' && show('live') && <LiveTrains />}
+      {sel && sel.k !== 'train' && show('sel') && <Selected w={w} />}
+      {!ro && live === 'off' && show('auto') && (
         <section>
           <h3>{t('rlAuto')}</h3>
           <p className="muted small">{t(trains ? 'rlAutoRoutes' : w.halts.size < 2 ? 'rlAutoFew' : 'rlAutoAll').replace('{n}', String(w.halts.size))}</p>
@@ -148,12 +162,12 @@ export function RailPanel() {
           <label className="check"><input type="checkbox" checked={opt.signals} onChange={(e) => setOpt({ signals: e.target.checked })} /> {t('rlWithSignals')}</label>
           {!!built.length && <label className="check"><input type="checkbox" checked={opt.keep} onChange={(e) => setOpt({ keep: e.target.checked, ...(e.target.checked ? { mode: 'direct' as const } : {}) })} /> {t('rlKeep')}</label>}
           <div className="btnrow">
-            <button className="primary" disabled={w.halts.size < 2} onClick={() => { if (confirmReplace()) { planTrack(); if (useUI.getState().sheet === 'rail') useUI.getState().set({ sheet: null }); railRef.current?.fit(); } }}>{t('rlPlanTrack')}</button>
-            <button disabled={!built.length} title={t('rlPlanSignalsHint')} onClick={planSignals}><Icon name="sigPath" /> {t('rlPlanSignals')}</button>
+            <button className="primary" disabled={w.halts.size < 2} onClick={() => { if (confirmReplace()) { planTrack(); toCanvas(() => railRef.current?.fit()); } }}>{t('rlPlanTrack')}</button>
+            <button disabled={!built.length} title={t('rlPlanSignalsHint')} onClick={() => { planSignals(); toCanvas(); }}><Icon name="sigPath" /> {t('rlPlanSignals')}</button>
           </div>
         </section>
       )}
-      <section>
+      {show('net') && <section>
         <h3>{t('rlNet')}</h3>
         <div className="kpis">
           <div><small>{t('rlLength')}</small><b>{fmtDist(len)}</b></div>
@@ -170,8 +184,8 @@ export function RailPanel() {
             {!!built.length && <button className="danger" onClick={() => { if (window.confirm(t('rlClearConfirm'))) clearTrack(); }}>{t('rlClear')}</button>}
           </div>
         )}
-      </section>
-      <TrainRoutes w={w} />
+      </section>}
+      {show('trains') && <TrainRoutes w={w} />}
     </aside>
   );
 }
@@ -198,7 +212,7 @@ function Selected({ w }: { w: RailWorld }) {
         </div>
         <div className="muted small">{t('rlCoordHint')}</div>
         <div className="btnrow">
-          {!ro && <button onClick={() => rotateFactory(p.f.id)}><Icon name="restart" /> {t('rlRotate')}</button>}
+          {!ro && <button onClick={() => rotateFactory(p.f.id)}><Icon name="restart" /> {tk('rlRotate')}</button>}
           <button onClick={() => { const ui = useUI.getState(); ui.setFactory(p.f.id); ui.setView('plan'); }}>↗ {t('openFactory')}</button>
         </div>
       </section>
@@ -207,7 +221,7 @@ function Selected({ w }: { w: RailWorld }) {
   if (sel.k === 'signal') {
     const s = doc.rsignals.get(sel.id);
     if (!s) return null;
-    const change = (p: Partial<typeof s>) => { const d = newDraft(); for (const o of [...d.signals.values()]) if (p.dir && o.at === s.at && o.dir === p.dir) d.signals.delete(o.id); d.signals.set(s.id, { ...s, ...p }); commitDraft(d); };
+    const change = (p: Parameters<typeof changeSignal>[1]) => changeSignal(s.id, p);
     return (
       <section>
         <header className="ov-head"><h3>{t(s.kind === 'block' ? 'rlBlock' : 'rlPath')}</h3>{close}</header>
@@ -330,7 +344,7 @@ function LiveTrains() {
       <div className="rl-trains">
         {sim.trains.map((x) => (
           <button key={x.id} className={'rl-train ' + x.state + (sel?.id === x.id ? ' on' : '')} onClick={() => { set({ sel: { k: 'train', id: x.id } }); if (x.state !== 'enter') { const p = sim.pose(x); railRef.current?.focus(p.x, p.y, 220); } }}>
-            <span className="rl-train-h"><i className="dot" style={{ background: x.route.color }} /><b>{x.route.name} {x.no}</b><small>{t(STATE[x.state])}{x.state === 'run' && ` ${Math.round(x.v * 3.6)} km/h`}{x.state === 'signal' && ` ${Math.round(x.stuck)} s`}</small></span>
+            <span className="rl-train-h"><i className="dot" style={{ background: x.route.color }} /><b>{x.route.name} {x.no}</b><small>{t(TRAIN_STATE[x.state])}{x.state === 'run' && ` ${Math.round(x.v * 3.6)} km/h`}{x.state === 'signal' && ` ${Math.round(x.stuck)} s`}</small></span>
             <small className="muted">{x.state === 'dock' ? t('rlAt') : t('rlTo')} {stop(x)}{x.lap ? ` · ${t('rlLap')} ${fmtTrip(x.lap)}` : ''}</small>
             {cargo(x).length > 0 && <span className="rchips">{cargo(x).slice(0, 5).map(([it, v]) => <span key={it} className="rchip" title={itemName(it)}><ItemIcon id={it} />{fmt(v, 0)}</span>)}</span>}
           </button>

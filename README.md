@@ -79,6 +79,8 @@ Vereinfacht: Die Strecke ist eben (keine Steigungen, Kreuzungen auf gleicher Hö
 
 Auf schmalen Bildschirmen (und Handys quer) erscheint die mobile Ansicht: Reiter unten, Listen, Palette und Inspektor als Blatt über dem Plan.
 
+Im Reiter Strecken stehen die Werkzeuge unten. Gleis bauen: Punkte nacheinander antippen, dann **Fertig**. Eine Fabrik erst antippen, dann ziehen. **Planen** öffnet automatische Planung, Gleisnetz sowie Züge und Güter.
+
 | Aktion | Finger |
 |---|---|
 | Ansicht verschieben / zoomen | Ein Finger ziehen / zwei Finger |

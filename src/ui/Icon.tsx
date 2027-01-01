@@ -6,6 +6,8 @@ const P: Record<string, string> = {
   play: 'M7 5v14l11-7z',
   pause: 'M8 5v14M16 5v14',
   stop: 'M6 6h12v12H6z',
+  forward: 'M5 6l7 6-7 6zM13 6l7 6-7 6z',
+  flip: 'M4 9h15l-4-4M20 15H5l4 4',
   restart: 'M5 12a7 7 0 1 0 2.2-5.1M5 4v4h4',
   edit: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6',
