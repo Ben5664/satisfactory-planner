@@ -31,18 +31,19 @@ type Drag =
   | { k: 'factory'; id: string; wx: number; wy: number; dx: number; dy: number }
   | { k: 'joint'; id: string; wx: number; wy: number; dx: number; dy: number };
 
-let savedCam: { x: number; y: number; z: number } | null = null;
+/** Ansicht beim Verlassen des Reiters, mit der Größe der Fläche: sonst hielte `resize` beim Zurückkommen die falsche Mitte */
+let saved: { cam: { x: number; y: number; z: number }; w: number; h: number } | null = null;
 let mapImg: HTMLImageElement | null = null;
 const TAG_FONT = '600 13px "Barlow Condensed", Barlow, sans-serif';
 /** Bild der Spielkarte ist nicht vorhanden oder ließ sich nicht laden */
 
 export class RailCanvas {
   /** Weltpunkt oben links und Pixel je Meter */
-  cam = savedCam || { x: -200, y: -200, z: 0.4 };
+  cam = saved ? { ...saved.cam } : { x: -200, y: -200, z: 0.4 };
   private el: HTMLCanvasElement;
   private g: CanvasRenderingContext2D;
-  private w = 0;
-  private h = 0;
+  private w = saved?.w ?? 0;
+  private h = saved?.h ?? 0;
   private raf = 0;
   private dirty = true;
   private drag: Drag | null = null;
@@ -57,7 +58,7 @@ export class RailCanvas {
   private hover: Hit | null = null;
   private off: (() => void)[] = [];
   private issues: { rev: number; at: { x: number; y: number; err: boolean }[] } = { rev: -1, at: [] };
-  private fitted = !!savedCam;
+  private fitted = !!saved;
 
   constructor(el: HTMLCanvasElement) {
     this.el = el;
@@ -93,7 +94,7 @@ export class RailCanvas {
     loop();
   }
 
-  destroy() { cancelAnimationFrame(this.raf); for (const f of this.off) f(); savedCam = this.cam; }
+  destroy() { cancelAnimationFrame(this.raf); for (const f of this.off) f(); this.unpeek(); if (this.fitted) saved = { cam: this.cam, w: this.w, h: this.h }; }
   invalidate() { this.dirty = true; }
 
   private resize() {
@@ -141,8 +142,12 @@ export class RailCanvas {
   }
   /** Blatt am Handy auf oder zu: alles in den freien Teil rücken und danach die alte Ansicht zurückholen, wenn sie niemand verändert hat */
   sheet(open: boolean, onSel = false) {
-    const same = this.peek && this.peek.now.x === this.cam.x && this.peek.now.y === this.cam.y && this.peek.now.z === this.cam.z;
-    if (open) { const old = { ...this.cam }, p = onSel && this.selPoint(); if (p) { const c = this.center(); this.cam = { ...old, x: old.x + p.x - c.x, y: old.y + p.y - c.y }; this.invalidate(); } else this.fit(); this.peek = { old, now: { ...this.cam } }; } else { if (same) this.cam = this.peek!.old; this.peek = null; this.invalidate(); }
+    if (open) { const old = { ...this.cam }, p = onSel && this.selPoint(); if (p) { const c = this.center(); this.cam = { ...old, x: old.x + p.x - c.x, y: old.y + p.y - c.y }; this.invalidate(); } else this.fit(); this.peek = { old, now: { ...this.cam } }; } else { this.unpeek(); this.invalidate(); }
+  }
+  private unpeek() {
+    const p = this.peek, c = this.cam;
+    if (p && p.now.x === c.x && p.now.y === c.y && p.now.z === c.z) this.cam = p.old;
+    this.peek = null;
   }
   private selPoint(): { x: number; y: number } | null {
     const w = railWorld(doc), { sel } = useRail.getState();
