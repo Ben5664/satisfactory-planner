@@ -182,7 +182,7 @@
   .td-tick { padding: 12px 10px 12px 2px; } .td-tick input { width: 22px; height: 22px; } .td-text { padding: 12px 4px 12px 0; } .td .icon { min-width: 44px; min-height: 44px; justify-content: center; margin-top: 0; } .td-add input { min-height: 44px; } .td .link { min-height: 40px; }
   .lg-head { min-height: 46px; font-size: 14px; } .lg-sum { padding-top: 9px; padding-bottom: 9px; } .lg-top { font-size: 14px; } .lg-filter select { flex: 1 1 100%; max-width: none; }
   .ov-ghead { min-height: 46px; } .ov-det { padding: 10px 12px 12px; } .ov-det .btnrow button { flex: 1 1 auto; }
-  .recipe-grid { grid-template-columns: 1fr; } .recipe-card { padding: 12px; }
+  .c-alt { grid-template-columns: 24px minmax(0, 1fr) 15px; } .pr-upto .pr-all { margin-left: 0; flex: 1 0 100%; }
   .rc-item { white-space: normal; }
   .chip { white-space: normal; font-size: 13.5px; }
   /* Breite Tabellen als Karten: jede Zeile ein Block, Spaltenname davor (data-l) */
