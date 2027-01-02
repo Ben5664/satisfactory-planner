@@ -25,6 +25,10 @@ const OPUS_5_5 = 'Claude Opus 5.5', OPUS_5_6 = 'Claude Opus 5.6';
 const n = (at: string, by: string, ai: string | null, de: NewsText, en: NewsText): NewsItem => ({ at, by, ai, de, en });
 
 export const NEWS: NewsDay[] = [
+  { date: '2027-01-02', items: [
+    n('12:28', 'Ben', OPUS_5_6, ['Alternativrezepte nach Kategorie', 'Die Alternativrezepte sind jetzt nach Kategorie aufklappbar, mit Filter für die fehlenden und Vergleich zum Standardrezept.'],
+      ['Alternate recipes by category', 'Alternate recipes now fold by category, with a filter for missing ones and a comparison with the standard recipe.']),
+  ] },
   { date: '2027-01-01', items: [
     n('23:25', 'Ben', OPUS_5_6, ['Löschen klappt am Handy', 'Die Rückfrage vor dem Löschen erscheint jetzt direkt in der App, auch wenn der Browser eigene Meldungen unterdrückt.'],
       ['Deleting works on phones', 'The question before deleting now appears in the app itself, even if the browser suppresses its own messages.']),
